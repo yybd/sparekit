@@ -1,0 +1,312 @@
+//! Classifying one worktree: merged, dirty, in use, held, locked — and the verdict.
+
+use crate::config::Config;
+use crate::discover::Found;
+use crate::git;
+use crate::hosts::{self, CwdProc, HostData};
+use crate::model::{Hold, Proc, Worktree};
+use crate::util::{id_for, now_secs};
+use std::fs;
+use std::path::Path;
+use std::time::UNIX_EPOCH;
+
+/// Machine-wide facts gathered once per scan (and again right before each removal).
+pub struct Ctx<'a> {
+    pub cfg: &'a Config,
+    pub procs: Result<Vec<CwdProc>, String>,
+    pub hosts: HostData,
+}
+
+impl<'a> Ctx<'a> {
+    pub fn new(cfg: &'a Config) -> Self {
+        let procs = if cfg.check_processes {
+            hosts::cwd_processes()
+        } else {
+            Ok(Vec::new())
+        };
+        Self {
+            cfg,
+            procs,
+            hosts: hosts::load(cfg),
+        }
+    }
+}
+
+pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
+    let p = &f.path;
+    let mut w = Worktree {
+        id: id_for(p),
+        path: p.clone(),
+        repo: f.repo.clone(),
+        source: f.source.clone(),
+        branch: f.entry.branch.clone(),
+        head: f.entry.head.clone().unwrap_or_default(),
+        detached: f.entry.detached,
+        locked: f.entry.locked.clone(),
+        ..Default::default()
+    };
+
+    match git::run(p, &["status", "--porcelain"]) {
+        Ok(s) => w.dirty = Some(s.lines().filter(|l| !l.is_empty()).count() as u32),
+        Err(e) => w.errors.push(e),
+    }
+
+    let refs = default_refs(&f.repo);
+    if let Some((merged, how, ahead, into)) = merged(p, &refs) {
+        w.merged = Some(merged);
+        w.merged_how = how;
+        w.ahead = ahead;
+        w.default_branch = Some(into);
+    }
+
+    match &ctx.procs {
+        Ok(procs) => {
+            let me = std::process::id() as i32;
+            for pr in procs.iter().filter(|pr| pr.cwd.starts_with(p) && pr.pid != me) {
+                if !w.in_use.iter().any(|x| x.pid == pr.pid) {
+                    w.in_use.push(Proc {
+                        pid: pr.pid,
+                        command: display_command(&pr.command),
+                        session: None,
+                    });
+                }
+            }
+        }
+        Err(e) => {
+            w.in_use_unknown = true;
+            w.errors.push(e.clone());
+        }
+    }
+    for cp in ctx.hosts.claude_procs.iter().filter(|c| c.cwd.starts_with(p)) {
+        match w.in_use.iter_mut().find(|x| x.pid == cp.pid) {
+            Some(x) => x.session = cp.name.clone(),
+            None => w.in_use.push(Proc {
+                pid: cp.pid,
+                command: "claude".into(),
+                session: cp.name.clone(),
+            }),
+        }
+    }
+
+    w.last_touched = last_touched(p);
+    let lease = ctx.hosts.leases.get(p);
+    let mut covered = false;
+    if let Some(lease) = lease {
+        w.source = "claude-desktop".into();
+        match &lease.session {
+            Some(s) if !s.archived => {
+                covered = true;
+                let title = s.title.clone().unwrap_or_else(|| lease.session_id.clone());
+                let ago = s
+                    .last_activity_ms
+                    .map(|ms| days_ago(ms / 1000))
+                    .map(|d| format!(", last active {d} day(s) ago"))
+                    .unwrap_or_default();
+                w.held = Some(Hold {
+                    by: "claude-desktop".into(),
+                    detail: format!("leased by the open Claude desktop session \"{title}\"{ago}"),
+                });
+            }
+            Some(_) => {
+                covered = true;
+                w.notes.push("Its Claude desktop session is archived.".into());
+            }
+            None => w.notes.push(format!(
+                "The Claude desktop app lists a lease by session {}, which sparekit can't find.",
+                lease.session_id
+            )),
+        }
+    }
+    if !covered && ctx.cfg.recent_days > 0 {
+        if let Some(t) = w.last_touched {
+            let d = days_ago(t);
+            if d < ctx.cfg.recent_days as u64 {
+                w.held = Some(Hold {
+                    by: "recent".into(),
+                    detail: format!(
+                        "touched {d} day(s) ago; no host record says whether a session still \
+                         uses it, so anything under {} days counts as held",
+                        ctx.cfg.recent_days
+                    ),
+                });
+            }
+        }
+    }
+
+    verdict(&mut w);
+    w
+}
+
+fn verdict(w: &mut Worktree) {
+    let mut b = Vec::new();
+    match w.dirty {
+        None => b.push("couldn't check for uncommitted changes".to_string()),
+        Some(0) => {}
+        Some(n) => b.push(format!("{n} uncommitted or untracked change(s)")),
+    }
+    for p in &w.in_use {
+        match &p.session {
+            Some(s) => b.push(format!("Claude Code session \"{s}\" is running in it (pid {})", p.pid)),
+            None => b.push(format!("{} (pid {}) is working inside it", p.command, p.pid)),
+        }
+    }
+    if w.in_use_unknown {
+        b.push("couldn't check which processes are working inside it".into());
+    }
+    if let Some(h) = &w.held {
+        b.push(h.detail.clone());
+    }
+    if let Some(r) = &w.locked {
+        b.push(if r.is_empty() {
+            "locked in git".into()
+        } else {
+            format!("locked in git: {r}")
+        });
+    }
+    if w.detached && w.merged != Some(true) {
+        b.push("detached HEAD with commits that may be on no branch".into());
+    }
+    if w.head.is_empty() {
+        b.push("no HEAD commit".into());
+    }
+    match (w.merged, &w.branch) {
+        (Some(false), Some(br)) => w.notes.push(format!(
+            "Branch {br} has {} commit(s) not in {}. Removing the worktree keeps the branch.",
+            w.ahead.unwrap_or(0),
+            w.default_branch.as_deref().unwrap_or("the default branch")
+        )),
+        (None, Some(br)) => w.notes.push(format!(
+            "No default branch to compare with. Removing the worktree keeps branch {br}."
+        )),
+        _ => {}
+    }
+    w.removable = b.is_empty();
+    w.blockers = b;
+}
+
+/// The refs "merged" is judged against: the default branch, locally and on origin.
+fn default_refs(repo: &Path) -> Vec<String> {
+    let origin_head = git::run(
+        repo,
+        &["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"],
+    )
+    .ok()
+    .map(|s| s.trim().trim_start_matches("origin/").to_string())
+    .filter(|s| !s.is_empty());
+    let names: Vec<String> = match origin_head {
+        Some(n) => vec![n],
+        None => vec!["main".into(), "master".into()],
+    };
+    for n in names {
+        let mut refs = Vec::new();
+        if git::ok(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{n}")]) {
+            refs.push(n.clone());
+        }
+        if git::ok(
+            repo,
+            &["rev-parse", "--verify", "--quiet", &format!("refs/remotes/origin/{n}")],
+        ) {
+            refs.push(format!("origin/{n}"));
+        }
+        if !refs.is_empty() {
+            return refs;
+        }
+    }
+    Vec::new()
+}
+
+/// (merged, how, commits ahead, the ref it was judged against)
+fn merged(
+    p: &Path,
+    refs: &[String],
+) -> Option<(bool, Option<String>, Option<u32>, String)> {
+    if refs.is_empty() {
+        return None;
+    }
+    let mut best: Option<(u32, &String)> = None;
+    for r in refs {
+        let range = format!("{r}..HEAD");
+        let Ok(n) = git::run(p, &["rev-list", "--count", &range]) else { continue };
+        let n: u32 = n.trim().parse().unwrap_or(u32::MAX);
+        if n == 0 {
+            return Some((true, Some("ancestor".into()), Some(0), r.clone()));
+        }
+        if best.is_none_or(|(b, _)| n < b) {
+            best = Some((n, r));
+        }
+    }
+    for r in refs {
+        if let Ok(out) = git::run(p, &["cherry", r, "HEAD"]) {
+            let lines: Vec<&str> = out.lines().filter(|l| !l.is_empty()).collect();
+            if !lines.is_empty() && lines.iter().all(|l| l.starts_with('-')) {
+                return Some((true, Some("cherry-picked".into()), Some(0), r.clone()));
+            }
+        }
+    }
+    for r in refs {
+        match squash_merged(p, r) {
+            Some(how) => return Some((true, Some(how.into()), Some(0), r.clone())),
+            None => continue,
+        }
+    }
+    let (n, r) = best?;
+    Some((false, None, Some(n), r.clone()))
+}
+
+/// Whether the whole branch landed on `r` as one commit: the patch-id of the branch's
+/// combined diff matches the patch-id of some commit on `r` since they forked.
+/// Read-only: nothing is written to the repo.
+fn squash_merged(p: &Path, r: &str) -> Option<&'static str> {
+    let mb = git::run(p, &["merge-base", r, "HEAD"]).ok()?;
+    let mb = mb.trim();
+    let own = git::pipe(
+        p,
+        &["diff", "--no-ext-diff", "--no-color", "--binary", mb, "HEAD"],
+        &["patch-id", "--stable"],
+    )
+    .ok()?;
+    let Some(own) = own.split_whitespace().next() else {
+        return Some("empty-diff"); // The branch changes nothing in the end.
+    };
+    let range = format!("{mb}..{r}");
+    let theirs = git::pipe(
+        p,
+        &["log", "--no-ext-diff", "--no-color", "--binary", "-p", "-n", "2000", &range],
+        &["patch-id", "--stable"],
+    )
+    .ok()?;
+    theirs
+        .lines()
+        .any(|l| l.split_whitespace().next() == Some(own))
+        .then_some("squash")
+}
+
+fn last_touched(p: &Path) -> Option<u64> {
+    let gitdir = git::run(p, &["rev-parse", "--absolute-git-dir"])
+        .ok()
+        .map(|s| std::path::PathBuf::from(s.trim()));
+    let mut paths = vec![p.to_path_buf()];
+    if let Some(g) = gitdir {
+        paths.extend([g.join("index"), g.join("HEAD"), g.join("logs/HEAD")]);
+    }
+    paths
+        .iter()
+        .filter_map(|x| fs::metadata(x).ok()?.modified().ok())
+        .filter_map(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .max()
+}
+
+fn days_ago(secs: u64) -> u64 {
+    now_secs().saturating_sub(secs) / 86_400
+}
+
+/// The Claude desktop app starts each Claude Code session through a helper named
+/// `disclaimer`; say what it is.
+fn display_command(c: &str) -> String {
+    if c.starts_with("disclaim") {
+        "a Claude Code session of the desktop app".into()
+    } else {
+        c.to_string()
+    }
+}

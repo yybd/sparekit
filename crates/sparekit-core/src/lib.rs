@@ -1,4 +1,23 @@
-//! sparekit-core: scan, classify, remove, restore.
+//! sparekit-core: find, classify and safely remove what a developer machine can spare.
 //!
-//! Nothing is implemented yet. See `docs/design.md` for the v0 plan and the
-//! safety rules every module must keep.
+//! v0 knows one kind of item: git worktrees left behind by coding agents. Every
+//! surface (the CLI, the MCP server) goes through [`scan`], [`explain`] and
+//! [`remove`], so the safety rules in `docs/design.md` live here and only here.
+
+mod classify;
+mod config;
+mod discover;
+mod git;
+mod hosts;
+mod model;
+mod remove;
+mod scan;
+mod size;
+mod state;
+pub mod util;
+
+pub use config::Config;
+pub use model::{Hold, Proc, ScanReport, Totals, Worktree};
+pub use remove::{remove, ItemResult, RemoveReport};
+pub use scan::{explain, scan};
+pub use state::State;

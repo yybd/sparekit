@@ -33,8 +33,8 @@ and `lock`.
 | branch | `git worktree list --porcelain` |
 | merged | `git rev-list --count <default>..HEAD` is 0. Squash merges are caught with `git cherry`. |
 | dirty | `git status --porcelain` is not empty |
-| in use | A process's working directory is inside the worktree (`lsof -d cwd`) |
-| held by a session | Host-specific. See "Open questions". |
+| in use | A process's working directory is inside the worktree (`lsof -d cwd`), plus running Claude Code processes from `~/.claude/sessions/<pid>.json` (which name the session). If processes can't be listed, nothing is removable. |
+| held by a session | See "Sessions that hold a worktree" below. |
 | locked | `git worktree list` says `locked` |
 
 ## Safety rules — every module keeps them
@@ -50,12 +50,33 @@ and `lock`.
    not as the sum of `du`.
 7. **MCP:** ask for confirmation through elicitation when the client supports it.
 
-## Open questions
+## Sessions that hold a worktree
 
-- **Sessions that hold a worktree.** On the test Mac, 16 clean worktrees belonged to open
-  Claude Code sessions. Removing them would have broken those sessions. Only the host knows
-  this. Is there a stable file or API to read it from? Until there is: treat any worktree
-  touched in the last N days as held, and say so.
-- Default scan roots: `~/Developer`, `~/Projects`, `~/code`, or only what the user passes?
+A session can hold a worktree with no process inside it: a Claude desktop session that is
+open but idle has no running process, and removing its worktree breaks it.
+
+- **Claude desktop app:** it keeps a registry of the worktrees it made,
+  `~/Library/Application Support/Claude/git-worktrees.json`, where each entry has
+  `leasedBy: local_<session id>`. The session's own file,
+  `claude-code-sessions/*/*/local_<id>.json`, says `isArchived`. A worktree leased by a
+  session that isn't archived is **held, however old it is**. A worktree whose session is
+  archived is judged on the other rules. On the test Mac, 17 of 23 leased worktrees had
+  not been touched for more than 7 days: a recency rule alone would have offered them
+  for removal.
+- This is the app's private data, not a published API. sparekit reads it only at schema
+  version 2. Another version, or a file it can't parse, is reported in the scan, and its
+  worktrees fall back to the recency rule.
+- **Everything else** (Claude Code CLI worktrees, Cursor, Codex): no host record was found.
+  A worktree touched in the last N days (default 7, `--recent-days`) counts as held, and
+  the scan says why. "Touched" is the newest of the worktree folder, its index, its HEAD
+  and its HEAD reflog.
+
+## Open questions
+- Default scan roots: v0 uses `~/Developer`, `~/Projects`, `~/code` and `~/src`, if they
+  exist. Is that right, or only what the user passes?
+- Cursor and Codex: do they keep a record of which worktree an open chat uses? Until one is
+  found, their worktrees go by the recency rule.
+- Freed space is measured over the whole volume, so anything else writing at the same
+  moment skews it, and APFS can release blocks a little later.
 - Restore: a removed worktree can be recreated from its branch (`git worktree add`), but
   its build folders can't. Is a restore command worth having, or only the log?

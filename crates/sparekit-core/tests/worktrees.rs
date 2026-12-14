@@ -1,0 +1,403 @@
+//! Every test builds its own throwaway repo with worktrees in a temp dir, and points
+//! sparekit's state and host data at that temp dir too. No real repo is touched.
+
+use sparekit_core::{remove, scan, Config, ScanReport, State, Worktree};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use tempfile::TempDir;
+
+struct Fx {
+    tmp: TempDir,
+    root: PathBuf,
+    repo: PathBuf,
+    cfg: Config,
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c", "user.name=sparekit-test",
+            "-c", "user.email=test@example.invalid",
+            "-c", "commit.gpgsign=false",
+            "-c", "init.defaultBranch=main",
+        ])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .expect("git runs");
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn commit(dir: &Path, file: &str, text: &str) {
+    fs::write(dir.join(file), text).unwrap();
+    git(dir, &["add", file]);
+    git(dir, &["commit", "-q", "-m", &format!("edit {file}")]);
+}
+
+fn fx() -> Fx {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(tmp.path()).unwrap();
+    let root = base.join("root");
+    let repo = root.join("proj");
+    fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    fs::write(repo.join(".gitignore"), "node_modules/\n").unwrap();
+    git(&repo, &["add", ".gitignore"]);
+    commit(&repo, "README", "hello\n");
+    let cfg = Config::isolated(base.join("state"));
+    Fx { tmp, root, repo, cfg }
+}
+
+impl Fx {
+    fn add(&self, name: &str) -> PathBuf {
+        let p = self.repo.join(".claude/worktrees").join(name);
+        git(&self.repo, &["worktree", "add", "-q", "-b", name, p.to_str().unwrap()]);
+        p
+    }
+    fn scan(&self) -> ScanReport {
+        scan(&self.cfg, std::slice::from_ref(&self.root)).expect("scan")
+    }
+    fn branch_exists(&self, b: &str) -> bool {
+        Command::new("git")
+            .arg("-C")
+            .arg(&self.repo)
+            .args(["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}")])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    }
+}
+
+fn find<'a>(r: &'a ScanReport, p: &Path) -> &'a Worktree {
+    r.worktrees
+        .iter()
+        .find(|w| w.path == p)
+        .unwrap_or_else(|| panic!("{} not in scan: {:#?}", p.display(), r.worktrees))
+}
+
+#[test]
+fn merged_clean_worktree_is_removed_and_logged() {
+    let f = fx();
+    let wt = f.add("feat");
+    commit(&wt, "a.txt", "a\n");
+    git(&f.repo, &["merge", "-q", "--ff-only", "feat"]);
+
+    let r = f.scan();
+    assert_eq!(r.worktrees.len(), 1, "the main worktree is never listed");
+    let w = find(&r, &wt);
+    assert_eq!(w.merged, Some(true));
+    assert_eq!(w.merged_how.as_deref(), Some("ancestor"));
+    assert_eq!(w.dirty, Some(0));
+    assert!(w.removable, "{:?}", w.blockers);
+    assert!(w.size_bytes.unwrap() > 0);
+
+    let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0]);
+    assert!(rep.results[0].freed_bytes.is_some());
+    assert!(!wt.exists());
+    assert!(f.branch_exists("feat"), "git worktree remove keeps the branch");
+
+    let log = fs::read_to_string(f.cfg.state_dir.join("log.jsonl")).unwrap();
+    assert!(log.contains("\"outcome\":\"removed\"") && log.contains(&w.id));
+}
+
+#[test]
+fn untracked_file_blocks_removal() {
+    let f = fx();
+    let wt = f.add("wip");
+    fs::write(wt.join("notes.txt"), "unsaved work\n").unwrap();
+
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert_eq!(w.dirty, Some(1));
+    assert!(!w.removable);
+
+    let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused");
+    assert!(wt.join("notes.txt").exists());
+}
+
+#[test]
+fn ignored_build_output_does_not_block() {
+    let f = fx();
+    let wt = f.add("build");
+    fs::create_dir_all(wt.join("node_modules/pkg")).unwrap();
+    fs::write(wt.join("node_modules/pkg/index.js"), vec![b'x'; 200_000]).unwrap();
+
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert_eq!(w.dirty, Some(0));
+    assert!(w.removable, "{:?}", w.blockers);
+    assert!(w.size_bytes.unwrap() >= 200_000);
+
+    let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0]);
+    assert!(!wt.exists());
+}
+
+#[test]
+fn unmerged_branch_is_removable_and_branch_kept() {
+    let f = fx();
+    let wt = f.add("idea");
+    commit(&wt, "b.txt", "b\n");
+    let head = git(&wt, &["rev-parse", "HEAD"]);
+
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert_eq!(w.merged, Some(false));
+    assert_eq!(w.ahead, Some(1));
+    assert!(w.removable, "{:?}", w.blockers);
+    assert!(w.notes.iter().any(|n| n.contains("keeps the branch")));
+
+    remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
+    assert!(!wt.exists());
+    assert_eq!(git(&f.repo, &["rev-parse", "idea"]), head, "the commit survives on its branch");
+}
+
+#[test]
+fn squash_merge_counts_as_merged() {
+    let f = fx();
+    let wt = f.add("sq");
+    commit(&wt, "c.txt", "one\n");
+    commit(&wt, "c.txt", "two\n");
+    commit(&wt, "d.txt", "three\n");
+    git(&f.repo, &["merge", "-q", "--squash", "sq"]);
+    git(&f.repo, &["commit", "-q", "-m", "squashed"]);
+
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert_eq!(w.merged, Some(true), "{w:#?}");
+    assert_eq!(w.merged_how.as_deref(), Some("squash"));
+}
+
+#[test]
+fn cherry_picked_commits_count_as_merged() {
+    let f = fx();
+    let wt = f.add("cp");
+    commit(&wt, "e.txt", "e\n");
+    let sha = git(&wt, &["rev-parse", "HEAD"]);
+    commit(&f.repo, "other.txt", "main moved on\n");
+    git(&f.repo, &["cherry-pick", sha.trim()]);
+
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert_eq!(w.merged, Some(true), "{w:#?}");
+    assert_eq!(w.merged_how.as_deref(), Some("cherry-picked"));
+}
+
+#[test]
+fn locked_worktree_is_kept() {
+    let f = fx();
+    let wt = f.add("locked");
+    git(&f.repo, &["worktree", "lock", "--reason", "on a USB disk", wt.to_str().unwrap()]);
+
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert_eq!(w.locked.as_deref(), Some("on a USB disk"));
+    assert!(!w.removable);
+    let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused");
+    assert!(wt.exists());
+}
+
+#[test]
+fn process_working_inside_blocks_removal() {
+    let f = fx();
+    let wt = f.add("busy");
+    let mut child = Command::new("sleep").arg("30").current_dir(&wt).spawn().unwrap();
+    let r = f.scan();
+    let w = find(&r, &wt).clone();
+    child.kill().ok();
+    child.wait().ok();
+    assert!(
+        w.in_use.iter().any(|p| p.pid == child.id() as i32),
+        "{:?} / {:?}",
+        w.in_use,
+        w.errors
+    );
+    assert!(!w.removable);
+}
+
+#[test]
+fn process_that_starts_after_the_scan_blocks_removal() {
+    let f = fx();
+    let wt = f.add("late");
+    let r = f.scan();
+    let id = find(&r, &wt).id.clone();
+    assert!(find(&r, &wt).removable);
+
+    let mut child = Command::new("sleep").arg("30").current_dir(&wt).spawn().unwrap();
+    let rep = remove(&f.cfg, &[id], false, "test").unwrap();
+    child.kill().ok();
+    child.wait().ok();
+    assert_eq!(rep.results[0].outcome, "refused", "{:?}", rep.results[0]);
+    assert!(wt.exists());
+}
+
+#[test]
+fn detached_head_with_own_commits_is_kept() {
+    let f = fx();
+    let wt = f.repo.join(".claude/worktrees/det");
+    git(&f.repo, &["worktree", "add", "-q", "--detach", wt.to_str().unwrap()]);
+    commit(&wt, "f.txt", "f\n");
+
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert!(w.detached);
+    assert!(!w.removable);
+    assert!(w.blockers.iter().any(|b| b.contains("detached")));
+}
+
+#[test]
+fn changes_after_the_scan_are_caught_by_the_recheck() {
+    let f = fx();
+    let a = f.add("a");
+    let b = f.add("b");
+    let r = f.scan();
+    let (ia, ib) = (find(&r, &a).id.clone(), find(&r, &b).id.clone());
+
+    commit(&a, "new.txt", "new\n");
+    fs::write(b.join("draft.txt"), "draft\n").unwrap();
+
+    let rep = remove(&f.cfg, &[ia, ib, "fffffff".into()], false, "test").unwrap();
+    let reasons: Vec<_> = rep.results.iter().map(|x| (x.outcome.as_str(), x.reason.clone().unwrap_or_default())).collect();
+    assert_eq!(reasons[0].0, "refused");
+    assert!(reasons[0].1.contains("new commits"), "{reasons:?}");
+    assert_eq!(reasons[1].0, "refused");
+    assert!(reasons[1].1.contains("uncommitted"), "{reasons:?}");
+    assert_eq!(reasons[2].0, "refused");
+    assert!(reasons[2].1.contains("not an id"), "{reasons:?}");
+    assert!(a.exists() && b.exists());
+}
+
+#[test]
+fn dry_run_removes_nothing() {
+    let f = fx();
+    let wt = f.add("dry");
+    let r = f.scan();
+    let rep = remove(&f.cfg, &[find(&r, &wt).id.clone()], true, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "would-remove");
+    assert!(wt.exists());
+}
+
+#[test]
+fn one_removal_at_a_time() {
+    let f = fx();
+    let wt = f.add("lock");
+    let r = f.scan();
+    let _held = State::new(&f.cfg.state_dir).try_lock().unwrap();
+    let err = remove(&f.cfg, &[find(&r, &wt).id.clone()], false, "test").unwrap_err();
+    assert!(err.contains("Another sparekit removal"), "{err}");
+    assert!(wt.exists());
+}
+
+#[test]
+fn remove_without_a_scan_refuses() {
+    let f = fx();
+    let err = remove(&f.cfg, &["abc1234".into()], false, "test").unwrap_err();
+    assert!(err.contains("No scan yet"), "{err}");
+}
+
+#[test]
+fn worktree_outside_the_roots_is_not_listed() {
+    let f = fx();
+    let outside = f.tmp.path().join("elsewhere");
+    git(&f.repo, &["worktree", "add", "-q", "-b", "out", outside.to_str().unwrap()]);
+    let r = f.scan();
+    assert!(r.worktrees.is_empty(), "{:#?}", r.worktrees);
+}
+
+// --- Host data: the Claude desktop app's lease registry, and the recency fallback.
+
+fn desktop(f: &mut Fx, schema: u32, wt: &Path, archived: bool) {
+    let dir = f.tmp.path().join("desktop");
+    let sessions = dir.join("claude-code-sessions/acct/org");
+    fs::create_dir_all(&sessions).unwrap();
+    let reg = serde_json::json!({
+        "schemaVersion": schema,
+        "worktrees": { "w1": { "name": "w1", "path": wt, "leasedBy": "local_s1" } }
+    });
+    fs::write(dir.join("git-worktrees.json"), reg.to_string()).unwrap();
+    let sess = serde_json::json!({
+        "sessionId": "local_s1", "title": "Fix the parser", "isArchived": archived,
+        "lastActivityAt": 1_000_000_000_000u64
+    });
+    fs::write(sessions.join("local_s1.json"), sess.to_string()).unwrap();
+    f.cfg.claude_desktop_dir = Some(dir);
+}
+
+#[test]
+fn open_desktop_session_holds_its_worktree_however_old() {
+    let mut f = fx();
+    let wt = f.add("leased");
+    desktop(&mut f, 2, &wt, false);
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert_eq!(w.source, "claude-desktop");
+    assert_eq!(w.held.as_ref().map(|h| h.by.as_str()), Some("claude-desktop"));
+    assert!(w.blockers.iter().any(|b| b.contains("Fix the parser")));
+    assert!(!w.removable);
+}
+
+#[test]
+fn archived_desktop_session_releases_its_worktree() {
+    let mut f = fx();
+    let wt = f.add("done");
+    desktop(&mut f, 2, &wt, true);
+    f.cfg.recent_days = 7; // A covered worktree isn't judged by age.
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert!(w.held.is_none(), "{:?}", w.held);
+    assert!(w.removable, "{:?}", w.blockers);
+}
+
+#[test]
+fn unknown_registry_schema_falls_back_to_recency() {
+    let mut f = fx();
+    let wt = f.add("future");
+    desktop(&mut f, 3, &wt, true);
+    f.cfg.recent_days = 7;
+    let r = f.scan();
+    assert!(r.notes.iter().any(|n| n.contains("schema version")));
+    let w = find(&r, &wt);
+    assert_eq!(w.held.as_ref().map(|h| h.by.as_str()), Some("recent"));
+    assert!(!w.removable);
+}
+
+#[test]
+fn recently_touched_worktree_counts_as_held() {
+    let mut f = fx();
+    let wt = f.add("fresh");
+    f.cfg.recent_days = 7;
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert_eq!(w.held.as_ref().map(|h| h.by.as_str()), Some("recent"));
+    assert!(!w.removable);
+}
+
+#[test]
+fn running_claude_code_session_is_named() {
+    let mut f = fx();
+    let wt = f.add("cli");
+    let mut child = Command::new("sleep").arg("30").current_dir(&wt).spawn().unwrap();
+    let sdir = f.tmp.path().join("sessions");
+    fs::create_dir_all(&sdir).unwrap();
+    let s = serde_json::json!({ "pid": child.id(), "cwd": wt, "name": "Refactor auth" });
+    fs::write(sdir.join(format!("{}.json", child.id())), s.to_string()).unwrap();
+    f.cfg.claude_sessions_dir = Some(sdir);
+    let r = f.scan();
+    child.kill().ok();
+    child.wait().ok();
+    let w = find(&r, &wt);
+    assert!(w.blockers.iter().any(|b| b.contains("Refactor auth")), "{:?}", w.blockers);
+}
