@@ -23,7 +23,9 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             notes.push(format!("{} isn't a folder; skipped.", r.display()));
         }
     }
-    let (found, discover_notes) = discover(cfg, &good_roots);
+    let (found, discover_notes, prunable) = discover(cfg, &good_roots);
+    let mut other_notes = notes.clone();
+    other_notes.extend(discover_notes.iter().cloned());
     let ctx = Ctx::new(cfg);
     let mut worktrees: Vec<Worktree> = found.iter().map(|f| classify(&ctx, f)).collect();
 
@@ -78,6 +80,29 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
 
     notes.extend(ctx.hosts.notes.iter().cloned());
     notes.extend(discover_notes);
+    if prunable > 0 {
+        notes.push(format!(
+            "{prunable} worktree record(s) point at folders that no longer exist \
+             (`git worktree prune` cleans them; they take no space)."
+        ));
+    }
+    let scope = crate::model::Scope {
+        roots: good_roots.clone(),
+        agent_dirs: cfg
+            .agent_dirs
+            .iter()
+            .map(|(n, d)| crate::model::AgentDir {
+                name: n.clone(),
+                path: d.clone(),
+                found: d.is_dir(),
+            })
+            .collect(),
+        desktop: ctx.hosts.desktop.clone(),
+        claude_sessions_dir: cfg.claude_sessions_dir.clone(),
+        claude_sessions_running: ctx.hosts.claude_procs.len(),
+        processes_checked: ctx.procs.as_ref().ok().map(Vec::len),
+        recent_days: cfg.recent_days,
+    };
     if let Err(e) = &ctx.procs {
         notes.push(format!(
             "Couldn't list running processes ({e}), so nothing is marked removable."
@@ -97,7 +122,10 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         worktrees,
         totals: t,
         sources,
+        scope,
         notes,
+        prunable,
+        other_notes,
     };
     let state = State::new(&cfg.state_dir);
     let _lock = state.try_lock()?;

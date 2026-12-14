@@ -57,7 +57,7 @@ Agent worktrees only. VMs and emulators come next. Caches are already handled we
   `git worktree remove` (never `rm`, never `--force`), logs what it did, and reports the
   free space it measured. Without a terminal it refuses unless you pass `--yes`.
 - `sparekit serve` opens a live page of the latest scan on 127.0.0.1, rescanned every
-  5 minutes. It only shows; it never deletes.
+  5 minutes, in English or Hebrew (switch on the page). It only shows; it never deletes.
 - `sparekit-mcp` offers the same `scan`, `explain` and `remove` to coding agents over MCP.
   Its first scan starts the live page, and the agent is told to give you the link.
 

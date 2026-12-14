@@ -54,6 +54,10 @@ it would delete, and what that costs, before anything is deleted.
   latest scan and rescans every 5 minutes. It is read-only, listens on 127.0.0.1 only,
   answers only `Host: 127.0.0.1` or `localhost` (no DNS rebinding), and a rescan needs a
   custom header that no other web page can send.
+- The page builds every sentence from the scan's data (`scope`, `held.session`,
+  `in_use[].kind`, `lease`, `parts`), so a language is one dictionary in `page.html`.
+  English and Hebrew today; Hebrew turns the page right-to-left, and paths and branch
+  names stay left-to-right inside it.
 
 ## Safety rules — every module keeps them
 

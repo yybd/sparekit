@@ -51,10 +51,12 @@ pub struct HostData {
     pub notes: Vec<String>,
     /// What was read, in plain words, for the scan's list of sources.
     pub sources: Vec<String>,
+    pub desktop: crate::model::DesktopRegistry,
 }
 
 pub fn load(cfg: &Config) -> HostData {
     let mut h = HostData::default();
+    h.desktop.state = "off".into();
     if let Some(dir) = &cfg.claude_desktop_dir {
         load_desktop(dir, &mut h);
     }
@@ -88,6 +90,7 @@ fn load_desktop(dir: &Path, h: &mut HostData) {
     let file = dir.join("git-worktrees.json");
     let Ok(text) = fs::read_to_string(&file) else {
         h.sources.push("Claude desktop app's worktree registry: not on this machine".into());
+        h.desktop.state = "absent".into();
         return;
     };
     let reg: Registry = match serde_json::from_str(&text) {
@@ -98,6 +101,7 @@ fn load_desktop(dir: &Path, h: &mut HostData) {
                  its worktrees fall back to the recency rule."
             ));
             h.sources.push("Claude desktop app's worktree registry: unreadable".into());
+            h.desktop.state = "unreadable".into();
             return;
         }
     };
@@ -108,6 +112,7 @@ fn load_desktop(dir: &Path, h: &mut HostData) {
             reg.schema_version
         ));
         h.sources.push("Claude desktop app's worktree registry: unknown version, not used".into());
+        h.desktop.state = "unknown-version".into();
         return;
     }
     let session_dirs = session_dirs(dir);
@@ -135,6 +140,12 @@ fn load_desktop(dir: &Path, h: &mut HostData) {
         crate::util::tilde(&file),
         h.leases.len()
     ));
+    h.desktop = crate::model::DesktopRegistry {
+        state: "read".into(),
+        path: Some(file.clone()),
+        leased: h.leases.len(),
+        open,
+    };
 }
 
 /// `claude-code-sessions/<account>/<org>/` folders, each holding `local_<id>.json`.

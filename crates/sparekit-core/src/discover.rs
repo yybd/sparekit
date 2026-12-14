@@ -32,7 +32,8 @@ pub struct Found {
     pub source: String,
 }
 
-pub fn discover(cfg: &Config, roots: &[PathBuf]) -> (Vec<Found>, Vec<String>) {
+/// (worktrees, English notes, number of records whose folder is gone)
+pub fn discover(cfg: &Config, roots: &[PathBuf]) -> (Vec<Found>, Vec<String>, usize) {
     let mut notes = Vec::new();
     let roots: Vec<PathBuf> = roots.iter().map(|r| canon(r)).collect();
     let agents: Vec<(String, PathBuf)> = cfg
@@ -106,13 +107,8 @@ pub fn discover(cfg: &Config, roots: &[PathBuf]) -> (Vec<Found>, Vec<String>) {
             });
         }
     }
-    if prunable > 0 {
-        notes.push(format!(
-            "{prunable} worktree record(s) point at folders that no longer exist \
-             (`git worktree prune` cleans them; they take no space)."
-        ));
-    }
-    (found, notes)
+
+    (found, notes, prunable)
 }
 
 fn walk(dir: &Path, depth: u32, repos: &mut Vec<PathBuf>, linked: &mut Vec<PathBuf>) {

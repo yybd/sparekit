@@ -9,6 +9,9 @@ pub struct Proc {
     /// The Claude Code session name, when the process is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// desktop-session (the Claude desktop app's launcher), claude-session, or process.
+    #[serde(default)]
+    pub kind: String,
 }
 
 /// Why a worktree counts as held by an agent session even though no process is in it.
@@ -17,6 +20,12 @@ pub struct Hold {
     /// `claude-desktop` (a lease in the app's own registry) or `recent` (the fallback rule).
     pub by: String,
     pub detail: String,
+    /// The session's title (claude-desktop).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// Days since the session was last active (claude-desktop) or the worktree was touched (recent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<u64>,
 }
 
 /// One part of a worktree's size, and what it costs to get it back after removal.
@@ -57,6 +66,9 @@ pub struct Worktree {
     #[serde(default)]
     pub in_use_unknown: bool,
     pub held: Option<Hold>,
+    /// The Claude desktop app's lease on it: open, archived or missing (session not found).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lease: Option<String>,
     pub locked: Option<String>,
     /// Latest of: worktree folder, its index, HEAD and HEAD reflog (unix seconds).
     pub last_touched: Option<u64>,
@@ -100,5 +112,43 @@ pub struct ScanReport {
     /// What was searched and which records were read, in plain words.
     #[serde(default)]
     pub sources: Vec<String>,
+    /// The same, as data, so a page can say it in any language.
+    #[serde(default)]
+    pub scope: Scope,
     pub notes: Vec<String>,
+    /// Worktree records whose folders are gone.
+    #[serde(default)]
+    pub prunable: usize,
+    /// Notes with no structured form (a skipped root, a git error), in English.
+    #[serde(default)]
+    pub other_notes: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct AgentDir {
+    pub name: String,
+    pub path: PathBuf,
+    pub found: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct DesktopRegistry {
+    /// read, absent, unreadable, unknown-version or off.
+    pub state: String,
+    pub path: Option<PathBuf>,
+    pub leased: usize,
+    pub open: usize,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Scope {
+    pub roots: Vec<PathBuf>,
+    pub agent_dirs: Vec<AgentDir>,
+    pub desktop: DesktopRegistry,
+    /// `~/.claude/sessions` and how many sessions are running, when it was read.
+    pub claude_sessions_dir: Option<PathBuf>,
+    pub claude_sessions_running: usize,
+    /// Processes checked with lsof; None when lsof couldn't run.
+    pub processes_checked: Option<usize>,
+    pub recent_days: u32,
 }

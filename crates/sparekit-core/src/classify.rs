@@ -78,10 +78,12 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
             let me = std::process::id() as i32;
             for pr in procs.iter().filter(|pr| pr.cwd.starts_with(p) && pr.pid != me) {
                 if !w.in_use.iter().any(|x| x.pid == pr.pid) {
+                    let desktop = pr.command.starts_with("disclaim");
                     w.in_use.push(Proc {
                         pid: pr.pid,
                         command: display_command(&pr.command),
                         session: None,
+                        kind: if desktop { "desktop-session" } else { "process" }.into(),
                     });
                 }
             }
@@ -93,11 +95,15 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     }
     for cp in ctx.hosts.claude_procs.iter().filter(|c| c.cwd.starts_with(p)) {
         match w.in_use.iter_mut().find(|x| x.pid == cp.pid) {
-            Some(x) => x.session = cp.name.clone(),
+            Some(x) => {
+                x.session = cp.name.clone();
+                x.kind = "claude-session".into();
+            }
             None => w.in_use.push(Proc {
                 pid: cp.pid,
                 command: "claude".into(),
                 session: cp.name.clone(),
+                kind: "claude-session".into(),
             }),
         }
     }
@@ -110,25 +116,31 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         match &lease.session {
             Some(s) if !s.archived => {
                 covered = true;
+                w.lease = Some("open".into());
                 let title = s.title.clone().unwrap_or_else(|| lease.session_id.clone());
-                let ago = s
-                    .last_activity_ms
-                    .map(|ms| days_ago(ms / 1000))
+                let days = s.last_activity_ms.map(|ms| days_ago(ms / 1000));
+                let ago = days
                     .map(|d| format!(", last active {d} day(s) ago"))
                     .unwrap_or_default();
                 w.held = Some(Hold {
                     by: "claude-desktop".into(),
                     detail: format!("leased by the open Claude desktop session \"{title}\"{ago}"),
+                    session: Some(title),
+                    days,
                 });
             }
             Some(_) => {
                 covered = true;
+                w.lease = Some("archived".into());
                 w.notes.push("Its Claude desktop session is archived.".into());
             }
-            None => w.notes.push(format!(
+            None => w.lease = Some("missing".into()),
+        }
+        if w.lease.as_deref() == Some("missing") {
+            w.notes.push(format!(
                 "The Claude desktop app lists a lease by session {}, which sparekit can't find.",
                 lease.session_id
-            )),
+            ));
         }
     }
     if !covered && ctx.cfg.recent_days > 0 {
@@ -142,6 +154,8 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
                          uses it, so anything under {} days counts as held",
                         ctx.cfg.recent_days
                     ),
+                    session: None,
+                    days: Some(d),
                 });
             }
         }

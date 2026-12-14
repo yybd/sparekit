@@ -21,16 +21,16 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
-    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
   main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 64px; }
   header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
   h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
-  h1 small { font-weight: 400; color: var(--muted); font-size: 14px; margin-left: 8px; }
+  h1 small { font-weight: 400; color: var(--muted); font-size: 14px; margin-inline-start: 8px; }
   h2 { font-size: 15px; margin: 0 0 10px; }
-  .status { color: var(--muted); display: flex; gap: 12px; align-items: center; }
-  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  .status { color: var(--muted); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  button, select { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
     border-radius: 6px; padding: 5px 12px; cursor: pointer; }
-  button:hover { border-color: var(--muted); }
+  button:hover, select:hover { border-color: var(--muted); }
   button:disabled { opacity: .5; cursor: default; }
   .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 20px 0; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
@@ -39,17 +39,17 @@
   .card .s { color: var(--muted); font-size: 13px; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  ul.plain { margin: 0; padding-left: 18px; color: var(--ink); }
+  ul.plain { margin: 0; padding-inline-start: 18px; }
   ul.plain li { margin: 3px 0; }
   .filters { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 10px; }
   .filters button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
   table { width: 100%; border-collapse: collapse; }
-  th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-  td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { text-align: start; font-weight: 500; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; text-align: start; }
   tr.row { cursor: pointer; }
   tr.row:hover td { background: color-mix(in srgb, var(--line) 35%, transparent); }
-  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  .num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mono, code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
   .chip { display: inline-block; border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 500; white-space: nowrap; }
   .removable { color: var(--ok); background: var(--ok-bg); }
   .uncommitted { color: var(--bad); background: var(--bad-bg); }
@@ -63,8 +63,8 @@
   .parts { display: grid; grid-template-columns: 150px 80px 1fr; gap: 4px 12px; align-items: center; margin: 6px 0 12px; }
   .bar { height: 6px; background: var(--bar); border-radius: 3px; }
   .lost { color: var(--bad); }
-  .kv { display: grid; grid-template-columns: 130px 1fr; gap: 3px 12px; }
-  .kv div:nth-child(odd) { color: var(--muted); }
+  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 3px 12px; }
+  .kv > div:nth-child(odd) { color: var(--muted); }
   .cmd { display: flex; gap: 8px; align-items: center; background: var(--bg); border: 1px solid var(--line);
     border-radius: 6px; padding: 8px 10px; overflow-x: auto; }
   .cmd code { flex: 1; white-space: nowrap; }
@@ -76,64 +76,227 @@
 <body>
 <main>
   <header>
-    <h1>sparekit <small>free disk space without losing work</small></h1>
-    <div class="status"><span id="status">Loading…</span><button id="rescan">Scan now</button></div>
+    <h1>sparekit <small data-t="tagline"></small></h1>
+    <div class="status">
+      <span id="status"></span>
+      <button id="rescan" data-t="scanNow"></button>
+      <select id="lang" aria-label="Language">
+        <option value="en">English</option>
+        <option value="he">עברית</option>
+      </select>
+    </div>
   </header>
 
   <section class="cards">
-    <div class="card"><div class="k">Free on this disk</div><div class="v" id="free">–</div><div class="s">measured now</div></div>
-    <div class="card"><div class="k">Safe to remove</div><div class="v" id="rem">–</div><div class="s" id="remS"></div></div>
-    <div class="card"><div class="k">Kept</div><div class="v" id="kept">–</div><div class="s" id="keptS"></div></div>
+    <div class="card"><div class="k" data-t="free"></div><div class="v" id="free">–</div><div class="s" data-t="measuredNow"></div></div>
+    <div class="card"><div class="k" data-t="safe"></div><div class="v" id="rem">–</div><div class="s" id="remS"></div></div>
+    <div class="card"><div class="k" data-t="kept"></div><div class="v" id="kept">–</div><div class="s" id="keptS"></div></div>
   </section>
 
   <section class="two">
-    <div class="panel">
-      <h2>What sparekit looked at</h2>
-      <ul class="plain" id="sources"></ul>
-    </div>
-    <div class="panel">
-      <h2>When a worktree is safe to remove</h2>
-      <ul class="plain">
-        <li>No uncommitted or untracked changes.</li>
-        <li>No process is working inside it, and no open agent session holds it.</li>
-        <li>Git hasn't locked it, and its commits are on a branch.</li>
-        <li>Removal uses <span class="mono">git worktree remove</span>, never <span class="mono">--force</span>. The branch and its commits stay.</li>
-        <li>What it costs: build folders have to be rebuilt or downloaded again, and git-ignored files that aren't build output are gone for good. Each row shows both.</li>
-        <li>Sizes overcount blocks shared between worktrees. A removal reports the free space it measured.</li>
-      </ul>
-    </div>
+    <div class="panel"><h2 data-t="looked"></h2><ul class="plain" id="sources"></ul></div>
+    <div class="panel"><h2 data-t="rulesTitle"></h2><ul class="plain" id="rules"></ul></div>
   </section>
 
   <section class="panel">
     <div class="filters" id="filters"></div>
     <table>
-      <thead><tr><th>Worktree</th><th style="text-align:right">Size</th><th>Status</th><th>Branch</th><th>Why</th><th>ID</th></tr></thead>
+      <thead><tr>
+        <th data-t="thWorktree"></th><th class="num" data-t="thSize"></th><th data-t="thStatus"></th>
+        <th data-t="thBranch"></th><th data-t="thWhy"></th><th data-t="thId"></th>
+      </tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </section>
 
   <section class="panel" id="removeBox" hidden>
-    <h2>Remove the safe ones</h2>
-    <p class="sub" style="margin-top:0">This page never deletes anything. Run this in a terminal: it rechecks each worktree, shows what each one costs, and asks before it removes.</p>
-    <div class="cmd"><code class="mono" id="cmd"></code><button id="copy">Copy</button></div>
+    <h2 data-t="removeTitle"></h2>
+    <p class="sub" style="margin-top:0" data-t="removeText"></p>
+    <div class="cmd" dir="ltr"><code id="cmd"></code><button id="copy" data-t="copy"></button></div>
   </section>
 
   <section class="panel" id="notesBox" hidden>
-    <h2>Notes</h2>
+    <h2 data-t="notes"></h2>
     <ul class="plain" id="notes"></ul>
   </section>
 </main>
 <script>
 "use strict";
+// Every sentence is built here from the scan's data, in the chosen language.
+// Text in `backticks` is shown as code; {name} is filled from the data.
+const T = {
+  en: {
+    tagline: "free disk space without losing work",
+    scanNow: "Scan now", copy: "Copy", copied: "Copied",
+    scanning: "Scanning…", scanned: "Scanned {ago}", next: "next in {n} min", noScan: "No scan yet",
+    justNow: "just now", minAgo: "{n} min ago", hAgo: "{n} h ago", dAgo: "{n} days ago",
+    free: "Free on this disk", measuredNow: "measured now", safe: "Safe to remove", kept: "Kept", onDisk: "{size} on disk",
+    looked: "What sparekit looked at", rulesTitle: "When a worktree is safe to remove",
+    rules: [
+      "No uncommitted or untracked changes.",
+      "No process is working inside it, and no open agent session holds it.",
+      "Git hasn't locked it, and its commits are on a branch.",
+      "Removal uses `git worktree remove`, never `--force`. The branch and its commits stay.",
+      "What it costs: build folders have to be rebuilt or downloaded again, and git-ignored files that aren't build output are gone for good. Each row shows both.",
+      "Sizes count blocks shared between worktrees more than once. A removal reports the free space it measured."
+    ],
+    thWorktree: "Worktree", thSize: "Size", thStatus: "Status", thBranch: "Branch", thWhy: "Why", thId: "ID",
+    all: "All {n}",
+    st_removable: "Safe to remove", st_uncommitted: "Uncommitted work", st_inuse: "In use", st_session: "Open session",
+    st_recent: "Recently used", st_locked: "Locked", st_kept: "Kept",
+    merged: "merged", notMerged: "{n} not merged",
+    whyClean: "Clean, the branch stays", whyIgnored: "Also deletes {n} git-ignored file(s) that aren't build output",
+    b_dirtyUnknown: "couldn't check for uncommitted changes",
+    b_dirty: "{n} uncommitted or untracked change(s)",
+    b_procDesktop: "a Claude Code session of the desktop app is working inside it (pid {pid})",
+    b_procClaude: "Claude Code session “{s}” is running in it (pid {pid})",
+    b_proc: "{cmd} (pid {pid}) is working inside it",
+    b_procsUnknown: "couldn't check which processes are working inside it",
+    b_heldDesktop: "the open Claude desktop session “{s}” holds it, last active {d} day(s) ago",
+    b_heldDesktopNoDays: "the open Claude desktop session “{s}” holds it",
+    b_heldRecent: "touched {d} day(s) ago; no record says whether a session still uses it, so anything under {limit} days counts as held",
+    b_locked: "locked in git", b_lockedR: "locked in git: {r}",
+    b_detached: "detached HEAD with commits that may be on no branch", b_noHead: "no HEAD commit",
+    n_unmerged: "Branch {b} has {n} commit(s) not in {base}. Removing the worktree keeps the branch.",
+    n_noDefault: "No default branch to compare with. Removing the worktree keeps branch {b}.",
+    n_archived: "Its Claude desktop session is archived.",
+    n_leaseMissing: "The Claude desktop app lists a session holding it, which sparekit can't find.",
+    ifRemoved: "If you remove it", whyKept: "Why it's kept", madeOf: "What it's made of",
+    comesBack: "comes back: {x}", lost: "Gone for good: git-ignored files that aren't build output: {list}", more: " and {n} more",
+    k_branch: "Branch", k_merged: "Merged", k_dirty: "Uncommitted", k_procs: "Processes inside", k_session: "Session",
+    k_touched: "Last touched", k_source: "Made by", k_repo: "Repo",
+    v_branchStays: "{b}, stays with all its commits", v_detached: "(detached HEAD)",
+    v_mergedYes: "yes, into {base} ({how})", v_mergedNo: "{n} commit(s) not in {base}", v_unknown: "unknown",
+    v_notChecked: "couldn't check", v_none: "none", v_changes: "{n} change(s)",
+    v_sessionNamed: "session “{s}”", v_desktopSession: "a desktop-app Claude Code session", v_noSession: "none holds it",
+    how_ancestor: "already in its history", "how_cherry-picked": "as cherry-picked commits", how_squash: "squashed", "how_empty-diff": "no net change",
+    src_claude: "Claude Code", "src_claude-desktop": "the Claude desktop app", src_cursor: "Cursor", src_codex: "Codex", src_git: "git",
+    other_files: "other files",
+    cb_other: "the committed files come back from the branch (`git worktree add`)",
+    s_roots: "Git repos under {roots} (up to 6 folders deep; skips node_modules, target, build and hidden folders), and the worktrees each repo lists under those folders",
+    s_agentFound: "{name} worktrees ({path}): searched", s_agentMissing: "{name} worktrees ({path}): not on this machine",
+    s_desktop_read: "The Claude desktop app's worktree registry ({path}): {leased} worktree(s) leased, {open} by open sessions",
+    s_desktop_absent: "The Claude desktop app's worktree registry: not on this machine",
+    s_desktop_unreadable: "The Claude desktop app's worktree registry: couldn't read it",
+    "s_desktop_unknown-version": "The Claude desktop app's worktree registry: unknown version, not used",
+    s_sessions: "Running Claude Code sessions ({path}): {n}",
+    s_lsof: "Processes working inside a folder (lsof): {n} checked", s_lsofFail: "Processes working inside a folder (lsof): couldn't run",
+    s_recent: "A worktree no record covers counts as held if touched in the last {d} days",
+    notes: "Notes",
+    no_prunable: "{n} worktree record(s) point at folders that no longer exist (`git worktree prune` cleans them; they take no space).",
+    no_size: "Sizes are allocated blocks. Blocks shared between worktrees (pnpm hard links, APFS clones) count again in each, so removing them can free less than the sizes add up to. A removal reports the free space it actually measured.",
+    no_procs: "Couldn't list running processes, so nothing is marked removable.",
+    no_desktop: "The Claude desktop app's registry couldn't be used, so its worktrees go by the recency rule.",
+    removeTitle: "Remove the safe ones",
+    removeText: "This page never deletes anything. Run this in a terminal: it rechecks each worktree, shows what each one costs, and asks before it removes.",
+    nothing: "Nothing here.", firstScan: "No scan yet. One is starting.", stopped: "The sparekit page server stopped."
+  },
+  he: {
+    tagline: "מפנה מקום בדיסק בלי לאבד עבודה",
+    scanNow: "סרוק עכשיו", copy: "העתק", copied: "הועתק",
+    scanning: "סורק…", scanned: "נסרק {ago}", next: "הסריקה הבאה בעוד {n} דק׳", noScan: "עוד לא הייתה סריקה",
+    justNow: "עכשיו", minAgo: "לפני {n} דק׳", hAgo: "לפני {n} שע׳", dAgo: "לפני {n} ימים",
+    free: "מקום פנוי בדיסק", measuredNow: "נמדד עכשיו", safe: "אפשר להסיר בבטחה", kept: "נשמרים", onDisk: "{size} בדיסק",
+    looked: "מה sparekit בדק", rulesTitle: "מתי מותר להסיר worktree",
+    rules: [
+      "אין בו שינויים שלא נשמרו בקומיט, וגם לא קבצים שלא נוספו ל-git.",
+      "אף תהליך לא עובד בתוכו, ואף סשן פתוח של סוכן לא מחזיק בו.",
+      "git לא נעל אותו, והקומיטים שלו נמצאים על ענף.",
+      "ההסרה נעשית עם `git worktree remove`, אף פעם לא עם `--force`. הענף וכל הקומיטים שלו נשארים.",
+      "המחיר: את תיקיות הבנייה צריך לבנות או להוריד מחדש, וקבצים ש-git מתעלם מהם ואינם תוצרי בנייה נמחקים לתמיד. כל שורה מראה את שניהם.",
+      "הגדלים סופרים יותר מפעם אחת בלוקים שמשותפים לכמה worktrees. הסרה מדווחת כמה מקום התפנה בפועל."
+    ],
+    thWorktree: "worktree", thSize: "גודל", thStatus: "מצב", thBranch: "ענף", thWhy: "למה", thId: "מזהה",
+    all: "הכול {n}",
+    st_removable: "אפשר להסיר", st_uncommitted: "עבודה שלא נשמרה", st_inuse: "בשימוש", st_session: "סשן פתוח",
+    st_recent: "בשימוש לאחרונה", st_locked: "נעול", st_kept: "נשמר",
+    merged: "ממוזג", notMerged: "{n} לא ממוזגים",
+    whyClean: "נקי, הענף נשאר", whyIgnored: "ימחק גם {n} קבצים ש-git מתעלם מהם ואינם תוצרי בנייה",
+    b_dirtyUnknown: "לא הצלחתי לבדוק אם יש בו שינויים שלא נשמרו",
+    b_dirty: "{n} שינויים שלא נשמרו או קבצים שלא נוספו ל-git",
+    b_procDesktop: "סשן של Claude Code מאפליקציית הדסקטופ עובד בתוכו (pid {pid})",
+    b_procClaude: "הסשן של Claude Code ״{s}״ רץ בתוכו (pid {pid})",
+    b_proc: "{cmd} (pid {pid}) עובד בתוכו",
+    b_procsUnknown: "לא הצלחתי לבדוק אילו תהליכים עובדים בתוכו",
+    b_heldDesktop: "סשן פתוח באפליקציית Claude לדסקטופ מחזיק בו: ״{s}״, פעיל לאחרונה לפני {d} ימים",
+    b_heldDesktopNoDays: "סשן פתוח באפליקציית Claude לדסקטופ מחזיק בו: ״{s}״",
+    b_heldRecent: "נגעו בו לפני {d} ימים. אין רישום שאומר אם סשן עדיין משתמש בו, ולכן כל מה שנגעו בו בפחות מ-{limit} ימים נחשב תפוס",
+    b_locked: "git נעל אותו", b_lockedR: "git נעל אותו: {r}",
+    b_detached: "HEAD מנותק, עם קומיטים שאולי לא נמצאים על אף ענף", b_noHead: "אין קומיט HEAD",
+    n_unmerged: "בענף {b} יש {n} קומיטים שלא נמצאים ב-{base}. הסרת ה-worktree משאירה את הענף.",
+    n_noDefault: "אין ענף ראשי להשוות אליו. הסרת ה-worktree משאירה את הענף {b}.",
+    n_archived: "הסשן שלו באפליקציית הדסקטופ נמצא בארכיון.",
+    n_leaseMissing: "אפליקציית הדסקטופ רושמת שסשן מחזיק בו, אבל sparekit לא מצא את הסשן.",
+    ifRemoved: "אם תסיר אותו", whyKept: "למה הוא נשמר", madeOf: "ממה הוא מורכב",
+    comesBack: "איך חוזר: {x}", lost: "נמחק לתמיד: קבצים ש-git מתעלם מהם ואינם תוצרי בנייה: {list}", more: " ועוד {n}",
+    k_branch: "ענף", k_merged: "ממוזג", k_dirty: "שינויים שלא נשמרו", k_procs: "תהליכים בתוכו", k_session: "סשן",
+    k_touched: "נגעו בו לאחרונה", k_source: "נוצר על ידי", k_repo: "ריפו",
+    v_branchStays: "{b}, נשאר עם כל הקומיטים", v_detached: "(HEAD מנותק)",
+    v_mergedYes: "כן, לתוך {base} ({how})", v_mergedNo: "{n} קומיטים לא נמצאים ב-{base}", v_unknown: "לא ידוע",
+    v_notChecked: "לא נבדק", v_none: "אין", v_changes: "{n} שינויים",
+    v_sessionNamed: "הסשן ״{s}״", v_desktopSession: "סשן Claude Code מאפליקציית הדסקטופ", v_noSession: "אף סשן לא מחזיק בו",
+    how_ancestor: "כבר בהיסטוריה שלו", "how_cherry-picked": "בקומיטים שהועתקו", how_squash: "ב-squash", "how_empty-diff": "בלי שינוי נטו",
+    src_claude: "Claude Code", "src_claude-desktop": "אפליקציית Claude לדסקטופ", src_cursor: "Cursor", src_codex: "Codex", src_git: "git",
+    other_files: "קבצים אחרים",
+    cb_other: "הקבצים שבקומיטים חוזרים מהענף (`git worktree add`)",
+    cb_node_modules: "מותקן מחדש ב-npm, pnpm או yarn install (הורדה)",
+    cb_target: "נבנה מחדש ב-cargo build (דקות, לפעמים הרבה יותר)",
+    "cb_.build": "נבנה מחדש ב-swift build", cb_DerivedData: "נבנה מחדש בבנייה הבאה ב-Xcode",
+    cb_build: "נבנה מחדש בבנייה הבאה", cb_dist: "נבנה מחדש בבנייה הבאה", cb_out: "נבנה מחדש בבנייה הבאה",
+    "cb_.next": "נבנה מחדש ב-next build", "cb_.nuxt": "נבנה מחדש בבנייה הבאה", "cb_.svelte-kit": "נבנה מחדש בבנייה הבאה",
+    "cb_.turbo": "מתמלא מחדש בבנייה הבאה של Turborepo", "cb_.parcel-cache": "מתמלא מחדש בבנייה הבאה של Parcel",
+    "cb_.vite": "מתמלא מחדש בהרצה הבאה של Vite", "cb_.venv": "נוצר מחדש ב-pip או uv install (הורדה)",
+    cb_venv: "נוצר מחדש ב-pip או uv install (הורדה)", cb___pycache__: "נוצר מחדש בהרצה הבאה של Python",
+    "cb_.pytest_cache": "נוצר מחדש בהרצה הבאה של pytest", "cb_.mypy_cache": "נוצר מחדש בהרצה הבאה של mypy",
+    cb_Pods: "מותקן מחדש ב-pod install (הורדה)", "cb_.gradle": "מתמלא מחדש בבנייה הבאה של Gradle",
+    "cb_.cxx": "נבנה מחדש בבנייה הבאה של Android", "cb_.expo": "מתמלא מחדש על ידי Expo",
+    "cb_.cache": "מתמלא מחדש על ידי הכלים שמשתמשים בו",
+    s_roots: "ריפו git תחת {roots} (עד 6 רמות עומק; מדלג על node_modules, target, build ותיקיות מוסתרות), וה-worktrees של כל ריפו שנמצאים תחת התיקיות האלה",
+    s_agentFound: "worktrees של {name} ‏({path}): נסרקו", s_agentMissing: "worktrees של {name} ‏({path}): לא קיימים במחשב הזה",
+    s_desktop_read: "רישום ה-worktrees של אפליקציית Claude לדסקטופ ‏({path}): {leased} worktrees רשומים, {open} מהם אצל סשנים פתוחים",
+    s_desktop_absent: "רישום ה-worktrees של אפליקציית Claude לדסקטופ: לא קיים במחשב הזה",
+    s_desktop_unreadable: "רישום ה-worktrees של אפליקציית Claude לדסקטופ: לא הצלחתי לקרוא אותו",
+    "s_desktop_unknown-version": "רישום ה-worktrees של אפליקציית Claude לדסקטופ: גרסה לא מוכרת, לא נעשה בו שימוש",
+    s_sessions: "סשנים של Claude Code שרצים ‏({path}): {n}",
+    s_lsof: "תהליכים שעובדים בתוך תיקייה (lsof): נבדקו {n}", s_lsofFail: "תהליכים שעובדים בתוך תיקייה (lsof): לא הצלחתי להריץ",
+    s_recent: "worktree שאף רישום לא מכסה נחשב תפוס אם נגעו בו ב-{d} הימים האחרונים",
+    notes: "הערות",
+    no_prunable: "{n} רישומי worktree מצביעים על תיקיות שכבר לא קיימות (`git worktree prune` מנקה אותם; הם לא תופסים מקום).",
+    no_size: "הגדלים הם בלוקים שהוקצו בדיסק. בלוקים שמשותפים לכמה worktrees (קישורים של pnpm, שכפולים של APFS) נספרים בכל אחד מהם, ולכן הסרה יכולה לפנות פחות מסכום הגדלים. הסרה מדווחת כמה מקום התפנה בפועל.",
+    no_procs: "לא הצלחתי לרשום את התהליכים שרצים, ולכן שום worktree לא מסומן כבטוח להסרה.",
+    no_desktop: "לא הצלחתי להשתמש ברישום של אפליקציית הדסקטופ, ולכן ה-worktrees שלה נבחנים לפי כלל הזמן.",
+    removeTitle: "הסרת מה שבטוח להסיר",
+    removeText: "הדף הזה אף פעם לא מוחק. הרץ את הפקודה בטרמינל: היא בודקת כל worktree מחדש, מראה מה כל אחד עולה, ושואלת לפני שהיא מסירה.",
+    nothing: "אין כאן כלום.", firstScan: "עוד אין סריקה. סריקה מתחילה עכשיו.", stopped: "שרת הדף של sparekit נעצר."
+  }
+};
+
 const $ = id => document.getElementById(id);
 let data = null, filter = "all", open = new Set(), timer = 0;
+let lang = localStorage.getItem("sparekit.lang") || ((navigator.language || "").startsWith("he") ? "he" : "en");
 
+// A value inside a sentence keeps its own direction (paths and branches stay left-to-right).
+const iso = v => "⁨" + v + "⁩";
+function t(key, args) {
+  let s = (T[lang] && T[lang][key]) ?? T.en[key] ?? key;
+  if (args) s = s.replace(/\{(\w+)\}/g, (m, k) => args[k] == null ? m : iso(args[k]));
+  return s;
+}
+// Text with `code` spans, as nodes.
+function rich(s) {
+  const out = [];
+  s.split("`").forEach((part, i) => {
+    if (!part) return;
+    out.push(i % 2 ? el("code", { dir: "ltr" }, part) : part);
+  });
+  return out;
+}
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (k === "class") e.className = v; else if (k === "style") e.style.cssText = v; else e.setAttribute(k, v);
   }
-  for (const k of kids) if (k != null) e.append(k instanceof Node ? k : String(k));
+  for (const k of kids.flat()) if (k != null) e.append(k instanceof Node ? k : String(k));
   return e;
 }
 function human(b) {
@@ -146,99 +309,171 @@ function human(b) {
 }
 function ago(secs) {
   const d = Math.max(0, data.now - secs);
-  if (d < 60) return "just now";
-  if (d < 3600) return Math.round(d / 60) + " min ago";
-  if (d < 86400) return Math.round(d / 3600) + " h ago";
-  return Math.round(d / 86400) + " days ago";
+  if (d < 60) return t("justNow");
+  if (d < 3600) return t("minAgo", { n: Math.round(d / 60) });
+  if (d < 86400) return t("hAgo", { n: Math.round(d / 3600) });
+  return t("dAgo", { n: Math.round(d / 86400) });
 }
-function tilde(p) { return data.home && p.startsWith(data.home + "/") ? "~" + p.slice(data.home.length) : p; }
+function tilde(p) { return data.home && p && p.startsWith(data.home + "/") ? "~" + p.slice(data.home.length) : p; }
 function base(p) { return p.split("/").filter(Boolean).pop() || p; }
+function ltr(text, cls) { return el("span", { dir: "ltr", class: cls == null ? "mono" : cls }, text); }
+
 function status(w) {
-  if (w.removable) return ["removable", "Safe to remove"];
-  if (w.dirty == null || w.dirty > 0) return ["uncommitted", "Uncommitted work"];
-  if (w.in_use.length || w.in_use_unknown) return ["inuse", "In use"];
-  if (w.held) return w.held.by === "recent" ? ["recent", "Recently used"] : ["session", "Open session"];
-  if (w.locked != null) return ["locked", "Locked"];
-  return ["kept", "Kept"];
+  if (w.removable) return "removable";
+  if (w.dirty == null || w.dirty > 0) return "uncommitted";
+  if (w.in_use.length || w.in_use_unknown) return "inuse";
+  if (w.held) return w.held.by === "recent" ? "recent" : "session";
+  if (w.locked != null) return "locked";
+  return "kept";
+}
+function procText(p) {
+  if (p.kind === "claude-session" || (p.session && !p.kind)) return t("b_procClaude", { s: p.session || "", pid: p.pid });
+  if (p.kind === "desktop-session" || (!p.kind && p.command.startsWith("a Claude Code session"))) return t("b_procDesktop", { pid: p.pid });
+  return t("b_proc", { cmd: p.command, pid: p.pid });
+}
+function heldText(w) {
+  if (!w.held) return null;
+  if (w.held.by === "recent") return t("b_heldRecent", { d: w.held.days ?? "?", limit: data.report.recent_days });
+  if (w.held.session) return t(w.held.days != null ? "b_heldDesktop" : "b_heldDesktopNoDays", { s: w.held.session, d: w.held.days });
+  return w.held.detail;
+}
+function blockers(w) {
+  const b = [];
+  if (w.dirty == null) b.push(t("b_dirtyUnknown")); else if (w.dirty > 0) b.push(t("b_dirty", { n: w.dirty }));
+  for (const p of w.in_use) b.push(procText(p));
+  if (w.in_use_unknown) b.push(t("b_procsUnknown"));
+  if (w.held) b.push(heldText(w));
+  if (w.locked != null) b.push(w.locked ? t("b_lockedR", { r: w.locked }) : t("b_locked"));
+  if (w.detached && w.merged !== true) b.push(t("b_detached"));
+  if (!w.head) b.push(t("b_noHead"));
+  return b;
+}
+function notesFor(w) {
+  const n = [];
+  if (w.merged === false && w.branch) n.push(t("n_unmerged", { b: w.branch, n: w.ahead || 0, base: w.default_branch }));
+  if (w.merged == null && w.branch) n.push(t("n_noDefault", { b: w.branch }));
+  if (w.lease === "archived") n.push(t("n_archived"));
+  if (w.lease === "missing") n.push(t("n_leaseMissing"));
+  return n;
+}
+function partName(p) { return p.name === "other files" ? t("other_files") : p.name; }
+function comesBack(p) {
+  if (p.name === "other files") return t("cb_other");
+  return (T[lang]["cb_" + p.name]) || p.comes_back;
+}
+function sources(r) {
+  const s = r.scope;
+  if (!s || !s.roots || !s.roots.length) return (r.sources || []).map(x => [x]);
+  const out = [t("s_roots", { roots: s.roots.map(tilde).join(", ") })];
+  for (const a of s.agent_dirs) out.push(t(a.found ? "s_agentFound" : "s_agentMissing", { name: a.name, path: tilde(a.path) }));
+  if (s.desktop && s.desktop.state && s.desktop.state !== "off") out.push(t("s_desktop_" + s.desktop.state, { path: tilde(s.desktop.path || ""), leased: s.desktop.leased, open: s.desktop.open }));
+  if (s.claude_sessions_dir) out.push(t("s_sessions", { path: tilde(s.claude_sessions_dir), n: s.claude_sessions_running }));
+  out.push(s.processes_checked == null ? t("s_lsofFail") : t("s_lsof", { n: s.processes_checked }));
+  if (s.recent_days > 0) out.push(t("s_recent", { d: s.recent_days }));
+  return out.map(x => rich(x));
+}
+function pageNotes(r) {
+  if (!r.scope || !r.scope.roots || !r.scope.roots.length) return (r.notes || []).map(x => [x]);
+  const out = [];
+  for (const x of r.other_notes || []) out.push([ltr(x, "")]);
+  if (r.prunable > 0) out.push(rich(t("no_prunable", { n: r.prunable })));
+  if (r.scope.processes_checked == null) out.push(rich(t("no_procs")));
+  if (["unreadable", "unknown-version"].includes(r.scope.desktop.state)) out.push(rich(t("no_desktop")));
+  if (r.worktrees.length) out.push(rich(t("no_size")));
+  return out;
+}
+
+function applyStatic() {
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === "he" ? "rtl" : "ltr";
+  $("lang").value = lang;
+  for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
+  $("rules").replaceChildren(...T[lang].rules.map(r => el("li", {}, rich(r))));
 }
 
 function render() {
   const r = data.report;
   const st = [];
-  if (data.scanning) st.push("Scanning…");
-  else if (r) st.push("Scanned " + ago(r.scanned_at));
-  if (!data.scanning && data.next_scan_at > data.now) st.push("next in " + Math.max(1, Math.round((data.next_scan_at - data.now) / 60)) + " min");
-  $("status").textContent = st.join(" · ") || "No scan yet";
+  if (data.scanning) st.push(t("scanning"));
+  else if (r) st.push(t("scanned", { ago: ago(r.scanned_at) }));
+  if (!data.scanning && data.next_scan_at > data.now) st.push(t("next", { n: Math.max(1, Math.round((data.next_scan_at - data.now) / 60)) }));
+  $("status").textContent = st.join(" · ") || t("noScan");
   if (data.last_error) $("status").append(" · ", el("span", { class: "err" }, data.last_error));
   $("rescan").disabled = data.scanning;
   $("free").textContent = human(data.free_bytes);
-  if (!r) { $("rows").replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "empty" }, "No scan yet. One is starting."))); return; }
+  if (!r) { $("rows").replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "empty" }, t("firstScan")))); return; }
 
-  const t = r.totals;
-  $("rem").textContent = t.removable_count;
-  $("remS").textContent = human(t.removable_bytes) + " on disk";
-  $("kept").textContent = t.blocked_count;
-  $("keptS").textContent = human(t.blocked_bytes) + " on disk";
-  $("sources").replaceChildren(...(r.sources || []).map(s => el("li", {}, s)));
+  const tt = r.totals;
+  $("rem").textContent = tt.removable_count;
+  $("remS").textContent = t("onDisk", { size: human(tt.removable_bytes) });
+  $("kept").textContent = tt.blocked_count;
+  $("keptS").textContent = t("onDisk", { size: human(tt.blocked_bytes) });
+  $("sources").replaceChildren(...sources(r).map(x => el("li", {}, x)));
 
-  const groups = {};
-  for (const w of r.worktrees) { const [k, label] = status(w); (groups[k] ||= { label, n: 0 }).n++; }
-  const fb = [el("button", { class: filter === "all" ? "on" : "", "data-f": "all" }, "All " + r.worktrees.length)];
-  for (const [k, g] of Object.entries(groups)) fb.push(el("button", { class: filter === k ? "on" : "", "data-f": k }, g.label + " " + g.n));
+  const counts = {};
+  for (const w of r.worktrees) { const k = status(w); counts[k] = (counts[k] || 0) + 1; }
+  const fb = [el("button", { class: filter === "all" ? "on" : "", "data-f": "all" }, t("all", { n: r.worktrees.length }))];
+  for (const [k, n] of Object.entries(counts)) fb.push(el("button", { class: filter === k ? "on" : "", "data-f": k }, t("st_" + k) + " " + n));
   $("filters").replaceChildren(...fb);
 
   const rows = [];
   for (const w of r.worktrees) {
-    const [k, label] = status(w);
+    const k = status(w);
     if (filter !== "all" && filter !== k) continue;
-    const why = w.removable ? (w.ignored_other.length ? "Also deletes " + w.ignored_other.length + " ignored file(s) that aren't build output" : "Clean, branch stays") : (w.blockers[0] || "");
-    const merged = w.merged === true ? "merged" : w.merged === false ? (w.ahead || 0) + " not merged" : "";
-    const tr = el("tr", { class: "row", "data-id": w.id },
-      el("td", {}, el("div", { class: "wt" }, base(w.path)), el("div", { class: "sub" }, base(w.repo) + " · " + w.source)),
+    const why = w.removable
+      ? (w.ignored_other.length ? t("whyIgnored", { n: w.ignored_other.length }) : t("whyClean"))
+      : (blockers(w)[0] || "");
+    const merged = w.merged === true ? t("merged") : w.merged === false ? t("notMerged", { n: w.ahead || 0 }) : "";
+    rows.push(el("tr", { class: "row", "data-id": w.id },
+      el("td", {}, el("div", { class: "wt" }, ltr(base(w.path), "")), el("div", { class: "sub" }, ltr(base(w.repo), ""), " · ", t("src_" + w.source))),
       el("td", { class: "num" }, human(w.size_bytes)),
-      el("td", {}, el("span", { class: "chip " + k }, label)),
-      el("td", {}, el("div", { class: "mono" }, w.branch || "(detached)"), el("div", { class: "sub" }, merged)),
+      el("td", {}, el("span", { class: "chip " + k }, t("st_" + k))),
+      el("td", {}, el("div", {}, ltr(w.branch || "(detached)")), el("div", { class: "sub" }, merged)),
       el("td", { class: "reason" }, why),
-      el("td", { class: "mono" }, w.id));
-    rows.push(tr);
+      el("td", {}, ltr(w.id))));
     if (open.has(w.id)) rows.push(detail(w));
   }
-  $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 6, class: "empty" }, "Nothing here."))]));
+  $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 6, class: "empty" }, t("nothing")))]));
 
   const ids = r.worktrees.filter(w => w.removable).map(w => w.id);
   $("removeBox").hidden = !ids.length;
   $("cmd").textContent = "sparekit remove " + ids.join(" ");
-  $("notesBox").hidden = !(r.notes || []).length;
-  $("notes").replaceChildren(...(r.notes || []).map(n => el("li", {}, n)));
+  const pn = pageNotes(r);
+  $("notesBox").hidden = !pn.length;
+  $("notes").replaceChildren(...pn.map(x => el("li", {}, x)));
 }
 
 function detail(w) {
   const box = el("td", { colspan: 6 });
-  box.append(el("div", { class: "sub mono", style: "margin-bottom:8px" }, tilde(w.path)));
-  if (w.removable) box.append(el("h2", {}, "If you remove it"));
-  else box.append(el("h2", {}, "Why it's kept"), el("ul", { class: "plain", style: "margin-bottom:12px" }, ...w.blockers.map(b => el("li", {}, b))), el("h2", {}, "What it's made of"));
+  box.append(el("div", { class: "sub", style: "margin-bottom:8px" }, ltr(tilde(w.path))));
+  if (w.removable) box.append(el("h2", {}, t("ifRemoved")));
+  else box.append(el("h2", {}, t("whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, blockers(w).map(b => el("li", {}, b))), el("h2", {}, t("madeOf")));
   const max = Math.max(1, ...w.parts.map(p => p.bytes));
   const parts = el("div", { class: "parts" });
-  for (const p of w.parts.filter(p => p.bytes >= 1e6 || w.parts.length <= 3).slice(0, 8)) {
-    parts.append(el("div", { class: "mono" }, p.name), el("div", { class: "num" }, human(p.bytes)),
-      el("div", {}, el("div", { class: "bar", style: "width:" + Math.max(2, 100 * p.bytes / max) + "%" }), el("div", { class: "sub" }, "comes back: " + p.comes_back)));
+  for (const p of w.parts.slice(0, 8)) {
+    parts.append(el("div", {}, p.name === "other files" ? partName(p) : ltr(p.name)), el("div", { class: "num" }, human(p.bytes)),
+      el("div", {}, el("div", { class: "bar", style: "width:" + Math.max(2, 100 * p.bytes / max) + "%" }),
+        el("div", { class: "sub" }, rich(t("comesBack", { x: comesBack(p) })))));
   }
   box.append(parts);
   if (w.ignored_other.length) {
-    box.append(el("div", { class: "lost", style: "margin-bottom:10px" }, "Gone for good: git-ignored files that aren't build output: " + w.ignored_other.slice(0, 12).join(", ") + (w.ignored_other.length > 12 ? " and " + (w.ignored_other.length - 12) + " more" : "")));
+    const list = w.ignored_other.slice(0, 12).join(", ") + (w.ignored_other.length > 12 ? t("more", { n: w.ignored_other.length - 12 }) : "");
+    box.append(el("div", { class: "lost", style: "margin-bottom:10px" }, t("lost", { list })));
   }
   const kv = el("div", { class: "kv" });
-  const add = (k, v) => v != null && v !== "" && kv.append(el("div", {}, k), el("div", {}, v));
-  add("Branch", w.branch ? w.branch + " — stays, with all its commits" : "(detached HEAD)");
-  add("Merged", w.merged === true ? "yes, into " + w.default_branch + " (" + w.merged_how + ")" : w.merged === false ? (w.ahead || 0) + " commit(s) not in " + w.default_branch : "unknown");
-  add("Uncommitted", w.dirty == null ? "couldn't check" : w.dirty === 0 ? "none" : w.dirty + " change(s)");
-  add("Processes inside", w.in_use.length ? w.in_use.map(p => (p.session ? "session “" + p.session + "”" : p.command) + " (pid " + p.pid + ")").join(", ") : "none");
-  add("Session", w.held ? w.held.detail : "none holds it");
-  add("Last touched", w.last_touched ? ago(w.last_touched) : null);
-  add("Made by", w.source);
-  add("Repo", tilde(w.repo));
+  const add = (k, v) => v != null && v !== "" && kv.append(el("div", {}, t(k)), el("div", {}, v));
+  add("k_branch", w.branch ? t("v_branchStays", { b: w.branch }) : t("v_detached"));
+  add("k_merged", w.merged === true ? t("v_mergedYes", { base: w.default_branch, how: t("how_" + w.merged_how) })
+    : w.merged === false ? t("v_mergedNo", { n: w.ahead || 0, base: w.default_branch }) : t("v_unknown"));
+  add("k_dirty", w.dirty == null ? t("v_notChecked") : w.dirty === 0 ? t("v_none") : t("v_changes", { n: w.dirty }));
+  add("k_procs", w.in_use.length ? w.in_use.map(p => (p.kind === "claude-session" || p.session ? t("v_sessionNamed", { s: p.session || "" })
+    : p.kind === "desktop-session" ? t("v_desktopSession") : p.command) + " (pid " + p.pid + ")").join(", ") : t("v_none"));
+  add("k_session", heldText(w) || t("v_noSession"));
+  add("k_touched", w.last_touched ? ago(w.last_touched) : null);
+  add("k_source", t("src_" + w.source));
+  add("k_repo", ltr(tilde(w.repo)));
   box.append(kv);
-  for (const n of w.notes) box.append(el("div", { class: "sub", style: "margin-top:6px" }, n));
+  for (const n of notesFor(w)) box.append(el("div", { class: "sub", style: "margin-top:6px" }, n));
   return el("tr", { class: "detail" }, box);
 }
 
@@ -249,14 +484,20 @@ async function load() {
     const key = d => JSON.stringify([d.report && d.report.scanned_at, d.scanning, d.last_error, d.next_scan_at]);
     const changed = !data || key(data) !== key(next);
     data = next;
-    if (changed) render(); else { $("free").textContent = human(data.free_bytes); }
+    if (changed) render(); else $("free").textContent = human(data.free_bytes);
   } catch (e) {
-    $("status").textContent = "The sparekit page server stopped.";
+    $("status").textContent = t("stopped");
   }
   clearTimeout(timer);
   timer = setTimeout(load, data && data.scanning ? 2000 : 10000);
 }
 
+$("lang").addEventListener("change", e => {
+  lang = e.target.value;
+  localStorage.setItem("sparekit.lang", lang);
+  applyStatic();
+  if (data) render();
+});
 $("rows").addEventListener("click", e => {
   const tr = e.target.closest("tr.row"); if (!tr) return;
   const id = tr.dataset.id; open.has(id) ? open.delete(id) : open.add(id); render();
@@ -268,7 +509,10 @@ $("rescan").addEventListener("click", async () => {
   clearTimeout(timer);
   timer = setTimeout(load, 800);
 });
-$("copy").addEventListener("click", () => navigator.clipboard.writeText($("cmd").textContent).then(() => { $("copy").textContent = "Copied"; setTimeout(() => $("copy").textContent = "Copy", 1500); }));
+$("copy").addEventListener("click", () => navigator.clipboard.writeText($("cmd").textContent).then(() => {
+  $("copy").textContent = t("copied"); setTimeout(() => $("copy").textContent = t("copy"), 1500);
+}));
+applyStatic();
 load();
 </script>
 </body>
