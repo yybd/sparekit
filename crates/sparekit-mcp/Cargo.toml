@@ -1,0 +1,11 @@
+[package]
+name = "sparekit-mcp"
+description = "MCP server over sparekit-core, for coding agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+sparekit-core = { path = "../sparekit-core" }

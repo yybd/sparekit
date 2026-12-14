@@ -1,0 +1,11 @@
+[package]
+name = "sparekit"
+description = "CLI: free disk space on a developer machine without losing work"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+sparekit-core = { path = "../sparekit-core" }
