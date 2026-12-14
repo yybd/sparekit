@@ -23,6 +23,18 @@ pub struct Config {
     /// Whether to look for processes working inside a worktree (`lsof`). Never off
     /// outside tests: without it nothing is removable.
     pub check_processes: bool,
+    /// Look for simulators, emulators and VMs at all.
+    pub devices: bool,
+    /// The command that runs simctl (`xcrun simctl`); None where there is none.
+    pub simctl: Option<Vec<String>>,
+    /// The Android SDK (`ANDROID_HOME`, else `~/Library/Android/sdk`).
+    pub android_sdk: Option<PathBuf>,
+    /// Where Android emulators live (`ANDROID_AVD_HOME`, else `~/.android/avd`).
+    pub avd_home: Option<PathBuf>,
+    /// VM folders, shown with their size and never removed: (tool, folder).
+    pub vm_dirs: Vec<(String, PathBuf)>,
+    /// Where Android files go when removed: the user's Trash.
+    pub trash_dir: Option<PathBuf>,
 }
 
 impl Config {
@@ -44,6 +56,37 @@ impl Config {
             measure_size: true,
             max_scan_age_secs: 24 * 3600,
             check_processes: true,
+            devices: true,
+            simctl: if cfg!(target_os = "macos") {
+                Some(vec!["xcrun".into(), "simctl".into()])
+            } else {
+                None
+            },
+            android_sdk: Some(
+                std::env::var_os("ANDROID_HOME")
+                    .or_else(|| std::env::var_os("ANDROID_SDK_ROOT"))
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| home.join("Library/Android/sdk")),
+            ),
+            avd_home: Some(
+                std::env::var_os("ANDROID_AVD_HOME")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| home.join(".android/avd")),
+            ),
+            vm_dirs: vec![
+                ("colima".into(), home.join(".colima/_lima/_disks")),
+                ("lima".into(), home.join(".lima")),
+                (
+                    "docker-desktop".into(),
+                    home.join("Library/Containers/com.docker.docker/Data/vms"),
+                ),
+                (
+                    "orbstack".into(),
+                    home.join("Library/Group Containers/HUAQ24HBR6.dev.orbstack/data"),
+                ),
+                ("podman".into(), home.join(".local/share/containers/podman/machine")),
+            ],
+            trash_dir: Some(home.join(".Trash")),
         }
     }
 
@@ -58,6 +101,12 @@ impl Config {
             measure_size: true,
             max_scan_age_secs: 24 * 3600,
             check_processes: true,
+            devices: false,
+            simctl: None,
+            android_sdk: None,
+            avd_home: None,
+            vm_dirs: vec![],
+            trash_dir: None,
         }
     }
 

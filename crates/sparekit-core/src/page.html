@@ -69,6 +69,17 @@
     border-radius: 6px; padding: 8px 10px; overflow-x: auto; }
   .cmd code { flex: 1; white-space: nowrap; }
   .err { color: var(--bad); }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 4px 0 16px; overflow-x: auto; }
+  .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none;
+    padding: 9px 14px 8px; color: var(--muted); white-space: nowrap; }
+  .tabs button:hover { color: var(--ink); }
+  .tabs button.on { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+  .tabs .n { display: inline-block; margin-inline-start: 6px; font-weight: 400; font-size: 12px; color: var(--muted);
+    background: var(--dim-bg); border-radius: 999px; padding: 0 8px; }
+  .tabs .ok { color: var(--ok); background: var(--ok-bg); }
+  .needed { color: var(--held); background: var(--held-bg); }
+  .shown { color: var(--dim); background: var(--dim-bg); }
+  .facts { margin: 4px 0 10px; }
   .empty { color: var(--muted); padding: 28px 8px; text-align: center; }
   @media (max-width: 800px) { .cards, .two { grid-template-columns: 1fr; } .reason { max-width: none; } }
 </style>
@@ -93,18 +104,17 @@
     <div class="card"><div class="k" data-t="kept"></div><div class="v" id="kept">–</div><div class="s" id="keptS"></div></div>
   </section>
 
+  <nav class="tabs" id="tabs" role="tablist"></nav>
+
   <section class="two">
     <div class="panel"><h2 data-t="looked"></h2><ul class="plain" id="sources"></ul></div>
-    <div class="panel"><h2 data-t="rulesTitle"></h2><ul class="plain" id="rules"></ul></div>
+    <div class="panel"><h2 id="rulesTitle"></h2><ul class="plain" id="rules"></ul></div>
   </section>
 
   <section class="panel">
     <div class="filters" id="filters"></div>
     <table>
-      <thead><tr>
-        <th data-t="thWorktree"></th><th class="num" data-t="thSize"></th><th data-t="thStatus"></th>
-        <th data-t="thBranch"></th><th data-t="thWhy"></th><th data-t="thId"></th>
-      </tr></thead>
+      <thead id="head"></thead>
       <tbody id="rows"></tbody>
     </table>
   </section>
@@ -131,8 +141,8 @@ const T = {
     scanning: "Scanning…", scanned: "Scanned {ago}", next: "next in {n} min", noScan: "No scan yet",
     justNow: "just now", minAgo: "{n} min ago", hAgo: "{n} h ago", dAgo: "{n} days ago",
     free: "Free on this disk", measuredNow: "measured now", safe: "Safe to remove", kept: "Kept", onDisk: "{size} on disk",
-    looked: "What sparekit looked at", rulesTitle: "When a worktree is safe to remove",
-    rules: [
+    looked: "What sparekit looked at", rules_wt_title: "When a worktree is safe to remove",
+    rules_wt: [
       "No uncommitted or untracked changes.",
       "No process is working inside it, and no open agent session holds it.",
       "Git hasn't locked it, and its commits are on a branch.",
@@ -189,7 +199,68 @@ const T = {
     no_desktop: "The Claude desktop app's registry couldn't be used, so its worktrees go by the recency rule.",
     removeTitle: "Remove the safe ones",
     removeText: "This page never deletes anything. Run this in a terminal: it rechecks each worktree, shows what each one costs, and asks before it removes.",
-    nothing: "Nothing here.", firstScan: "No scan yet. One is starting.", stopped: "The sparekit page server stopped."
+    nothing: "Nothing here.", firstScan: "No scan yet. One is starting.", stopped: "The sparekit page server stopped.",
+    tabSafe: "{size} safe", tab_wt: "Worktrees", tab_dev: "Simulators & emulators", tab_vm: "Virtual machines",
+    rules_dev_title: "When a simulator or emulator is safe to remove", rules_vm_title: "Virtual machines",
+    rules_dev: [
+      "A simulator or emulator is kept while it is running, and for {d} days after it was last used.",
+      "A simulator runtime is kept while a simulator on it is running or has apps installed. An Android system image is kept while an emulator boots from it.",
+      "Removing a simulator or emulator loses its apps and what they stored. Each row names the apps.",
+      "Simulators and runtimes are removed with `xcrun simctl`. Android emulators and images go to the Trash, so their space comes back when you empty it.",
+      "Runtimes and system images are downloads: Xcode and Android Studio get them again."
+    ],
+    rules_vm: [
+      "sparekit never removes a virtual machine. Its disk holds every image, container and volume, and nothing outside it can tell which of them matter.",
+      "The size is what the disk takes now. To shrink it, clean up inside with the tool's own commands; each row says how."
+    ],
+    thName: "Name", thKind: "Kind",
+    "kind_sim-device": "iOS simulator", "kind_sim-runtime": "Simulator runtime", "kind_android-avd": "Android emulator",
+    "kind_android-image": "Android system image", kind_vm: "Virtual machine",
+    st_needed: "Needed", st_shown: "Shown only",
+    loses: "Loses", comesBackK: "Comes back", howK: "How", lastUsed: "Last used", usedNever: "no record",
+    ifRemovedWould: "If it were removed",
+    how_trash: "moved to the Trash", "how_simctl-delete": "`xcrun simctl delete {key}`",
+    "how_simctl-runtime-delete": "`xcrun simctl runtime delete {key}`", how_none: "sparekit doesn't remove it",
+    f_booted: "the simulator is running ({state})",
+    f_emulator_running: "the emulator is running (pid {pid})",
+    f_procs_unknown: "couldn't check whether the emulator is running",
+    f_recent: "used {days} day(s) ago; anything used in the last {limit} days is kept",
+    f_used_by_avds: "emulators boot from it: {names}",
+    f_devices_booted: "simulators on it are running: {names}",
+    f_devices_with_apps: "{n} simulator(s) on it have apps installed: {names}",
+    f_not_deletable: "simctl says it can't be deleted (it comes with Xcode)",
+    f_no_trash: "there is no Trash folder to move it to",
+    f_vm_report_only: "sparekit doesn't remove virtual machines: the {tool} disk holds every image, container and volume",
+    f_downloaded_only: "nothing of yours: only downloaded files",
+    f_device_apps: "the simulator's {n} app(s) and everything they stored: {apps}",
+    f_device_empty: "the simulator's settings (it has no apps installed)",
+    f_avd_data: "the emulator's data: installed apps, what they stored, its snapshots",
+    f_runtime_devices: "the {n} simulator(s) on it stop working until it is back (none has apps): {names}",
+    f_vm_everything: "every image, container and volume inside it",
+    f_cb_device: "Xcode can make a new simulator, but not this one's apps and data",
+    f_cb_avd: "Android Studio can make a new emulator, but not this one's data",
+    f_cb_runtime: "Xcode → Settings → Components, or `xcodebuild -downloadPlatform {platform} -buildVersion {version}` (a download)",
+    f_cb_android_image: "Android Studio's SDK Manager, or `sdkmanager \"{pkg}\"` (a download)",
+    f_cb_none: "nothing brings it back",
+    f_device_runtime: "runs {runtime}",
+    f_device_unavailable: "its runtime is gone, so it can't start",
+    f_runtime_async: "simctl can finish deleting a runtime a little later",
+    f_avd_image: "boots from {image}",
+    f_image_x86: "an x86 image: it can't run on this Apple-silicon Mac",
+    f_trash_note: "goes to the Trash: the space comes back when you empty it",
+    f_vm_shrink_colima: "to shrink it yourself: `docker system prune` frees space inside it; `colima delete` removes the VM and everything in it",
+    "f_vm_shrink_docker-desktop": "to shrink it yourself: `docker system prune`, or Docker Desktop → Troubleshoot",
+    f_vm_shrink: "to shrink it yourself: prune images and containers inside it with its own tool",
+    s_simctl_read: "iOS simulators and runtimes (`xcrun simctl`)", s_simctl_unavailable: "iOS simulators and runtimes (`xcrun simctl`): couldn't read",
+    s_simctl_off: "iOS simulators: not on this machine",
+    s_avd: "Android emulators ({path})", s_avdMissing: "Android emulators ({path}): not on this machine",
+    s_sdk: "Android system images ({path}/system-images)", s_sdkMissing: "Android system images ({path}): not on this machine",
+    s_ps: "Running emulators (ps): {n} processes checked", s_psFail: "Running emulators (ps): couldn't run",
+    s_vm: "{name} ({path}): measured, never removed", s_vmMissing: "{name} ({path}): not on this machine",
+    s_devRecent: "Simulators, emulators and runtimes used in the last {d} days are kept",
+    s_devOff: "Simulators, emulators and VMs weren't part of this scan.",
+    removeTextDev: "This page never deletes anything. Run this in a terminal: it rechecks each one, shows what each costs, and asks before it removes.",
+    nothingVm: "No virtual machine found."
   },
   he: {
     tagline: "מפנה מקום בדיסק בלי לאבד עבודה",
@@ -197,8 +268,8 @@ const T = {
     scanning: "סורק…", scanned: "נסרק {ago}", next: "הסריקה הבאה בעוד {n} דק׳", noScan: "עוד לא הייתה סריקה",
     justNow: "עכשיו", minAgo: "לפני {n} דק׳", hAgo: "לפני {n} שע׳", dAgo: "לפני {n} ימים",
     free: "מקום פנוי בדיסק", measuredNow: "נמדד עכשיו", safe: "אפשר להסיר בבטחה", kept: "נשמרים", onDisk: "{size} בדיסק",
-    looked: "מה sparekit בדק", rulesTitle: "מתי מותר להסיר worktree",
-    rules: [
+    looked: "מה sparekit בדק", rules_wt_title: "מתי מותר להסיר worktree",
+    rules_wt: [
       "אין בו שינויים שלא נשמרו בקומיט, וגם לא קבצים שלא נוספו ל-git.",
       "אף תהליך לא עובד בתוכו, ואף סשן פתוח של סוכן לא מחזיק בו.",
       "git לא נעל אותו, והקומיטים שלו נמצאים על ענף.",
@@ -267,12 +338,73 @@ const T = {
     no_desktop: "לא הצלחתי להשתמש ברישום של אפליקציית הדסקטופ, ולכן ה-worktrees שלה נבחנים לפי כלל הזמן.",
     removeTitle: "הסרת מה שבטוח להסיר",
     removeText: "הדף הזה אף פעם לא מוחק. הרץ את הפקודה בטרמינל: היא בודקת כל worktree מחדש, מראה מה כל אחד עולה, ושואלת לפני שהיא מסירה.",
-    nothing: "אין כאן כלום.", firstScan: "עוד אין סריקה. סריקה מתחילה עכשיו.", stopped: "שרת הדף של sparekit נעצר."
+    nothing: "אין כאן כלום.", firstScan: "עוד אין סריקה. סריקה מתחילה עכשיו.", stopped: "שרת הדף של sparekit נעצר.",
+    tabSafe: "{size} אפשר להסיר", tab_wt: "worktrees", tab_dev: "סימולטורים ואמולטורים", tab_vm: "מכונות וירטואליות",
+    rules_dev_title: "מתי מותר להסיר סימולטור או אמולטור", rules_vm_title: "מכונות וירטואליות",
+    rules_dev: [
+      "סימולטור או אמולטור נשמר כל עוד הוא רץ, ועוד {d} ימים אחרי השימוש האחרון בו.",
+      "runtime של סימולטור נשמר כל עוד סימולטור שמשתמש בו רץ או שמותקנות בו אפליקציות. system image של אנדרואיד נשמר כל עוד אמולטור עולה ממנו.",
+      "הסרת סימולטור או אמולטור מוחקת את האפליקציות שבו ואת מה שהן שמרו. כל שורה מפרטת אילו אפליקציות.",
+      "סימולטורים ו-runtimes מוסרים עם `xcrun simctl`. אמולטורים ו-images של אנדרואיד עוברים לפח, והמקום מתפנה כשמרוקנים אותו.",
+      "runtimes ו-system images הם הורדות: Xcode ו-Android Studio מורידים אותם שוב."
+    ],
+    rules_vm: [
+      "sparekit אף פעם לא מסיר מכונה וירטואלית. הדיסק שלה מחזיק כל image, container ו-volume, ואי אפשר לדעת מבחוץ מה מהם חשוב.",
+      "הגודל הוא מה שהדיסק תופס עכשיו. כדי להקטין אותו מנקים מבפנים עם הפקודות של הכלי עצמו; כל שורה אומרת איך."
+    ],
+    thName: "שם", thKind: "סוג",
+    "kind_sim-device": "סימולטור iOS", "kind_sim-runtime": "runtime של סימולטור", "kind_android-avd": "אמולטור אנדרואיד",
+    "kind_android-image": "system image של אנדרואיד", kind_vm: "מכונה וירטואלית",
+    st_needed: "נחוץ", st_shown: "להצגה בלבד",
+    loses: "מה נמחק", comesBackK: "איך חוזר", howK: "איך מוסר", lastUsed: "שימוש אחרון", usedNever: "אין רישום",
+    ifRemovedWould: "אם היו מסירים אותו",
+    how_trash: "מועבר לפח", "how_simctl-delete": "`xcrun simctl delete {key}`",
+    "how_simctl-runtime-delete": "`xcrun simctl runtime delete {key}`", how_none: "sparekit לא מסיר אותו",
+    f_booted: "הסימולטור רץ ({state})",
+    f_emulator_running: "האמולטור רץ (pid {pid})",
+    f_procs_unknown: "לא הצלחתי לבדוק אם האמולטור רץ",
+    f_recent: "היה בשימוש לפני {days} ימים; כל מה שהיה בשימוש ב-{limit} הימים האחרונים נשמר",
+    f_used_by_avds: "אמולטורים עולים ממנו: {names}",
+    f_devices_booted: "סימולטורים שמשתמשים בו רצים: {names}",
+    f_devices_with_apps: "ב-{n} סימולטורים שמשתמשים בו מותקנות אפליקציות: {names}",
+    f_not_deletable: "simctl אומר שאי אפשר למחוק אותו (הוא מגיע עם Xcode)",
+    f_no_trash: "אין תיקיית פח להעביר אליה",
+    f_vm_report_only: "sparekit לא מסיר מכונות וירטואליות: הדיסק של {tool} מחזיק כל image, container ו-volume",
+    f_downloaded_only: "שום דבר שלך: רק קבצים שהורדו",
+    f_device_apps: "{n} האפליקציות של הסימולטור וכל מה שהן שמרו: {apps}",
+    f_device_empty: "ההגדרות של הסימולטור (אין בו אפליקציות)",
+    f_avd_data: "הנתונים של האמולטור: אפליקציות מותקנות, מה שהן שמרו, ה-snapshots שלו",
+    f_runtime_devices: "{n} הסימולטורים שמשתמשים בו יפסיקו לעבוד עד שיחזור (באף אחד אין אפליקציות): {names}",
+    f_vm_everything: "כל image, container ו-volume שבתוכה",
+    f_cb_device: "Xcode יכול ליצור סימולטור חדש, אבל לא את האפליקציות והנתונים של זה",
+    f_cb_avd: "Android Studio יכול ליצור אמולטור חדש, אבל לא את הנתונים של זה",
+    f_cb_runtime: "ב-Xcode ← Settings ← Components, או `xcodebuild -downloadPlatform {platform} -buildVersion {version}` (הורדה)",
+    f_cb_android_image: "ב-SDK Manager של Android Studio, או `sdkmanager \"{pkg}\"` (הורדה)",
+    f_cb_none: "שום דבר לא מחזיר אותו",
+    f_device_runtime: "רץ על {runtime}",
+    f_device_unavailable: "ה-runtime שלו כבר לא קיים, ולכן הוא לא יכול לעלות",
+    f_runtime_async: "simctl יכול לסיים למחוק runtime קצת אחר כך",
+    f_avd_image: "עולה מ-{image}",
+    f_image_x86: "image של x86: לא יכול לרוץ על Mac עם Apple silicon",
+    f_trash_note: "עובר לפח: המקום מתפנה כשמרוקנים אותו",
+    f_vm_shrink_colima: "להקטנה בעצמך: `docker system prune` מפנה מקום בתוכה; `colima delete` מוחק את המכונה ואת כל מה שבה",
+    "f_vm_shrink_docker-desktop": "להקטנה בעצמך: `docker system prune`, או Docker Desktop ← Troubleshoot",
+    f_vm_shrink: "להקטנה בעצמך: לנקות images ו-containers בתוכה עם הכלי שלה",
+    s_simctl_read: "סימולטורים ו-runtimes של iOS ‏(`xcrun simctl`)", s_simctl_unavailable: "סימולטורים ו-runtimes של iOS ‏(`xcrun simctl`): לא הצלחתי לקרוא",
+    s_simctl_off: "סימולטורים של iOS: לא קיימים במחשב הזה",
+    s_avd: "אמולטורים של אנדרואיד ‏({path})", s_avdMissing: "אמולטורים של אנדרואיד ‏({path}): לא קיימים במחשב הזה",
+    s_sdk: "system images של אנדרואיד ‏({path}/system-images)", s_sdkMissing: "system images של אנדרואיד ‏({path}): לא קיימים במחשב הזה",
+    s_ps: "אמולטורים שרצים (ps): נבדקו {n} תהליכים", s_psFail: "אמולטורים שרצים (ps): לא הצלחתי להריץ",
+    s_vm: "{name} ‏({path}): נמדד, אף פעם לא מוסר", s_vmMissing: "{name} ‏({path}): לא קיים במחשב הזה",
+    s_devRecent: "סימולטורים, אמולטורים ו-runtimes שהיו בשימוש ב-{d} הימים האחרונים נשמרים",
+    s_devOff: "סימולטורים, אמולטורים ומכונות וירטואליות לא נכללו בסריקה הזו.",
+    removeTextDev: "הדף הזה אף פעם לא מוחק. הרץ את הפקודה בטרמינל: היא בודקת כל פריט מחדש, מראה מה כל אחד עולה, ושואלת לפני שהיא מסירה.",
+    nothingVm: "לא נמצאה מכונה וירטואלית."
   }
 };
 
 const $ = id => document.getElementById(id);
-let data = null, filter = "all", open = new Set(), timer = 0;
+let data = null, open = new Set(), timer = 0;
 let lang = localStorage.getItem("sparekit.lang") || ((navigator.language || "").startsWith("he") ? "he" : "en");
 
 // A value inside a sentence keeps its own direction (paths and branches stay left-to-right).
@@ -372,6 +504,23 @@ function sources(r) {
   if (s.recent_days > 0) out.push(t("s_recent", { d: s.recent_days }));
   return out.map(x => rich(x));
 }
+function devScope(r) { return r.scope && r.scope.devices; }
+function devOn(r) { const d = devScope(r); return d && d.simctl && (d.simctl !== "off" || d.avd_home || d.android_sdk || (d.vm_dirs || []).length); }
+function sourcesDev(r) {
+  const d = devScope(r);
+  if (!devOn(r)) return [rich(t("s_devOff"))];
+  const out = [t("s_simctl_" + d.simctl)];
+  if (d.avd_home) out.push(t(d.avd_home_found ? "s_avd" : "s_avdMissing", { path: tilde(d.avd_home) }));
+  if (d.android_sdk) out.push(t(d.android_sdk_found ? "s_sdk" : "s_sdkMissing", { path: tilde(d.android_sdk) }));
+  out.push(d.ps_checked == null ? t("s_psFail") : t("s_ps", { n: d.ps_checked }));
+  if (r.recent_days > 0) out.push(t("s_devRecent", { d: r.recent_days }));
+  return out.map(x => rich(x));
+}
+function sourcesVm(r) {
+  const d = devScope(r);
+  if (!devOn(r)) return [rich(t("s_devOff"))];
+  return (d.vm_dirs || []).map(v => rich(t(v.found ? "s_vm" : "s_vmMissing", { name: v.name, path: tilde(v.path) })));
+}
 function pageNotes(r) {
   if (!r.scope || !r.scope.roots || !r.scope.roots.length) return (r.notes || []).map(x => [x]);
   const out = [];
@@ -383,12 +532,40 @@ function pageNotes(r) {
   return out;
 }
 
-function applyStatic() {
-  document.documentElement.lang = lang;
-  document.documentElement.dir = lang === "he" ? "rtl" : "ltr";
-  $("lang").value = lang;
-  for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
-  $("rules").replaceChildren(...T[lang].rules.map(r => el("li", {}, rich(r))));
+// ---- items: simulators, emulators, runtimes, images, VMs ----
+const TABS = ["wt", "dev", "vm"];
+let tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : (localStorage.getItem("sparekit.tab") || "wt");
+if (!TABS.includes(tab)) tab = "wt";
+const filters = { wt: "all", dev: "all", vm: "all" };
+function itemsOf(r, which) { return (r.items || []).filter(i => which === "vm" ? i.kind === "vm" : i.kind !== "vm"); }
+function fx(f) { return f ? t("f_" + f.code, f.args || {}) : ""; }
+function fxVmShrink(f) { const k = "f_vm_shrink_" + ((f.args || {}).tool || ""); return T.en[k] ? t(k) : t("f_vm_shrink"); }
+function factText(f) { return f.code === "vm_shrink" ? fxVmShrink(f) : fx(f); }
+function itemStatus(i) {
+  if (i.removable) return "removable";
+  const c = i.blockers.length ? i.blockers[0].code : "";
+  if (["booted", "emulator_running", "devices_booted", "procs_unknown"].includes(c)) return "inuse";
+  if (c === "recent") return "recent";
+  if (["used_by_avds", "devices_with_apps", "not_deletable"].includes(c)) return "needed";
+  if (c === "vm_report_only") return "shown";
+  return "kept";
+}
+function howText(i) { return rich(t("how_" + i.method, { key: i.key })); }
+
+function renderTabs(r) {
+  const parts = {
+    wt: r.worktrees.map(w => [w.removable, w.size_bytes]),
+    dev: itemsOf(r, "dev").map(i => [i.removable, i.size_bytes]),
+    vm: itemsOf(r, "vm").map(i => [i.removable, i.size_bytes]),
+  };
+  $("tabs").replaceChildren(...TABS.map(k => {
+    const all = parts[k], rem = all.filter(x => x[0]);
+    const size = all.reduce((a, x) => a + (x[1] || 0), 0);
+    const remSize = rem.reduce((a, x) => a + (x[1] || 0), 0);
+    return el("button", { class: tab === k ? "on" : "", "data-tab": k, role: "tab", "aria-selected": String(tab === k) },
+      t("tab_" + k), el("span", { class: "n" }, all.length + " · " + human(size)),
+      rem.length ? el("span", { class: "n ok" }, t("tabSafe", { size: human(remSize) })) : null);
+  }));
 }
 
 function render() {
@@ -408,18 +585,45 @@ function render() {
   $("remS").textContent = t("onDisk", { size: human(tt.removable_bytes) });
   $("kept").textContent = tt.blocked_count;
   $("keptS").textContent = t("onDisk", { size: human(tt.blocked_bytes) });
-  $("sources").replaceChildren(...sources(r).map(x => el("li", {}, x)));
+  renderTabs(r);
 
+  $("rulesTitle").textContent = t("rules_" + tab + "_title");
+  const rules = (T[lang]["rules_" + tab] || T.en["rules_" + tab]).map(x => x.replace("{d}", r.recent_days));
+  $("rules").replaceChildren(...rules.map(x => el("li", {}, rich(x))));
+  const src = tab === "wt" ? sources(r) : tab === "dev" ? sourcesDev(r) : sourcesVm(r);
+  $("sources").replaceChildren(...src.map(x => el("li", {}, x)));
+
+  if (tab === "wt") renderWorktrees(r); else renderItems(r);
+
+  const pn = pageNotes(r);
+  $("notesBox").hidden = !pn.length;
+  $("notes").replaceChildren(...pn.map(x => el("li", {}, x)));
+}
+
+function head(keys) {
+  $("head").replaceChildren(el("tr", {}, keys.map(([k, num]) => el("th", num ? { class: "num" } : {}, t(k)))));
+}
+function filterButtons(list, statusOf) {
+  const f = filters[tab];
   const counts = {};
-  for (const w of r.worktrees) { const k = status(w); counts[k] = (counts[k] || 0) + 1; }
-  const fb = [el("button", { class: filter === "all" ? "on" : "", "data-f": "all" }, t("all", { n: r.worktrees.length }))];
-  for (const [k, n] of Object.entries(counts)) fb.push(el("button", { class: filter === k ? "on" : "", "data-f": k }, t("st_" + k) + " " + n));
+  for (const x of list) { const k = statusOf(x); counts[k] = (counts[k] || 0) + 1; }
+  const fb = [el("button", { class: f === "all" ? "on" : "", "data-f": "all" }, t("all", { n: list.length }))];
+  for (const [k, n] of Object.entries(counts)) fb.push(el("button", { class: f === k ? "on" : "", "data-f": k }, t("st_" + k) + " " + n));
   $("filters").replaceChildren(...fb);
+}
+function removeBox(ids, textKey) {
+  $("removeBox").hidden = !ids.length;
+  $("removeBox").querySelector("p").textContent = t(textKey);
+  $("cmd").textContent = "sparekit remove " + ids.join(" ");
+}
 
+function renderWorktrees(r) {
+  head([["thWorktree"], ["thSize", 1], ["thStatus"], ["thBranch"], ["thWhy"], ["thId"]]);
+  filterButtons(r.worktrees, status);
   const rows = [];
   for (const w of r.worktrees) {
     const k = status(w);
-    if (filter !== "all" && filter !== k) continue;
+    if (filters.wt !== "all" && filters.wt !== k) continue;
     const why = w.removable
       ? (w.ignored_other.length ? t("whyIgnored", { n: w.ignored_other.length }) : t("whyClean"))
       : (blockers(w)[0] || "");
@@ -434,13 +638,53 @@ function render() {
     if (open.has(w.id)) rows.push(detail(w));
   }
   $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 6, class: "empty" }, t("nothing")))]));
+  removeBox(r.worktrees.filter(w => w.removable).map(w => w.id), "removeText");
+}
 
-  const ids = r.worktrees.filter(w => w.removable).map(w => w.id);
-  $("removeBox").hidden = !ids.length;
-  $("cmd").textContent = "sparekit remove " + ids.join(" ");
-  const pn = pageNotes(r);
-  $("notesBox").hidden = !pn.length;
-  $("notes").replaceChildren(...pn.map(x => el("li", {}, x)));
+function renderItems(r) {
+  const list = itemsOf(r, tab);
+  head([["thName"], ["thKind"], ["thSize", 1], ["thStatus"], ["thWhy"], ["thId"]]);
+  filterButtons(list, itemStatus);
+  const rows = [];
+  for (const i of list) {
+    const k = itemStatus(i);
+    if (filters[tab] !== "all" && filters[tab] !== k) continue;
+    const why = i.removable ? rich(t("loses") + ": " + i.loses.map(fx).join("; ")) : rich(fx(i.blockers[0]));
+    const sub = i.facts.find(f => ["device_runtime", "avd_image"].includes(f.code));
+    rows.push(el("tr", { class: "row", "data-id": i.id },
+      el("td", {}, el("div", { class: "wt" }, ltr(i.name, "")), sub ? el("div", { class: "sub" }, rich(fx(sub))) : null),
+      el("td", {}, t("kind_" + i.kind)),
+      el("td", { class: "num" }, human(i.size_bytes)),
+      el("td", {}, el("span", { class: "chip " + k }, t("st_" + k))),
+      el("td", { class: "reason" }, why),
+      el("td", {}, ltr(i.id))));
+    if (open.has(i.id)) rows.push(itemDetail(i));
+  }
+  const empty = tab === "vm" && !list.length ? t("nothingVm") : t("nothing");
+  $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 6, class: "empty" }, empty))]));
+  removeBox(list.filter(i => i.removable).map(i => i.id), "removeTextDev");
+}
+
+function itemDetail(i) {
+  const box = el("td", { colspan: 6 });
+  if (i.path) box.append(el("div", { class: "sub", style: "margin-bottom:8px" }, ltr(tilde(i.path))));
+  if (!i.removable) {
+    box.append(el("h2", {}, t("whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, i.blockers.map(b => el("li", {}, rich(fx(b))))));
+  }
+  box.append(el("h2", {}, t(i.removable ? "ifRemoved" : "ifRemovedWould")));
+  const kv = el("div", { class: "kv", style: "margin-bottom:10px" });
+  const add = (k, v, cls) => kv.append(el("div", {}, t(k)), el("div", cls ? { class: cls } : {}, v));
+  const losesMine = i.loses.some(f => f.code !== "downloaded_only");
+  add("loses", i.loses.map(f => el("div", {}, rich(fx(f)))), losesMine ? "lost" : null);
+  add("comesBackK", rich(fx(i.comes_back)));
+  add("howK", howText(i));
+  add("thSize", human(i.size_bytes));
+  add("lastUsed", i.last_used ? ago(i.last_used) : t("usedNever"));
+  add("thKind", t("kind_" + i.kind));
+  box.append(kv);
+  const facts = i.facts;
+  if (facts.length) box.append(el("ul", { class: "plain facts sub" }, facts.map(f => el("li", {}, rich(factText(f))))));
+  return el("tr", { class: "detail" }, box);
 }
 
 function detail(w) {
@@ -477,6 +721,13 @@ function detail(w) {
   return el("tr", { class: "detail" }, box);
 }
 
+function applyStatic() {
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === "he" ? "rtl" : "ltr";
+  $("lang").value = lang;
+  for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
+}
+
 async function load() {
   try {
     const res = await fetch("/api/state", { cache: "no-store" });
@@ -502,7 +753,12 @@ $("rows").addEventListener("click", e => {
   const tr = e.target.closest("tr.row"); if (!tr) return;
   const id = tr.dataset.id; open.has(id) ? open.delete(id) : open.add(id); render();
 });
-$("filters").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { filter = b.dataset.f; render(); } });
+$("filters").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { filters[tab] = b.dataset.f; render(); } });
+$("tabs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  tab = b.dataset.tab; localStorage.setItem("sparekit.tab", tab); history.replaceState(null, "", "#" + tab);
+  if (data) render();
+});
 $("rescan").addEventListener("click", async () => {
   await fetch("/api/rescan", { method: "POST", headers: { "X-Sparekit": "1" } });
   if (data) { data.scanning = true; render(); }

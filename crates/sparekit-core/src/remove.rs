@@ -7,6 +7,8 @@ use crate::classify::{classify, Ctx};
 use crate::config::Config;
 use crate::discover::find_one;
 use crate::git;
+use crate::items::{self, fact_en};
+use crate::model::Item;
 use crate::state::State;
 use crate::util::{free_bytes, iso, now_secs};
 use serde::Serialize;
@@ -28,6 +30,9 @@ pub struct ItemResult {
     pub freed_bytes: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size_bytes: Option<u64>,
+    /// Where things moved to the Trash went (Android emulators and images).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trashed: Vec<PathBuf>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -38,7 +43,7 @@ pub struct RemoveReport {
     pub freed_bytes: i64,
 }
 
-/// Remove worktrees by id from the last scan. `via` names the surface, for the log.
+/// Remove worktrees and other items by id from the last scan. `via` names the surface, for the log.
 pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<RemoveReport, String> {
     let state = State::new(&cfg.state_dir);
     let _lock = state.try_lock()?;
@@ -67,9 +72,15 @@ pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<
             reason: None,
             freed_bytes: None,
             size_bytes: None,
+            trashed: vec![],
         };
         if !seen.insert(id.clone()) {
             r.reason = Some("listed twice".into());
+            results.push(r);
+            continue;
+        }
+        if let Some(old) = scan.items.iter().find(|i| i.id == id) {
+            remove_item(cfg, &state, dry_run, via, old, &mut r);
             results.push(r);
             continue;
         }
@@ -157,6 +168,92 @@ pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<
         results,
         freed_bytes,
     })
+}
+
+/// The same rules for a simulator, emulator, runtime or image: kept by the scan means
+/// refused; a fresh look must find it unchanged and still removable; the removal command
+/// comes from that fresh look, never from the saved scan.
+fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item, r: &mut ItemResult) {
+    r.path = old.path.clone();
+    r.size_bytes = old.size_bytes;
+    if !old.removable {
+        let why: Vec<String> = old.blockers.iter().map(fact_en).collect();
+        r.reason = Some(format!("the scan kept it: {}", why.join("; ")));
+        log_item(state, dry_run, r, via, old);
+        return;
+    }
+    let Some(fresh) = items::find(cfg, &old.id) else {
+        r.reason = Some("changed since the scan: it's gone".into());
+        log_item(state, dry_run, r, via, old);
+        return;
+    };
+    if fresh.kind != old.kind || fresh.key != old.key || fresh.path != old.path {
+        r.reason = Some("changed since the scan: it's a different item now".into());
+        log_item(state, dry_run, r, via, old);
+        return;
+    }
+    if fresh.fingerprint != old.fingerprint {
+        r.reason = Some("changed since the scan: it was used or changed state".into());
+        log_item(state, dry_run, r, via, old);
+        return;
+    }
+    if !fresh.removable {
+        let why: Vec<String> = fresh.blockers.iter().map(fact_en).collect();
+        r.reason = Some(format!("not safe now: {}", why.join("; ")));
+        log_item(state, dry_run, r, via, old);
+        return;
+    }
+    if dry_run {
+        r.outcome = "would-remove".into();
+        return;
+    }
+    let probe = old
+        .path
+        .as_ref()
+        .and_then(|p| p.parent().map(|x| x.to_path_buf()))
+        .unwrap_or_else(|| PathBuf::from("/"));
+    let before = free_bytes(&probe);
+    match items::remove_one(cfg, &fresh) {
+        Ok(moved) => {
+            std::thread::sleep(Duration::from_millis(300));
+            let after = free_bytes(&probe);
+            r.outcome = "removed".into();
+            r.trashed = moved;
+            r.freed_bytes = match (before, after) {
+                (Some(b), Some(a)) => Some(a as i64 - b as i64),
+                _ => None,
+            };
+        }
+        Err(e) => {
+            r.outcome = "failed".into();
+            r.reason = Some(e);
+        }
+    }
+    log_item(state, dry_run, r, via, old);
+}
+
+fn log_item(state: &State, dry_run: bool, r: &ItemResult, via: &str, it: &Item) {
+    if dry_run {
+        return;
+    }
+    let entry = json!({
+        "time": iso(now_secs()),
+        "via": via,
+        "id": r.id,
+        "outcome": r.outcome,
+        "reason": r.reason,
+        "kind": it.kind,
+        "key": it.key,
+        "name": it.name,
+        "path": it.path,
+        "method": it.method,
+        "trashed": r.trashed,
+        "size_bytes": r.size_bytes,
+        "freed_bytes": r.freed_bytes,
+    });
+    if let Err(e) = state.append_log(&entry) {
+        eprintln!("sparekit: {e}");
+    }
 }
 
 fn log(state: &State, dry_run: bool, r: &ItemResult, via: &str, w: Option<&crate::model::Worktree>) {

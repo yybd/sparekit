@@ -20,8 +20,9 @@ and `lock`.
 
 1. **Agent worktrees** (v0): `<repo>/.claude/worktrees/*`, `~/.cursor/worktrees`,
    `~/.codex/worktrees`, and any worktree that `git worktree list` reports under a scan root.
-2. **VMs and emulators** (next): Docker.raw, Colima and Lima, Android AVDs and system
-   images, simulator runtimes. These are the largest items that general cleaners only flag.
+2. **Simulators, emulators and VMs**: iOS simulators and runtimes, Android emulators and
+   system images, and VM disks (Colima, Lima, Docker Desktop, OrbStack, Podman). These are
+   the largest items that general cleaners only flag. See below.
 3. Caches and build artifacts: not planned. Mole covers them. A module might call Mole
    when it is installed.
 
@@ -65,7 +66,8 @@ it would delete, and what that costs, before anything is deleted.
 2. **Recheck right before removing.** The item must still be clean, still not in use, and
    unchanged since the scan.
 3. **Use the owner's own tool to remove.** `git worktree remove` without `--force`, so git
-   refuses anything it would lose. For other modules: Trash, or the vendor's command.
+   refuses anything it would lose. For other modules: Trash, or the vendor's command
+   (`xcrun simctl`).
 4. **Skip what is in use, dirty or locked.** Report it and say why.
 5. **One removal at a time** across the CLI, the MCP and the app. That's what the lock is for.
 6. **Log everything, and report freed space as measured** (free space before and after),
@@ -96,6 +98,33 @@ open but idle has no running process, and removing its worktree breaks it.
   the scan says why. "Touched" is the newest of the worktree folder, its index, its HEAD
   and its HEAD reflog.
 
+## Simulators, emulators and VMs
+
+Each is an `item` in the scan: a kind, a key, a size, the last time it was used, and its
+reasons, costs and how it comes back as structured facts (`code` and values), so the CLI
+words them in English and the page in any language.
+
+| Kind | Found from | Kept while | Removed with | Loses |
+|---|---|---|---|---|
+| iOS simulator | `xcrun simctl list devices -j` | running, or used in the last N days | `xcrun simctl delete <udid>` | its apps (named) and their data |
+| Simulator runtime | `xcrun simctl runtime list -j` | a simulator on it runs or has apps; used in the last N days; simctl says not deletable | `xcrun simctl runtime delete <id>` | nothing of yours: a download. Empty simulators on it stop working until it is back |
+| Android emulator | `~/.android/avd/*.ini` and `*.avd` | running (its `-avd` command line, or the pid in its lock file); used in the last N days | moved to the Trash with its `.ini` | its apps, their data, snapshots |
+| Android system image | `<sdk>/system-images/*/*/*` with a package file | an emulator boots from it | moved to the Trash | nothing of yours: a download |
+| VM | the tool's disk folder | always: shown only | never | every image, container and volume |
+
+- **Simulator sizes** are what simctl reports (`dataPathSize`); walking 100 GB of simulators
+  on every scan would make the page's rescans too slow. Everything else is allocated blocks.
+- **"Used"** is simctl's `lastBootedAt` or the newest of the simulator's `device.plist` and
+  data folder; for a runtime its `lastUsedAt`; for an emulator the newest file in its folder.
+- **Android goes to the Trash** because `sdkmanager` and `avdmanager` are often not
+  installed (Android Studio doesn't install the command-line tools by default), and the
+  Trash can be undone. The space comes back when the Trash is emptied, and the result says so.
+- **VMs are never removed.** Nothing outside a VM can tell which of its images, containers
+  and volumes matter. sparekit shows the size and the tool's own way to shrink it.
+- **The recheck** looks again right before removal and refuses if the item changed state,
+  was used, or is now kept. The command that removes it is built from that fresh look,
+  never from the saved scan.
+
 ## Open questions
 - Default scan roots: v0 uses `~/Developer`, `~/Projects`, `~/code` and `~/src`, if they
   exist. Is that right, or only what the user passes?
@@ -103,5 +132,7 @@ open but idle has no running process, and removing its worktree breaks it.
   found, their worktrees go by the recency rule.
 - Freed space is measured over the whole volume, so anything else writing at the same
   moment skews it, and APFS can release blocks a little later.
+- Simulators: Xcode recreates its default simulators on some updates. Should empty ones
+  (no apps, never booted) be grouped so they don't crowd the list?
 - Restore: a removed worktree can be recreated from its branch (`git worktree add`), but
   its build folders can't. Is a restore command worth having, or only the log?

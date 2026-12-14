@@ -37,14 +37,19 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         }
     }
     worktrees.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.path.cmp(&b.path)));
+    let dev = crate::items::discover(cfg);
 
     let mut t = Totals {
-        count: worktrees.len(),
+        count: worktrees.len() + dev.items.len(),
         ..Default::default()
     };
-    for w in &worktrees {
-        let n = w.size_bytes.unwrap_or(0);
-        if w.removable {
+    let all = worktrees
+        .iter()
+        .map(|w| (w.removable, w.size_bytes))
+        .chain(dev.items.iter().map(|i| (i.removable, i.size_bytes)));
+    for (removable, size) in all {
+        let n = size.unwrap_or(0);
+        if removable {
             t.removable_count += 1;
             t.removable_bytes += n;
         } else {
@@ -77,9 +82,43 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             cfg.recent_days
         ));
     }
+    if cfg.devices {
+        let d = &dev.scope;
+        sources.push(match d.simctl.as_str() {
+            "read" => "iOS simulators and runtimes (xcrun simctl)".to_string(),
+            "unavailable" => "iOS simulators and runtimes (xcrun simctl): couldn't read".to_string(),
+            _ => "iOS simulators: not on this machine".to_string(),
+        });
+        let where_ = |p: &Option<PathBuf>, found: bool| match p {
+            Some(p) if found => tilde(p),
+            Some(p) => format!("{}, not on this machine", tilde(p)),
+            None => "not set".into(),
+        };
+        sources.push(format!("Android emulators ({})", where_(&d.avd_home, d.avd_home_found)));
+        sources.push(format!(
+            "Android system images ({}/system-images)",
+            where_(&d.android_sdk, d.android_sdk_found)
+        ));
+        for v in &d.vm_dirs {
+            sources.push(format!(
+                "{} VM disks ({}): {}",
+                v.name,
+                tilde(&v.path),
+                if v.found { "measured, never removed" } else { "not on this machine" }
+            ));
+        }
+        if cfg.recent_days > 0 {
+            sources.push(format!(
+                "Simulators, emulators and runtimes used in the last {} days are kept",
+                cfg.recent_days
+            ));
+        }
+    }
 
     notes.extend(ctx.hosts.notes.iter().cloned());
     notes.extend(discover_notes);
+    notes.extend(dev.notes.iter().cloned());
+    other_notes.extend(dev.notes.iter().cloned());
     if prunable > 0 {
         notes.push(format!(
             "{prunable} worktree record(s) point at folders that no longer exist \
@@ -102,6 +141,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         claude_sessions_running: ctx.hosts.claude_procs.len(),
         processes_checked: ctx.procs.as_ref().ok().map(Vec::len),
         recent_days: cfg.recent_days,
+        devices: dev.scope.clone(),
     };
     if let Err(e) = &ctx.procs {
         notes.push(format!(
@@ -120,6 +160,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         roots: good_roots,
         recent_days: cfg.recent_days,
         worktrees,
+        items: dev.items,
         totals: t,
         sources,
         scope,
@@ -131,6 +172,24 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     let _lock = state.try_lock()?;
     state.save_scan(&report)?;
     Ok(report)
+}
+
+impl ScanReport {
+    /// The account `explain` gives for an id of this scan, worktree or other item.
+    pub fn explain_id(&self, id: &str) -> Option<String> {
+        if let Some(w) = self.worktrees.iter().find(|w| w.id == id) {
+            return Some(explain(w));
+        }
+        self.items.iter().find(|i| i.id == id).map(crate::items::explain_item)
+    }
+
+    /// What removing this id costs, as every confirmation shows it.
+    pub fn summary_id(&self, id: &str) -> Option<String> {
+        if let Some(w) = self.worktrees.iter().find(|w| w.id == id) {
+            return Some(removal_summary(w));
+        }
+        self.items.iter().find(|i| i.id == id).map(crate::items::item_summary)
+    }
 }
 
 /// Plain-language account of one worktree from the last scan.

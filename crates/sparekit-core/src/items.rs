@@ -1,0 +1,746 @@
+//! Simulators, emulators, the images and runtimes they boot from, and VMs.
+//!
+//! What may be removed, and how:
+//! - iOS simulators (`simctl delete`) and Android emulators (to the Trash): only when not
+//!   running and not used in the last N days. They hold apps and data, and the cost says so.
+//! - Simulator runtimes (`simctl runtime delete`) and Android system images (to the Trash):
+//!   downloads. A runtime is kept while a simulator on it is running, has apps, or it was
+//!   used recently; an image is kept while an emulator uses it.
+//! - VMs (Colima, Lima, Docker Desktop, OrbStack, Podman): shown, never removed. Their disk
+//!   holds every image, container and volume, and no outside look can tell what matters.
+
+use crate::config::Config;
+use crate::model::{AgentDir, DeviceScope, Fact, Item};
+use crate::size::allocated_all;
+use crate::util::{human, id_for, newest_mtime, now_secs, parse_iso, pid_alive, processes, tilde};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub struct Found {
+    pub items: Vec<Item>,
+    pub scope: DeviceScope,
+    pub notes: Vec<String>,
+}
+
+struct Ctx<'a> {
+    cfg: &'a Config,
+    now: u64,
+    procs: Result<Vec<(i32, String)>, String>,
+}
+
+impl Ctx<'_> {
+    /// A blocker when it was used inside the recency window.
+    fn recent(&self, last: Option<u64>) -> Option<Fact> {
+        let last = last?;
+        let days = self.now.saturating_sub(last) / 86_400;
+        (self.cfg.recent_days > 0 && days < self.cfg.recent_days as u64).then(|| {
+            Fact::new(
+                "recent",
+                &[("days", days.to_string()), ("limit", self.cfg.recent_days.to_string())],
+            )
+        })
+    }
+}
+
+fn f(code: &str) -> Fact {
+    Fact::new(code, &[])
+}
+
+fn item(kind: &str, key: &str) -> Item {
+    Item {
+        id: id_for(Path::new(&format!("{kind}:{key}"))),
+        kind: kind.into(),
+        key: key.into(),
+        ..Default::default()
+    }
+}
+
+/// Look for everything this module knows. Sizes are measured when `cfg.measure_size`.
+pub fn discover(cfg: &Config) -> Found {
+    let mut scope = DeviceScope {
+        simctl: "off".into(),
+        ..Default::default()
+    };
+    let mut notes = Vec::new();
+    if !cfg.devices {
+        return Found { items: vec![], scope, notes };
+    }
+    let ctx = Ctx {
+        cfg,
+        now: now_secs(),
+        procs: if cfg.check_processes { processes() } else { Ok(vec![]) },
+    };
+    scope.ps_checked = ctx.procs.as_ref().ok().map(Vec::len);
+
+    // (item, folder to measure)
+    let mut found: Vec<(Item, Option<PathBuf>)> = Vec::new();
+
+    match &cfg.simctl {
+        None => {}
+        Some(cmd) => match simulators(&ctx, cmd) {
+            Ok(v) => {
+                scope.simctl = "read".into();
+                found.extend(v);
+            }
+            Err(e) => {
+                scope.simctl = "unavailable".into();
+                notes.push(format!("Couldn't read the iOS simulators ({e})."));
+            }
+        },
+    }
+
+    scope.avd_home = cfg.avd_home.clone();
+    scope.avd_home_found = cfg.avd_home.as_ref().is_some_and(|d| d.is_dir());
+    scope.android_sdk = cfg.android_sdk.clone();
+    scope.android_sdk_found = cfg.android_sdk.as_ref().is_some_and(|d| d.is_dir());
+    let avds = match &cfg.avd_home {
+        Some(d) if d.is_dir() => read_avds(d),
+        _ => vec![],
+    };
+    for a in &avds {
+        found.push((avd_item(&ctx, a), Some(a.dir.clone())));
+    }
+    if let Some(sdk) = cfg.android_sdk.as_ref().filter(|d| d.is_dir()) {
+        found.extend(images(&ctx, sdk, &avds));
+    }
+
+    for (tool, dir) in &cfg.vm_dirs {
+        scope.vm_dirs.push(AgentDir {
+            name: tool.clone(),
+            path: dir.clone(),
+            found: dir.is_dir(),
+        });
+        if dir.is_dir() {
+            found.extend(vms(tool, dir));
+        }
+    }
+
+    if cfg.measure_size {
+        let paths: Vec<PathBuf> = found
+            .iter()
+            .filter_map(|(_, p)| p.clone())
+            .collect();
+        let mut sizes = allocated_all(&paths).into_iter();
+        for (it, p) in found.iter_mut() {
+            if p.is_some() {
+                if let Some((n, _)) = sizes.next() {
+                    it.size_bytes = Some(n);
+                }
+            }
+        }
+    }
+    let mut items: Vec<Item> = found.into_iter().map(|(i, _)| i).collect();
+    for it in &mut items {
+        it.removable = it.blockers.is_empty() && it.method != "none";
+    }
+    items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.name.cmp(&b.name)));
+    if let Err(e) = &ctx.procs {
+        notes.push(format!(
+            "Couldn't list running processes ({e}), so no Android emulator is marked removable."
+        ));
+    }
+    Found { items, scope, notes }
+}
+
+/// The item with this id as it is now, without measuring sizes. For the recheck.
+pub fn find(cfg: &Config, id: &str) -> Option<Item> {
+    let cfg = Config {
+        measure_size: false,
+        ..cfg.clone()
+    };
+    discover(&cfg).items.into_iter().find(|i| i.id == id)
+}
+
+// ---------- iOS simulators ----------
+
+fn simctl(cmd: &[String], args: &[&str]) -> Result<String, String> {
+    let (prog, pre) = cmd.split_first().ok_or("no simctl command")?;
+    let out = Command::new(prog)
+        .args(pre)
+        .args(args)
+        .output()
+        .map_err(|e| format!("{prog}: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() { format!("simctl {} failed", args.join(" ")) } else { err });
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+struct Device {
+    udid: String,
+    name: String,
+    state: String,
+    runtime: String,
+    available: bool,
+    data: PathBuf,
+    apps: Vec<String>,
+    last_used: Option<u64>,
+    /// As simctl counts it; walking 100 GB of simulators on every scan is too slow.
+    size: Option<u64>,
+}
+
+fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Item, Option<PathBuf>)>, String> {
+    let devs: Value = serde_json::from_str(&simctl(cmd, &["list", "devices", "-j"])?)
+        .map_err(|e| format!("simctl list devices: {e}"))?;
+    let runtimes: Value = serde_json::from_str(&simctl(cmd, &["runtime", "list", "-j"])?)
+        .map_err(|e| format!("simctl runtime list: {e}"))?;
+
+    let mut devices = Vec::new();
+    if let Some(map) = devs.get("devices").and_then(Value::as_object) {
+        for (rt, list) in map {
+            for d in list.as_array().into_iter().flatten() {
+                let s = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                let data = PathBuf::from(s("dataPath"));
+                let dir = data.parent().map(Path::to_path_buf).unwrap_or_default();
+                let booted = d.get("lastBootedAt").and_then(Value::as_str).and_then(parse_iso);
+                let touched = newest_mtime([dir.join("device.plist").as_path(), data.as_path()]);
+                devices.push(Device {
+                    udid: s("udid"),
+                    name: s("name"),
+                    state: s("state"),
+                    runtime: rt.clone(),
+                    available: d.get("isAvailable").and_then(Value::as_bool).unwrap_or(false),
+                    apps: sim_apps(&data),
+                    size: d.get("dataPathSize").and_then(Value::as_u64),
+                    last_used: booted.max(touched),
+                    data,
+                });
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    for d in &devices {
+        if d.udid.is_empty() {
+            continue;
+        }
+        let mut it = item("sim-device", &d.udid);
+        it.name = d.name.clone();
+        it.path = d.data.parent().map(Path::to_path_buf);
+        it.last_used = d.last_used;
+        it.method = "simctl-delete".into();
+        if d.state != "Shutdown" {
+            it.blockers.push(Fact::new("booted", &[("state", d.state.clone())]));
+        }
+        it.blockers.extend(ctx.recent(d.last_used));
+        it.loses.push(if d.apps.is_empty() {
+            f("device_empty")
+        } else {
+            Fact::new(
+                "device_apps",
+                &[("apps", d.apps.join(", ")), ("n", d.apps.len().to_string())],
+            )
+        });
+        it.comes_back = f("cb_device");
+        it.facts.push(Fact::new("device_runtime", &[("runtime", runtime_name(&d.runtime))]));
+        if !d.available {
+            it.facts.push(f("device_unavailable"));
+        }
+        it.fingerprint = format!("{}|{:?}", d.state, d.last_used);
+        it.size_bytes = d.size;
+        let dir = if d.size.is_some() { None } else { it.path.clone() };
+        out.push((it, dir));
+    }
+
+    if let Some(map) = runtimes.as_object() {
+        for r in map.values() {
+            let s = |k: &str| r.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+            let ident = s("identifier");
+            let rid = s("runtimeIdentifier");
+            if ident.is_empty() {
+                continue;
+            }
+            let mut it = item("sim-runtime", &ident);
+            let platform = platform_of(&rid);
+            it.name = format!("{} runtime", runtime_name(&rid));
+            it.path = Some(PathBuf::from(s("path"))).filter(|p| !p.as_os_str().is_empty());
+            it.size_bytes = r.get("sizeBytes").and_then(Value::as_u64);
+            it.last_used = r.get("lastUsedAt").and_then(Value::as_str).and_then(parse_iso);
+            it.method = "simctl-runtime-delete".into();
+            if r.get("deletable").and_then(Value::as_bool) != Some(true) {
+                it.blockers.push(f("not_deletable"));
+            }
+            let on: Vec<&Device> = devices.iter().filter(|d| d.runtime == rid).collect();
+            let booted: Vec<String> =
+                on.iter().filter(|d| d.state != "Shutdown").map(|d| d.name.clone()).collect();
+            let with_apps: Vec<String> =
+                on.iter().filter(|d| !d.apps.is_empty()).map(|d| d.name.clone()).collect();
+            if !booted.is_empty() {
+                it.blockers.push(Fact::new("devices_booted", &[("names", booted.join(", "))]));
+            }
+            if !with_apps.is_empty() {
+                it.blockers.push(Fact::new(
+                    "devices_with_apps",
+                    &[("names", with_apps.join(", ")), ("n", with_apps.len().to_string())],
+                ));
+            }
+            it.blockers.extend(ctx.recent(it.last_used));
+            if on.is_empty() {
+                it.loses.push(f("downloaded_only"));
+            } else {
+                let names: Vec<String> = on.iter().map(|d| d.name.clone()).collect();
+                it.loses.push(Fact::new(
+                    "runtime_devices",
+                    &[("names", names.join(", ")), ("n", names.len().to_string())],
+                ));
+            }
+            it.comes_back = Fact::new(
+                "cb_runtime",
+                &[("platform", platform.clone()), ("version", s("version"))],
+            );
+            it.facts.push(f("runtime_async"));
+            it.fingerprint = format!("{:?}|{}", it.last_used, on.len());
+            out.push((it, None));
+        }
+    }
+    Ok(out)
+}
+
+/// The apps installed in a simulator, by bundle name.
+fn sim_apps(data: &Path) -> Vec<String> {
+    let mut apps = Vec::new();
+    let Ok(rd) = fs::read_dir(data.join("Containers/Bundle/Application")) else { return apps };
+    for e in rd.flatten() {
+        for a in fs::read_dir(e.path()).into_iter().flatten().flatten() {
+            let n = a.file_name().to_string_lossy().into_owned();
+            if let Some(name) = n.strip_suffix(".app") {
+                apps.push(name.to_string());
+            }
+        }
+    }
+    apps.sort();
+    apps.dedup();
+    apps
+}
+
+/// `com.apple.CoreSimulator.SimRuntime.iOS-27-2` → iOS
+fn platform_of(rid: &str) -> String {
+    let last = rid.rsplit('.').next().unwrap_or(rid);
+    last.split('-').next().unwrap_or(last).to_string()
+}
+
+/// `com.apple.CoreSimulator.SimRuntime.iOS-27-2` → iOS 27.2, and
+/// `…iOS-27-2-iPhone19-4` → iOS 27.2 (iPhone19-4)
+fn runtime_name(rid: &str) -> String {
+    let last = rid.rsplit('.').next().unwrap_or(rid);
+    let parts: Vec<&str> = last.split('-').collect();
+    let n = parts.iter().skip(1).take_while(|p| p.chars().all(|c| c.is_ascii_digit())).count();
+    let version = parts[1..1 + n].join(".");
+    let rest = parts[1 + n..].join("-");
+    match (version.is_empty(), rest.is_empty()) {
+        (true, _) => last.to_string(),
+        (false, true) => format!("{} {version}", parts[0]),
+        (false, false) => format!("{} {version} ({rest})", parts[0]),
+    }
+}
+
+// ---------- Android ----------
+
+struct Avd {
+    name: String,
+    display: String,
+    dir: PathBuf,
+    ini: Option<PathBuf>,
+    image: Option<String>,
+}
+
+fn kv(text: &str) -> BTreeMap<String, String> {
+    text.lines()
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect()
+}
+
+fn read_avds(home: &Path) -> Vec<Avd> {
+    let mut out: Vec<Avd> = Vec::new();
+    let mut entries: Vec<PathBuf> = fs::read_dir(home)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    entries.sort();
+    for p in entries.iter().filter(|p| p.extension().is_some_and(|x| x == "ini")) {
+        let Some(name) = p.file_stem().map(|s| s.to_string_lossy().into_owned()) else { continue };
+        let ini = kv(&fs::read_to_string(p).unwrap_or_default());
+        let dir = ini
+            .get("path")
+            .map(PathBuf::from)
+            .filter(|d| d.is_dir())
+            .or_else(|| ini.get("path.rel").map(|r| home.parent().unwrap_or(home).join(r)))
+            .filter(|d| d.is_dir())
+            .unwrap_or_else(|| home.join(format!("{name}.avd")));
+        if !dir.is_dir() {
+            continue;
+        }
+        out.push(avd_from(name, dir, Some(p.clone())));
+    }
+    // Folders no .ini points at still take space.
+    for p in entries.iter().filter(|p| p.extension().is_some_and(|x| x == "avd") && p.is_dir()) {
+        if out.iter().any(|a| a.dir == *p) {
+            continue;
+        }
+        let conf = kv(&fs::read_to_string(p.join("config.ini")).unwrap_or_default());
+        let name = conf.get("AvdId").cloned().unwrap_or_else(|| {
+            p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+        });
+        out.push(avd_from(name, p.clone(), None));
+    }
+    out
+}
+
+fn avd_from(name: String, dir: PathBuf, ini: Option<PathBuf>) -> Avd {
+    let conf = kv(&fs::read_to_string(dir.join("config.ini")).unwrap_or_default());
+    Avd {
+        display: conf.get("avd.ini.displayname").cloned().unwrap_or_else(|| name.clone()),
+        image: conf
+            .get("image.sysdir.1")
+            .map(|s| s.trim_end_matches('/').to_string()),
+        name,
+        dir,
+        ini,
+    }
+}
+
+/// The pid of an emulator running this AVD, from its command line or its lock file.
+fn avd_running(ctx: &Ctx, a: &Avd) -> Result<Option<i32>, String> {
+    let lock = fs::read_to_string(a.dir.join("hardware-qemu.ini.lock")).unwrap_or_default();
+    if let Ok(pid) = lock.trim_matches(|c: char| c == '\0' || c.is_whitespace()).parse::<i32>() {
+        if pid > 0 && pid_alive(pid) {
+            return Ok(Some(pid));
+        }
+    }
+    let procs = ctx.procs.as_ref().map_err(Clone::clone)?;
+    let at = format!("@{}", a.name);
+    for (pid, cmd) in procs {
+        let toks: Vec<&str> = cmd.split_whitespace().collect();
+        let hit = toks.windows(2).any(|w| w[0] == "-avd" && w[1] == a.name)
+            || toks.iter().skip(1).any(|t| *t == at);
+        if hit {
+            return Ok(Some(*pid));
+        }
+    }
+    Ok(None)
+}
+
+fn avd_item(ctx: &Ctx, a: &Avd) -> Item {
+    let mut it = item("android-avd", &a.name);
+    it.name = a.display.clone();
+    it.path = Some(a.dir.clone());
+    it.extra_paths = a.ini.clone().into_iter().collect();
+    let mut probe: Vec<PathBuf> = fs::read_dir(&a.dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| !p.to_string_lossy().ends_with(".lock"))
+        .collect();
+    probe.push(a.dir.join("snapshots"));
+    it.last_used = newest_mtime(probe.iter().map(PathBuf::as_path));
+    it.method = "trash".into();
+    match avd_running(ctx, a) {
+        Ok(Some(pid)) => it.blockers.push(Fact::new("emulator_running", &[("pid", pid.to_string())])),
+        Ok(None) => {}
+        Err(_) => it.blockers.push(f("procs_unknown")),
+    }
+    it.blockers.extend(ctx.recent(it.last_used));
+    trash_check(ctx, &mut it);
+    it.loses.push(f("avd_data"));
+    it.comes_back = f("cb_avd");
+    if let Some(img) = &a.image {
+        it.facts.push(Fact::new("avd_image", &[("image", img.clone())]));
+    }
+    it.facts.push(f("trash_note"));
+    it.fingerprint = format!("{:?}", it.last_used);
+    it
+}
+
+fn trash_check(ctx: &Ctx, it: &mut Item) {
+    if !ctx.cfg.trash_dir.as_ref().is_some_and(|d| d.is_dir()) {
+        it.blockers.push(f("no_trash"));
+    }
+}
+
+fn images(ctx: &Ctx, sdk: &Path, avds: &[Avd]) -> Vec<(Item, Option<PathBuf>)> {
+    let mut out = Vec::new();
+    let root = sdk.join("system-images");
+    let dirs = |p: &Path| -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = fs::read_dir(p)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        v.sort();
+        v
+    };
+    for api in dirs(&root) {
+        for tag in dirs(&api) {
+            for abi in dirs(&tag) {
+                if !abi.join("package.xml").is_file() && !abi.join("source.properties").is_file() {
+                    continue;
+                }
+                let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let (a, t, b) = (name(&api), name(&tag), name(&abi));
+                let pkg = format!("system-images;{a};{t};{b}");
+                let rel = format!("system-images/{a}/{t}/{b}");
+                let mut it = item("android-image", &pkg);
+                it.name = format!("{a} {t} {b}");
+                it.path = Some(abi.clone());
+                it.method = "trash".into();
+                let users: Vec<String> = avds
+                    .iter()
+                    .filter(|v| v.image.as_deref() == Some(rel.as_str()))
+                    .map(|v| v.display.clone())
+                    .collect();
+                if !users.is_empty() {
+                    it.blockers.push(Fact::new("used_by_avds", &[("names", users.join(", "))]));
+                }
+                trash_check(ctx, &mut it);
+                it.loses.push(f("downloaded_only"));
+                it.comes_back = Fact::new("cb_android_image", &[("pkg", pkg.clone())]);
+                if cfg!(target_arch = "aarch64") && b.starts_with("x86") {
+                    it.facts.push(f("image_x86"));
+                }
+                it.facts.push(f("trash_note"));
+                it.fingerprint = users.join(",");
+                out.push((it, Some(abi)));
+            }
+        }
+    }
+    out
+}
+
+// ---------- VMs ----------
+
+fn vms(tool: &str, dir: &Path) -> Vec<(Item, Option<PathBuf>)> {
+    let label = match tool {
+        "colima" => "Colima",
+        "lima" => "Lima",
+        "docker-desktop" => "Docker Desktop",
+        "orbstack" => "OrbStack",
+        "podman" => "Podman",
+        other => other,
+    };
+    let mut targets: Vec<(String, PathBuf)> = Vec::new();
+    if matches!(tool, "colima" | "lima" | "podman") {
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if e.path().is_dir() && !n.starts_with('_') && !n.starts_with('.') {
+                targets.push((n, e.path()));
+            }
+        }
+        targets.sort();
+    } else {
+        targets.push((String::new(), dir.to_path_buf()));
+    }
+    targets
+        .into_iter()
+        .map(|(inst, p)| {
+            let mut it = item("vm", &format!("{tool}:{inst}"));
+            it.name = if inst.is_empty() { label.to_string() } else { format!("{label} ({inst})") };
+            it.path = Some(p.clone());
+            it.method = "none".into();
+            it.blockers.push(Fact::new("vm_report_only", &[("tool", label.to_string())]));
+            it.loses.push(f("vm_everything"));
+            it.comes_back = f("cb_none");
+            it.facts.push(Fact::new("vm_shrink", &[("tool", tool.to_string())]));
+            (it, Some(p))
+        })
+        .collect()
+}
+
+// ---------- Words ----------
+
+/// A fact in English, for the CLI and the MCP server. The page has its own dictionary.
+pub fn fact_en(x: &Fact) -> String {
+    let a = |k: &str| x.args.get(k).cloned().unwrap_or_default();
+    match x.code.as_str() {
+        "booted" => format!("the simulator is running ({})", a("state")),
+        "emulator_running" => format!("the emulator is running (pid {})", a("pid")),
+        "procs_unknown" => "couldn't check whether the emulator is running".into(),
+        "recent" => format!(
+            "used {} day(s) ago; anything used in the last {} days is kept",
+            a("days"),
+            a("limit")
+        ),
+        "used_by_avds" => format!("emulators boot from it: {}", a("names")),
+        "devices_booted" => format!("simulators on it are running: {}", a("names")),
+        "devices_with_apps" => format!("simulators on it have apps installed: {}", a("names")),
+        "not_deletable" => "simctl says it can't be deleted (it comes with Xcode)".into(),
+        "no_trash" => "there is no Trash folder to move it to".into(),
+        "vm_report_only" => format!(
+            "sparekit doesn't remove virtual machines: the {} disk holds every image, container and volume",
+            a("tool")
+        ),
+        "downloaded_only" => "nothing of yours: only downloaded files".into(),
+        "device_apps" => format!("the simulator's apps and everything they stored: {}", a("apps")),
+        "device_empty" => "the simulator's settings (it has no apps installed)".into(),
+        "avd_data" => "the emulator's data: installed apps, what they stored, its snapshots".into(),
+        "runtime_devices" => format!(
+            "the simulators on it stop working until it is back (none has apps): {}",
+            a("names")
+        ),
+        "vm_everything" => "every image, container and volume inside it".into(),
+        "cb_device" => "Xcode can make a new simulator, but not this one's apps and data".into(),
+        "cb_avd" => "Android Studio can make a new emulator, but not this one's data".into(),
+        "cb_runtime" => format!(
+            "Xcode → Settings → Components, or `xcodebuild -downloadPlatform {} -buildVersion {}` (a download)",
+            a("platform"),
+            a("version")
+        ),
+        "cb_android_image" => format!(
+            "Android Studio's SDK Manager, or `sdkmanager \"{}\"` (a download)",
+            a("pkg")
+        ),
+        "cb_none" => "nothing brings it back".into(),
+        "device_runtime" => format!("runs {}", a("runtime")),
+        "device_unavailable" => "its runtime is gone, so it can't start".into(),
+        "runtime_async" => "simctl can finish deleting a runtime a little later".into(),
+        "avd_image" => format!("boots from {}", a("image")),
+        "image_x86" => "an x86 image: it can't run on this Apple-silicon Mac".into(),
+        "trash_note" => "goes to the Trash: the space comes back when you empty it".into(),
+        "vm_shrink" => match a("tool").as_str() {
+            "colima" => "to shrink it yourself: `docker system prune` frees space inside it; `colima delete` removes the VM and all in it".into(),
+            "docker-desktop" => "to shrink it yourself: `docker system prune`, or Docker Desktop → Troubleshoot".into(),
+            _ => "to shrink it yourself: prune images and containers inside it with its own tool".into(),
+        },
+        other => other.to_string(),
+    }
+}
+
+/// What kind of thing it is, in English.
+pub fn kind_en(kind: &str) -> &'static str {
+    match kind {
+        "sim-device" => "iOS simulator",
+        "sim-runtime" => "simulator runtime",
+        "android-avd" => "Android emulator",
+        "android-image" => "Android system image",
+        "vm" => "virtual machine",
+        _ => "item",
+    }
+}
+
+/// How removal is done, in English.
+pub fn method_en(it: &Item) -> String {
+    match it.method.as_str() {
+        "simctl-delete" => format!("xcrun simctl delete {}", it.key),
+        "simctl-runtime-delete" => format!("xcrun simctl runtime delete {}", it.key),
+        "trash" => "moved to the Trash".into(),
+        _ => "sparekit doesn't remove it".into(),
+    }
+}
+
+/// Plain-language account of one item from the last scan.
+pub fn explain_item(it: &Item) -> String {
+    let mut s = String::new();
+    let mut line = |x: String| {
+        s.push_str(&x);
+        s.push('\n');
+    };
+    line(format!("{}  {} ({})", it.id, it.name, kind_en(&it.kind)));
+    if let Some(p) = &it.path {
+        line(format!("  path:    {}", tilde(p)));
+    }
+    if let Some(n) = it.size_bytes {
+        line(format!("  size:    {}", human(n)));
+    }
+    if let Some(t) = it.last_used {
+        line(format!("  used:    {}", crate::util::iso(t)));
+    }
+    for x in &it.facts {
+        line(format!("  note:    {}", fact_en(x)));
+    }
+    if it.removable {
+        line("  verdict: removable.".into());
+        for l in item_summary(it).lines() {
+            line(format!("  {l}"));
+        }
+    } else {
+        line("  verdict: kept, because:".into());
+        for b in &it.blockers {
+            line(format!("    - {}", fact_en(b)));
+        }
+        for l in &it.loses {
+            line(format!("  removing it would lose: {}", fact_en(l)));
+        }
+    }
+    s
+}
+
+/// What removing `it` deletes, how, and what it costs. Every confirmation shows this.
+pub fn item_summary(it: &Item) -> String {
+    let mut out = Vec::new();
+    out.push(format!(
+        "Deletes {} {}{} ({}).",
+        kind_en(&it.kind),
+        it.name,
+        it.size_bytes.map(|n| format!(", {}", human(n))).unwrap_or_default(),
+        method_en(it)
+    ));
+    for l in &it.loses {
+        out.push(format!("Loses: {}.", fact_en(l)));
+    }
+    out.push(format!("Comes back: {}.", fact_en(&it.comes_back)));
+    if it.method == "trash" {
+        out.push("The space comes back when you empty the Trash.".into());
+    }
+    out.join("\n")
+}
+
+/// Move `p` into the Trash under a name that isn't taken. Returns where it went.
+pub fn to_trash(trash: &Path, p: &Path) -> Result<PathBuf, String> {
+    let name = p.file_name().ok_or("nothing to move")?.to_string_lossy().into_owned();
+    let mut dst = trash.join(&name);
+    let mut n = 1;
+    while dst.exists() {
+        n += 1;
+        dst = trash.join(format!("{name} {n}"));
+    }
+    fs::rename(p, &dst).map_err(|e| format!("couldn't move {} to the Trash: {e}", tilde(p)))?;
+    Ok(dst)
+}
+
+/// Run the removal for an item that passed the recheck.
+pub fn remove_one(cfg: &Config, it: &Item) -> Result<Vec<PathBuf>, String> {
+    match it.method.as_str() {
+        "simctl-delete" | "simctl-runtime-delete" => {
+            let cmd = cfg.simctl.as_ref().ok_or("simctl isn't available")?;
+            let args: Vec<&str> = if it.method == "simctl-delete" {
+                vec!["delete", &it.key]
+            } else {
+                vec!["runtime", "delete", &it.key]
+            };
+            simctl(cmd, &args).map(|_| vec![])
+        }
+        "trash" => {
+            let trash = cfg.trash_dir.as_ref().filter(|d| d.is_dir()).ok_or("no Trash folder")?;
+            let path = it.path.as_ref().ok_or("no path")?;
+            let mut moved = vec![to_trash(trash, path)?];
+            for extra in &it.extra_paths {
+                if extra.exists() {
+                    moved.push(to_trash(trash, extra)?);
+                }
+            }
+            Ok(moved)
+        }
+        _ => Err("sparekit doesn't remove this kind".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn runtime_names() {
+        let r = "com.apple.CoreSimulator.SimRuntime.";
+        assert_eq!(super::runtime_name(&format!("{r}iOS-27-2")), "iOS 27.2");
+        assert_eq!(super::runtime_name(&format!("{r}iOS-27-2-iPhone19-4")), "iOS 27.2 (iPhone19-4)");
+        assert_eq!(super::runtime_name(&format!("{r}watchOS-11-0")), "watchOS 11.0");
+        assert_eq!(super::platform_of(&format!("{r}xrOS-2-0")), "xrOS");
+    }
+}

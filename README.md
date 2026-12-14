@@ -2,8 +2,9 @@
 
 Free disk space on a developer machine without losing work.
 
-**Status: v0, pre-alpha.** `scan`, `explain` and `remove` work for agent worktrees, on
-macOS. Run `scan` and `remove --dry-run` before you trust it with a real `remove`.
+**Status: pre-alpha.** `scan`, `explain` and `remove` work for agent worktrees, iOS
+simulators and runtimes, and Android emulators and system images, on macOS. VMs are
+measured and shown, never removed. Run `scan` and `remove --dry-run` before you trust it with a real `remove`.
 
 ## The motto: nothing hidden
 
@@ -41,23 +42,32 @@ Removing 34 of the safe ones raised free space from 29 GB to 85 GB. `du` had sai
 because hard links (pnpm) and APFS clones are counted more than once. sparekit measures
 free space before and after, and reports that.
 
-## What v0 does
+## What it does
 
-Agent worktrees only. VMs and emulators come next. Caches are already handled well by
+Agent worktrees, simulators and emulators, and VMs. Caches are already handled well by
 [Mole](https://github.com/tw93/Mole), so sparekit doesn't redo them.
 
 - `sparekit scan [roots…]` lists worktrees under the given roots, with size, branch, merged
   or not (squash merges included), uncommitted changes, whether a process is working in
-  it, whether an open agent session holds it, and whether git has it locked. Output is a
-  table or `--json`. It removes nothing.
+  it, whether an open agent session holds it, and whether git has it locked. It also lists:
+  - **iOS simulators**, with the apps installed in each, kept while running or used in the
+    last 7 days;
+  - **simulator runtimes**, kept while a simulator on them runs or has apps;
+  - **Android emulators**, kept while running or recently used;
+  - **Android system images**, kept while an emulator boots from them;
+  - **VMs** (Colima, Lima, Docker Desktop, OrbStack, Podman), shown and never removed.
+
+  Output is a table or `--json` (`--no-devices` for worktrees only). It removes nothing.
 - `sparekit explain <id>` says in plain words why a worktree is or isn't safe to remove,
   and what removing it would delete, keep and cost.
 - `sparekit remove <id>… [--dry-run] [--yes]` removes only ids from the last scan. It
-  rechecks each one, shows what it would delete and cost, and asks. Then it uses
-  `git worktree remove` (never `rm`, never `--force`), logs what it did, and reports the
-  free space it measured. Without a terminal it refuses unless you pass `--yes`.
+  rechecks each one, shows what it would delete and cost, and asks. Then it uses the
+  owner's own way: `git worktree remove` (never `rm`, never `--force`), `xcrun simctl delete`
+  for simulators and runtimes, and the Trash for Android emulators and images. It logs what
+  it did, and reports the free space it measured. Without a terminal it refuses unless you pass `--yes`.
 - `sparekit serve` opens a live page of the latest scan on 127.0.0.1, rescanned every
-  5 minutes, in English or Hebrew (switch on the page). It only shows; it never deletes.
+  5 minutes, with a tab for worktrees, one for simulators and emulators and one for VMs, in
+  English or Hebrew (switch on the page). It only shows; it never deletes.
 - `sparekit-mcp` offers the same `scan`, `explain` and `remove` to coding agents over MCP.
   Its first scan starts the live page, and the agent is told to give you the link.
 
@@ -76,7 +86,8 @@ sparekit serve                   # the live page
 The MCP server speaks stdio. For Claude Code:
 
 ```bash
-claude mcp add sparekit -- /path/to/sparekit-mcp
+cargo install --path crates/sparekit-mcp
+claude mcp add --scope user sparekit -- ~/.cargo/bin/sparekit-mcp
 ```
 
 State (the last scan, the removal log, the lock) lives in

@@ -9,7 +9,7 @@
 
 use serde_json::{json, Value};
 use sparekit_core::util::{human, tilde};
-use sparekit_core::{explain, remove, removal_summary, scan, web, Config, ScanReport, State};
+use sparekit_core::{fact_en, kind_en, remove, scan, web, Config, ScanReport, State};
 use std::io::{BufRead, Lines, StdinLock, Write};
 use std::path::PathBuf;
 
@@ -76,25 +76,26 @@ fn tools() -> Value {
     json!({"tools":[
       {
         "name":"scan",
-        "title":"Find agent worktrees",
-        "description":"Find git worktrees left by coding agents (Claude Code, Cursor, Codex) and classify each: size and what it is made of, branch, merged into the default branch (squash merges included), uncommitted changes, a process working inside it, held by an open agent session, locked. Removes nothing. Returns ids that `explain` and `remove` accept, and the link to a live page of the scan: always give the user that link.",
+        "title":"Find what can be spared",
+        "description":"Find git worktrees left by coding agents (Claude Code, Cursor, Codex) and classify each: size and what it is made of, branch, merged into the default branch (squash merges included), uncommitted changes, a process working inside it, held by an open agent session, locked. Also finds iOS simulators and runtimes, Android emulators and system images (kept while running, recently used, or needed by another), and VMs (shown, never removed). Removes nothing. Returns ids that `explain` and `remove` accept, and the link to a live page of the scan: always give the user that link.",
         "inputSchema":{"type":"object","properties":{
           "roots":{"type":"array","items":{"type":"string"},"description":"Folders to look in. Default: ~/Developer, ~/Projects, ~/code, ~/src (those that exist)."},
-          "recent_days":{"type":"integer","minimum":1,"description":"A worktree no host record covers counts as held if touched within this many days. Default 7."}
+          "recent_days":{"type":"integer","minimum":1,"description":"Kept if used within this many days: a worktree no host record covers, a simulator, an emulator or a runtime. Default 7."},
+          "devices":{"type":"boolean","description":"Also look at simulators, emulators and VMs. Default true."}
         }},
         "annotations":{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
       },
       {
         "name":"explain",
-        "title":"Explain a worktree",
-        "description":"Explain one worktree from the last scan: what it is, who made it, whether it is merged, and why it is or isn't safe to remove.",
+        "title":"Explain an item",
+        "description":"Explain one id from the last scan: what it is, and why it is or isn't safe to remove, and what removing it costs.",
         "inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]},
         "annotations":{"readOnlyHint":true,"openWorldHint":false}
       },
       {
         "name":"remove",
-        "title":"Remove worktrees",
-        "description":"Remove worktrees by id from the last scan. Paths are not accepted. Each one is rechecked right before removal and removed with `git worktree remove` (never --force), which keeps its branch. The user is shown what each worktree holds and what removing it costs, and confirms directly (an elicitation, or a system dialog when the client has none). Reports free space measured before and after.",
+        "title":"Remove by id",
+        "description":"Remove ids from the last scan. Paths are not accepted. Each one is rechecked right before removal. Worktrees go with `git worktree remove` (never --force), which keeps the branch; simulators and runtimes with `xcrun simctl`; Android emulators and system images to the Trash. The user is shown what each one holds and what removing it costs, and confirms directly (an elicitation, or a system dialog when the client has none). Reports free space measured before and after.",
         "inputSchema":{"type":"object","properties":{
           "ids":{"type":"array","items":{"type":"string"},"minItems":1},
           "dry_run":{"type":"boolean","description":"Recheck and report what would be removed and what it would cost, without removing."}
@@ -116,7 +117,7 @@ impl Server {
           "protocolVersion": version,
           "capabilities": {"tools": {}},
           "serverInfo": {"name":"sparekit","version":env!("CARGO_PKG_VERSION")},
-          "instructions": "sparekit frees disk space without losing work, and shows the user everything it does. Call scan first; it removes nothing. Every scan returns the link to a live page of the result: always give the user that link, so they can open it and see what was searched, what each worktree holds and what removing it costs. Only remove ids the user chose. Sizes overcount shared blocks; remove reports the free space it measured."
+          "instructions": "sparekit frees disk space without losing work, and shows the user everything it does. Call scan first; it removes nothing. Every scan returns the link to a live page of the result: always give the user that link, so they can open it and see what was searched, what each item holds and what removing it costs. Only remove ids the user chose. Sizes overcount shared blocks; remove reports the free space it measured."
         })
     }
 
@@ -150,6 +151,9 @@ impl Server {
         if let Some(d) = a.get("recent_days").and_then(Value::as_u64) {
             cfg.recent_days = d.clamp(1, 3650) as u32;
         }
+        if let Some(d) = a.get("devices").and_then(Value::as_bool) {
+            cfg.devices = d;
+        }
         let roots: Vec<PathBuf> = match a.get("roots").and_then(Value::as_array) {
             Some(list) if !list.is_empty() => list
                 .iter()
@@ -172,8 +176,8 @@ impl Server {
             return text("id is required".into(), true);
         };
         match State::new(&self.cfg.state_dir).load_scan() {
-            Ok(r) => match r.worktrees.iter().find(|w| w.id == id) {
-                Some(w) => text(explain(w), false),
+            Ok(r) => match r.explain_id(id) {
+                Some(t) => text(t, false),
                 None => text(format!("{id} isn't an id from the last scan."), true),
             },
             Err(e) => text(e, true),
@@ -220,13 +224,12 @@ impl Server {
                 let path = r.path.as_deref().map(tilde).unwrap_or_default();
                 let summary = last
                     .as_ref()
-                    .and_then(|l| l.worktrees.iter().find(|w| w.id == r.id))
-                    .map(removal_summary)
+                    .and_then(|l| l.summary_id(&r.id))
                     .unwrap_or_default();
                 format!("{path}\n{summary}")
             })
             .collect();
-        let message = format!("Remove {} worktree(s)?\n\n{}", ok.len(), list.join("\n\n"));
+        let message = format!("Remove {} item(s)?\n\n{}", ok.len(), list.join("\n\n"));
         let answer = if self.elicitation {
             self.elicit(&message)
         } else {
@@ -245,6 +248,11 @@ impl Server {
                     .results
                     .iter()
                     .map(|r| match r.outcome.as_str() {
+                        "removed" if !r.trashed.is_empty() => format!(
+                            "moved to the Trash {} {} (the space comes back when the Trash is emptied)",
+                            r.id,
+                            r.path.as_deref().map(tilde).unwrap_or_default()
+                        ),
                         "removed" => format!(
                             "removed {} {} (free space +{})",
                             r.id,
@@ -334,8 +342,9 @@ fn expand(s: &str) -> PathBuf {
 fn summary(r: &ScanReport) -> String {
     let t = &r.totals;
     let mut out = vec![format!(
-        "{} worktree(s). Removable: {} ({}). Kept: {} ({}).",
-        t.count,
+        "{} worktree(s), {} other item(s). Removable: {} ({}). Kept: {} ({}).",
+        r.worktrees.len(),
+        r.items.len(),
         t.removable_count,
         human(t.removable_bytes),
         t.blocked_count,
@@ -359,6 +368,23 @@ fn summary(r: &ScanReport) -> String {
             tilde(&w.path),
             w.branch.as_deref().unwrap_or("detached"),
             merged,
+            verdict
+        ));
+    }
+    for i in &r.items {
+        let verdict = if i.removable {
+            let loses: Vec<String> = i.loses.iter().map(fact_en).collect();
+            format!("removable; loses {}", loses.join("; "))
+        } else {
+            let why: Vec<String> = i.blockers.iter().map(fact_en).collect();
+            format!("kept: {}", why.join("; "))
+        };
+        out.push(format!(
+            "{} {} {}: {} — {}",
+            i.id,
+            i.size_bytes.map(human).unwrap_or_else(|| "-".into()),
+            kind_en(&i.kind),
+            i.name,
             verdict
         ));
     }

@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// A process whose working directory is inside a worktree.
@@ -108,6 +109,9 @@ pub struct ScanReport {
     pub roots: Vec<PathBuf>,
     pub recent_days: u32,
     pub worktrees: Vec<Worktree>,
+    /// Simulators, emulators, their images and runtimes, and VMs.
+    #[serde(default)]
+    pub items: Vec<Item>,
     pub totals: Totals,
     /// What was searched and which records were read, in plain words.
     #[serde(default)]
@@ -151,4 +155,77 @@ pub struct Scope {
     /// Processes checked with lsof; None when lsof couldn't run.
     pub processes_checked: Option<usize>,
     pub recent_days: u32,
+    /// Where simulators, emulators and VMs were looked for.
+    #[serde(default)]
+    pub devices: DeviceScope,
+}
+
+/// One sentence, as data: a code the page and the CLI turn into words, and its values.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Fact {
+    pub code: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, String>,
+}
+
+impl Fact {
+    pub fn new(code: &str, args: &[(&str, String)]) -> Self {
+        Self {
+            code: code.into(),
+            args: args.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+        }
+    }
+}
+
+/// Something other than a worktree: a simulator, an emulator, an image or runtime they
+/// boot from, or a VM.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Item {
+    pub id: String,
+    /// sim-device, sim-runtime, android-avd, android-image or vm.
+    pub kind: String,
+    pub name: String,
+    /// The simulator's UDID, the runtime's identifier, the AVD's name, the image's SDK
+    /// package, or the VM's tool and instance.
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<PathBuf>,
+    pub size_bytes: Option<u64>,
+    /// Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used: Option<u64>,
+    pub removable: bool,
+    /// Why it's kept. Empty when it is removable.
+    pub blockers: Vec<Fact>,
+    /// What removing it loses.
+    pub loses: Vec<Fact>,
+    /// How it comes back.
+    pub comes_back: Fact,
+    /// What else is worth knowing.
+    #[serde(default)]
+    pub facts: Vec<Fact>,
+    /// How sparekit removes it: trash, simctl-delete, simctl-runtime-delete, or none.
+    pub method: String,
+    /// What must be unchanged at removal time (last use, state). Compared on recheck.
+    #[serde(default)]
+    pub fingerprint: String,
+    /// Other files removal takes with it (an AVD's `.ini` beside its folder).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_paths: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct DeviceScope {
+    /// read, unavailable (no simctl) or off.
+    pub simctl: String,
+    pub android_sdk: Option<PathBuf>,
+    pub android_sdk_found: bool,
+    pub avd_home: Option<PathBuf>,
+    pub avd_home_found: bool,
+    /// (tool, folder, found).
+    pub vm_dirs: Vec<AgentDir>,
+    /// Processes listed with ps to tell whether an emulator is running; None if ps failed.
+    pub ps_checked: Option<usize>,
 }

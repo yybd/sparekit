@@ -1,6 +1,7 @@
 //! sparekit-core: find, classify and safely remove what a developer machine can spare.
 //!
-//! v0 knows one kind of item: git worktrees left behind by coding agents. Every
+//! It knows git worktrees left behind by coding agents, and simulators, emulators, the
+//! runtimes and images they boot from, and VMs (shown, never removed). Every
 //! surface (the CLI, the MCP server) goes through [`scan`], [`explain`] and
 //! [`remove`], so the safety rules in `docs/design.md` live here and only here.
 
@@ -9,6 +10,7 @@ mod config;
 mod discover;
 mod git;
 mod hosts;
+mod items;
 mod model;
 mod remove;
 mod scan;
@@ -18,7 +20,8 @@ pub mod util;
 pub mod web;
 
 pub use config::Config;
-pub use model::{Hold, Part, Proc, ScanReport, Totals, Worktree};
+pub use items::{fact_en, kind_en, method_en};
+pub use model::{DeviceScope, Fact, Hold, Item, Part, Proc, ScanReport, Totals, Worktree};
 pub use remove::{remove, ItemResult, RemoveReport};
 pub use scan::{explain, removal_summary, scan};
 pub use state::State;

@@ -1,6 +1,6 @@
 use clap::{Parser, Subcommand};
 use sparekit_core::util::{human, tilde};
-use sparekit_core::{explain, remove, removal_summary, scan, Config, State, Worktree};
+use sparekit_core::{fact_en, kind_en, remove, scan, Config, Item, State, Worktree};
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -16,23 +16,29 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Find agent worktrees and say which ones are safe to remove. Removes nothing.
+    /// Find agent worktrees, simulators, emulators and VMs, and say which ones are safe to
+    /// remove. Removes nothing.
     Scan {
         /// Folders to look in. Default: ~/Developer, ~/Projects, ~/code, ~/src (those that exist).
         roots: Vec<PathBuf>,
         /// Print the full result as JSON.
         #[arg(long)]
         json: bool,
-        /// A worktree no host record covers counts as held if touched within this many days.
+        /// Kept if used within this many days: a worktree no host record covers, a simulator,
+        /// an emulator or a runtime.
         #[arg(long, default_value_t = 7)]
         recent_days: u32,
         /// Skip measuring sizes (faster).
         #[arg(long)]
         no_size: bool,
+        /// Only worktrees: skip simulators, emulators and VMs.
+        #[arg(long)]
+        no_devices: bool,
     },
-    /// Explain one worktree from the last scan.
+    /// Explain one id from the last scan.
     Explain { id: String },
-    /// Remove worktrees by id from the last scan, with `git worktree remove` (never --force).
+    /// Remove by id from the last scan: worktrees with `git worktree remove` (never --force),
+    /// simulators and runtimes with simctl, Android emulators and images to the Trash.
     Remove {
         #[arg(required = true)]
         ids: Vec<String>,
@@ -68,9 +74,11 @@ fn main() -> ExitCode {
             json,
             recent_days,
             no_size,
+            no_devices,
         } => {
             cfg.recent_days = recent_days;
             cfg.measure_size = !no_size;
+            cfg.devices = !no_devices;
             let roots = if roots.is_empty() {
                 Config::default_roots()
             } else {
@@ -91,8 +99,8 @@ fn main() -> ExitCode {
                 Ok(r) => r,
                 Err(e) => return fail(&e),
             };
-            match r.worktrees.iter().find(|w| w.id == id) {
-                Some(w) => print!("{}", explain(w)),
+            match r.explain_id(&id) {
+                Some(text) => print!("{text}"),
                 None => return fail(&format!("{id} isn't an id from the last scan")),
             }
         }
@@ -128,6 +136,11 @@ fn main() -> ExitCode {
                 for r in &rep.results {
                     let path = r.path.as_deref().map(tilde).unwrap_or_default();
                     match r.outcome.as_str() {
+                        "removed" if !r.trashed.is_empty() => println!(
+                            "moved to the Trash  {}  {path}  (empty the Trash to free {})",
+                            r.id,
+                            r.size_bytes.map(human).unwrap_or("its space".into())
+                        ),
                         "removed" => println!(
                             "removed  {}  {path}  (free space +{})",
                             r.id,
@@ -174,8 +187,8 @@ fn ask(cfg: &Config, ids: &[String]) -> Result<Option<Vec<String>>, String> {
         let path = r.path.as_deref().map(tilde).unwrap_or_default();
         if r.outcome == "would-remove" {
             println!("\n{}  {path}", r.id);
-            if let Some(w) = last.worktrees.iter().find(|w| w.id == r.id) {
-                for l in removal_summary(w).lines() {
+            if let Some(text) = last.summary_id(&r.id) {
+                for l in text.lines() {
                     println!("  {l}");
                 }
             }
@@ -188,7 +201,7 @@ fn ask(cfg: &Config, ids: &[String]) -> Result<Option<Vec<String>>, String> {
         println!("Nothing to remove.");
         return Ok(None);
     }
-    print!("\nRemove {} worktree(s)? [y/N] ", ok.len());
+    print!("\nRemove {} item(s)? [y/N] ", ok.len());
     std::io::stdout().flush().ok();
     let mut answer = String::new();
     std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
@@ -256,6 +269,28 @@ fn print_scan(r: &sparekit_core::ScanReport) {
             }
         }
     }
+    if !r.items.is_empty() {
+        println!();
+        println!("{:<8} {:>9}  {:<10}  {:<22}  NAME", "ID", "SIZE", "STATUS", "KIND");
+        for i in &r.items {
+            println!(
+                "{:<8} {:>9}  {:<10}  {:<22}  {}",
+                i.id,
+                i.size_bytes.map(human).unwrap_or_else(|| "-".into()),
+                item_status(i),
+                kind_en(&i.kind),
+                i.name
+            );
+            match i.blockers.first() {
+                Some(b) if !i.removable => println!("{:<8} {:>9}  └ {}", "", "", fact_en(b)),
+                _ => {
+                    if let Some(l) = i.loses.first() {
+                        println!("{:<8} {:>9}  └ loses {}", "", "", fact_en(l));
+                    }
+                }
+            }
+        }
+    }
     let t = &r.totals;
     println!();
     println!("Looked at:");
@@ -264,8 +299,9 @@ fn print_scan(r: &sparekit_core::ScanReport) {
     }
     println!();
     println!(
-        "{} worktree(s). Removable: {} ({}). Kept: {} ({}).",
-        t.count,
+        "{} worktree(s), {} other item(s). Removable: {} ({}). Kept: {} ({}).",
+        r.worktrees.len(),
+        r.items.len(),
         t.removable_count,
         human(t.removable_bytes),
         t.blocked_count,
@@ -279,6 +315,19 @@ fn print_scan(r: &sparekit_core::ScanReport) {
     }
     if t.count > 0 {
         println!("Live page: sparekit serve");
+    }
+}
+
+fn item_status(i: &Item) -> &'static str {
+    if i.removable {
+        return "removable";
+    }
+    match i.blockers.first().map(|b| b.code.as_str()) {
+        Some("booted" | "emulator_running" | "devices_booted" | "procs_unknown") => "in use",
+        Some("recent") => "recent",
+        Some("used_by_avds" | "devices_with_apps") => "needed",
+        Some("vm_report_only") => "shown only",
+        _ => "kept",
     }
 }
 

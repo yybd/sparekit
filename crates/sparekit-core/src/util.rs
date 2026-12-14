@@ -21,6 +21,61 @@ pub fn iso(secs: u64) -> String {
     )
 }
 
+/// Unix seconds from `YYYY-MM-DDTHH:MM:SS` followed by `Z` or nothing (UTC), ignoring
+/// fractions. None for anything else.
+pub fn parse_iso(s: &str) -> Option<u64> {
+    let b = s.as_bytes();
+    if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' {
+        return None;
+    }
+    let n = |a: usize, z: usize| s.get(a..z)?.parse::<i64>().ok();
+    let (y, m, d) = (n(0, 4)?, n(5, 7)?, n(8, 10)?);
+    let (hh, mm, ss) = (n(11, 13)?, n(14, 16)?, n(17, 19)?);
+    let rest = &s[19..];
+    let rest = rest.trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
+    if !(rest.is_empty() || rest == "Z") || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = (if y2 >= 0 { y2 } else { y2 - 399 }) / 400;
+    let yoe = y2 - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let t = days * 86_400 + hh * 3600 + mm * 60 + ss;
+    u64::try_from(t).ok()
+}
+
+/// Every running process as (pid, full command line), from `ps`.
+pub fn processes() -> Result<Vec<(i32, String)>, String> {
+    let out = std::process::Command::new("ps")
+        .args(["-axww", "-o", "pid=,command="])
+        .output()
+        .map_err(|e| format!("ps: {e}"))?;
+    if !out.status.success() {
+        return Err("ps failed".into());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim_start();
+            let (pid, cmd) = l.split_once(' ')?;
+            Some((pid.parse().ok()?, cmd.trim().to_string()))
+        })
+        .collect())
+}
+
+/// Newest modification time among `paths` that exist (unix seconds).
+pub fn newest_mtime<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Option<u64> {
+    paths
+        .into_iter()
+        .filter_map(|p| std::fs::metadata(p).ok()?.modified().ok())
+        .filter_map(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .max()
+}
+
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
     let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
@@ -102,5 +157,15 @@ mod tests {
         assert_eq!(super::iso(0), "1970-01-01T00:00:00Z");
         assert_eq!(super::iso(1_797_271_758), "2026-12-14T18:09:18Z");
         assert_eq!(super::iso(951_782_400), "2000-02-29T00:00:00Z");
+    }
+
+    #[test]
+    fn parse_iso_round_trips() {
+        for t in [0u64, 951_782_400, 1_797_271_758] {
+            assert_eq!(super::parse_iso(&super::iso(t)), Some(t));
+        }
+        assert_eq!(super::parse_iso("2026-12-14T18:09:18.123Z"), Some(1_797_271_758));
+        assert_eq!(super::parse_iso("2026-12-14T18:09:18+02:00"), None);
+        assert_eq!(super::parse_iso("yesterday"), None);
     }
 }

@@ -1,0 +1,393 @@
+//! Simulators, emulators, runtimes, images and VMs. Every test builds a fake Android SDK,
+//! a fake AVD folder, a fake Trash and a fake `simctl` (a shell script that reads JSON
+//! from the temp dir and records what it was asked to delete). Nothing real is touched.
+
+use sparekit_core::{remove, scan, Config, Item, ScanReport};
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use tempfile::TempDir;
+
+struct Fx {
+    _tmp: TempDir,
+    base: PathBuf,
+    cfg: Config,
+}
+
+const IMG_USED: &str = "system-images/android-35/google_apis/arm64-v8a";
+const IMG_FREE: &str = "system-images/android-36/google_apis/x86_64";
+
+fn fx() -> Fx {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(tmp.path()).unwrap();
+    for d in ["root", "trash", "sdk", "avd", "sim"] {
+        fs::create_dir_all(base.join(d)).unwrap();
+    }
+    for img in [IMG_USED, IMG_FREE] {
+        let d = base.join("sdk").join(img);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("package.xml"), "<x/>").unwrap();
+        fs::write(d.join("system.img"), vec![7u8; 64 * 1024]).unwrap();
+    }
+    // An empty leftover folder with no package: not an image.
+    fs::create_dir_all(base.join("sdk/system-images/android-35/default/arm64-v8a")).unwrap();
+    avd(&base, "Pixel_Test", "Pixel Test", IMG_USED);
+
+    // A fake simctl: `list devices -j` and `runtime list -j` print files; deletes are recorded.
+    let sim = base.join("sim");
+    fs::write(sim.join("devices.json"), r#"{"devices":{}}"#).unwrap();
+    fs::write(sim.join("runtimes.json"), "{}").unwrap();
+    let script = sim.join("simctl");
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nS='{}'\ncase \"$1 $2\" in\n  'list devices') cat \"$S/devices.json\" ;;\n  'runtime list') cat \"$S/runtimes.json\" ;;\n  *) echo \"$@\" >> \"$S/calls\" ;;\nesac\n",
+            sim.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let mut cfg = Config::isolated(base.join("state"));
+    cfg.devices = true;
+    cfg.simctl = Some(vec![script.to_string_lossy().into_owned()]);
+    cfg.android_sdk = Some(base.join("sdk"));
+    cfg.avd_home = Some(base.join("avd"));
+    cfg.trash_dir = Some(base.join("trash"));
+    cfg.vm_dirs = vec![("colima".into(), base.join("colima/_lima/_disks"))];
+    Fx { _tmp: tmp, base, cfg }
+}
+
+fn avd(base: &Path, name: &str, display: &str, image: &str) {
+    let dir = base.join("avd").join(format!("{name}.avd"));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("config.ini"),
+        format!("AvdId={name}\navd.ini.displayname={display}\nimage.sysdir.1={image}/\n"),
+    )
+    .unwrap();
+    fs::write(dir.join("userdata-qemu.img"), vec![1u8; 32 * 1024]).unwrap();
+    fs::write(
+        base.join("avd").join(format!("{name}.ini")),
+        format!("avd.ini.encoding=UTF-8\npath={}\n", dir.display()),
+    )
+    .unwrap();
+}
+
+/// A simulator in the fake simctl's device list, with its folder.
+fn device(fx: &Fx, udid: &str, name: &str, runtime: &str, state: &str, apps: &[&str]) {
+    let dir = fx.base.join("sim/Devices").join(udid);
+    let data = dir.join("data");
+    fs::create_dir_all(&data).unwrap();
+    fs::write(dir.join("device.plist"), "<plist/>").unwrap();
+    for a in apps {
+        fs::create_dir_all(data.join("Containers/Bundle/Application/X").join(format!("{a}.app"))).unwrap();
+    }
+    let p = fx.base.join("sim/devices.json");
+    let mut v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&p).unwrap()).unwrap();
+    let list = v["devices"].as_object_mut().unwrap().entry(runtime).or_insert(serde_json::json!([]));
+    list.as_array_mut().unwrap().push(serde_json::json!({
+        "udid": udid, "name": name, "state": state, "isAvailable": true,
+        "dataPath": data, "dataPathSize": 1000
+    }));
+    fs::write(&p, v.to_string()).unwrap();
+}
+
+fn set_state(fx: &Fx, udid: &str, state: &str) {
+    let p = fx.base.join("sim/devices.json");
+    let mut v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&p).unwrap()).unwrap();
+    for list in v["devices"].as_object_mut().unwrap().values_mut() {
+        for d in list.as_array_mut().unwrap() {
+            if d["udid"] == udid {
+                d["state"] = state.into();
+            }
+        }
+    }
+    fs::write(&p, v.to_string()).unwrap();
+}
+
+fn runtime(fx: &Fx, ident: &str, rid: &str, version: &str, deletable: bool, last_used: Option<&str>) {
+    let p = fx.base.join("sim/runtimes.json");
+    let mut v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&p).unwrap()).unwrap();
+    let mut r = serde_json::json!({
+        "identifier": ident, "runtimeIdentifier": rid, "version": version,
+        "deletable": deletable, "sizeBytes": 8_000_000_000u64, "state": "Ready", "path": "/nowhere"
+    });
+    if let Some(t) = last_used {
+        r["lastUsedAt"] = t.into();
+    }
+    v.as_object_mut().unwrap().insert(ident.into(), r);
+    fs::write(&p, v.to_string()).unwrap();
+}
+
+impl Fx {
+    fn scan(&self) -> ScanReport {
+        scan(&self.cfg, &[self.base.join("root")]).expect("scan")
+    }
+    fn item<'a>(&self, r: &'a ScanReport, kind: &str, key: &str) -> &'a Item {
+        r.items
+            .iter()
+            .find(|i| i.kind == kind && i.key == key)
+            .unwrap_or_else(|| panic!("no {kind} {key} in {:?}", r.items.iter().map(|i| &i.key).collect::<Vec<_>>()))
+    }
+    fn calls(&self) -> String {
+        fs::read_to_string(self.base.join("sim/calls")).unwrap_or_default()
+    }
+    fn log(&self) -> String {
+        fs::read_to_string(self.base.join("state/log.jsonl")).unwrap_or_default()
+    }
+}
+
+fn codes(facts: &[sparekit_core::Fact]) -> Vec<&str> {
+    facts.iter().map(|f| f.code.as_str()).collect()
+}
+
+struct Kill(Child);
+impl Drop for Kill {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn unused_android_image_goes_to_the_trash_used_one_is_kept() {
+    let fx = fx();
+    let r = fx.scan();
+    let used = fx.item(&r, "android-image", "system-images;android-35;google_apis;arm64-v8a");
+    assert!(!used.removable);
+    assert_eq!(codes(&used.blockers), ["used_by_avds"]);
+    assert_eq!(used.blockers[0].args["names"], "Pixel Test");
+    let free = fx.item(&r, "android-image", "system-images;android-36;google_apis;x86_64");
+    assert!(free.removable, "{:?}", free.blockers);
+    assert_eq!(codes(&free.loses), ["downloaded_only"]);
+    assert!(free.size_bytes.unwrap() >= 64 * 1024);
+    // A folder with no package isn't listed.
+    assert!(!r.items.iter().any(|i| i.key.contains(";default;")));
+
+    let rep = remove(&fx.cfg, std::slice::from_ref(&free.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
+    assert!(!fx.base.join("sdk").join(IMG_FREE).exists());
+    assert!(fx.base.join("trash/x86_64/system.img").exists());
+    assert_eq!(rep.results[0].trashed, vec![fx.base.join("trash/x86_64")]);
+    assert!(fx.log().contains("\"kind\":\"android-image\""));
+
+    let rep = remove(&fx.cfg, std::slice::from_ref(&used.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused");
+    assert!(fx.base.join("sdk").join(IMG_USED).exists());
+}
+
+#[test]
+fn emulator_used_recently_is_kept_and_an_old_one_goes_with_its_ini() {
+    let mut fx = fx();
+    fx.cfg.recent_days = 7;
+    let r = fx.scan();
+    let a = fx.item(&r, "android-avd", "Pixel_Test");
+    assert_eq!(a.name, "Pixel Test");
+    assert_eq!(codes(&a.blockers), ["recent"]);
+    assert!(remove(&fx.cfg, std::slice::from_ref(&a.id), false, "test").unwrap().results[0].outcome == "refused");
+
+    fx.cfg.recent_days = 0;
+    let r = fx.scan();
+    let a = fx.item(&r, "android-avd", "Pixel_Test");
+    assert!(a.removable, "{:?}", a.blockers);
+    assert_eq!(codes(&a.loses), ["avd_data"]);
+    let rep = remove(&fx.cfg, std::slice::from_ref(&a.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
+    assert!(!fx.base.join("avd/Pixel_Test.avd").exists());
+    assert!(!fx.base.join("avd/Pixel_Test.ini").exists());
+    assert!(fx.base.join("trash/Pixel_Test.avd/userdata-qemu.img").exists());
+    assert!(fx.base.join("trash/Pixel_Test.ini").exists());
+}
+
+#[test]
+fn running_emulator_is_kept_by_command_line_and_by_lock_file() {
+    let fx = fx();
+    // Names of their own: ps is machine-wide, and tests run side by side.
+    avd(&fx.base, "Run_A", "Run A", IMG_USED);
+    let child = Kill(
+        Command::new("/bin/sh")
+            .args(["-c", "sleep 30; true", "sh", "-avd", "Run_A"])
+            .spawn()
+            .unwrap(),
+    );
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let r = fx.scan();
+    let a = fx.item(&r, "android-avd", "Run_A");
+    assert_eq!(codes(&a.blockers), ["emulator_running"]);
+    assert_eq!(a.blockers[0].args["pid"], child.0.id().to_string());
+    drop(child);
+
+    // The lock file the emulator writes holds its pid.
+    let holder = Kill(Command::new("sleep").arg("30").spawn().unwrap());
+    fs::write(
+        fx.base.join("avd/Run_A.avd/hardware-qemu.ini.lock"),
+        format!("{}\0", holder.0.id()),
+    )
+    .unwrap();
+    let a = fx.item(&fx.scan(), "android-avd", "Run_A").clone();
+    assert_eq!(codes(&a.blockers), ["emulator_running"]);
+    drop(holder);
+    // A stale lock (its process gone) doesn't keep it.
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let a = fx.item(&fx.scan(), "android-avd", "Run_A").clone();
+    assert!(a.removable, "{:?}", a.blockers);
+}
+
+#[test]
+fn emulator_started_or_used_after_the_scan_is_refused() {
+    let fx = fx();
+    avd(&fx.base, "Run_B", "Run B", IMG_USED);
+    let r = fx.scan();
+    let a = fx.item(&r, "android-avd", "Run_B").clone();
+    assert!(a.removable);
+
+    let _child = Kill(
+        Command::new("/bin/sh")
+            .args(["-c", "sleep 30; true", "sh", "-avd", "Run_B"])
+            .spawn()
+            .unwrap(),
+    );
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let rep = remove(&fx.cfg, std::slice::from_ref(&a.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused");
+    assert!(rep.results[0].reason.as_deref().unwrap().contains("emulator is running"));
+    drop(_child);
+
+    // Used after the scan: a file in it is newer than what the scan saw.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    fs::write(fx.base.join("avd/Run_B.avd/userdata-qemu.img"), b"new").unwrap();
+    let rep = remove(&fx.cfg, std::slice::from_ref(&a.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused");
+    assert!(rep.results[0].reason.as_deref().unwrap().contains("changed since the scan"));
+    assert!(fx.base.join("avd/Run_B.avd").exists());
+}
+
+#[test]
+fn without_a_trash_folder_android_items_are_kept() {
+    let mut fx = fx();
+    fx.cfg.trash_dir = Some(fx.base.join("no-such-trash"));
+    let r = fx.scan();
+    let free = fx.item(&r, "android-image", "system-images;android-36;google_apis;x86_64");
+    assert_eq!(codes(&free.blockers), ["no_trash"]);
+}
+
+#[test]
+fn simulator_shut_down_goes_with_simctl_delete_and_its_apps_are_named() {
+    let fx = fx();
+    device(&fx, "UDID-1", "iPhone Test", "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Shutdown", &["MyApp", "Other"]);
+    let r = fx.scan();
+    assert_eq!(r.scope.devices.simctl, "read");
+    let d = fx.item(&r, "sim-device", "UDID-1");
+    assert!(d.removable, "{:?}", d.blockers);
+    assert_eq!(codes(&d.loses), ["device_apps"]);
+    assert_eq!(d.loses[0].args["apps"], "MyApp, Other");
+    assert_eq!(d.size_bytes, Some(1000));
+    assert_eq!(d.facts[0].args["runtime"], "iOS 27.0");
+    let rep = remove(&fx.cfg, std::slice::from_ref(&d.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
+    assert_eq!(fx.calls().trim(), "delete UDID-1");
+}
+
+#[test]
+fn simulator_running_or_booted_after_the_scan_is_kept() {
+    let fx = fx();
+    device(&fx, "UDID-B", "Booted One", "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Booted", &[]);
+    device(&fx, "UDID-S", "Quiet One", "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Shutdown", &[]);
+    let r = fx.scan();
+    assert_eq!(codes(&fx.item(&r, "sim-device", "UDID-B").blockers), ["booted"]);
+    let quiet = fx.item(&r, "sim-device", "UDID-S").clone();
+    assert!(quiet.removable);
+
+    set_state(&fx, "UDID-S", "Booted");
+    let rep = remove(&fx.cfg, &[quiet.id], false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused");
+    assert_eq!(fx.calls(), "");
+}
+
+#[test]
+fn runtime_is_kept_while_its_simulators_have_apps_or_run_and_removed_when_not() {
+    let fx = fx();
+    let rid = |v: &str| format!("com.apple.CoreSimulator.SimRuntime.iOS-{v}");
+    runtime(&fx, "RT-APPS", &rid("26-0"), "26.0", true, None);
+    runtime(&fx, "RT-RUN", &rid("26-1"), "26.1", true, None);
+    runtime(&fx, "RT-EMPTY", &rid("26-2"), "26.2", true, None);
+    runtime(&fx, "RT-XCODE", &rid("26-3"), "26.3", false, None);
+    device(&fx, "D1", "With Apps", &rid("26-0"), "Shutdown", &["MyApp"]);
+    device(&fx, "D2", "Running", &rid("26-1"), "Booted", &[]);
+    device(&fx, "D3", "Empty", &rid("26-2"), "Shutdown", &[]);
+    let r = fx.scan();
+    assert_eq!(codes(&fx.item(&r, "sim-runtime", "RT-APPS").blockers), ["devices_with_apps"]);
+    assert_eq!(codes(&fx.item(&r, "sim-runtime", "RT-RUN").blockers), ["devices_booted"]);
+    assert_eq!(codes(&fx.item(&r, "sim-runtime", "RT-XCODE").blockers), ["not_deletable"]);
+    let empty = fx.item(&r, "sim-runtime", "RT-EMPTY");
+    assert!(empty.removable, "{:?}", empty.blockers);
+    assert_eq!(empty.name, "iOS 26.2 runtime");
+    assert_eq!(codes(&empty.loses), ["runtime_devices"]);
+    assert_eq!(empty.loses[0].args["names"], "Empty");
+    assert_eq!(empty.comes_back.args["version"], "26.2");
+
+    let rep = remove(&fx.cfg, std::slice::from_ref(&empty.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
+    assert_eq!(fx.calls().trim(), "runtime delete RT-EMPTY");
+}
+
+#[test]
+fn runtime_used_recently_is_kept() {
+    let mut fx = fx();
+    fx.cfg.recent_days = 7;
+    let now = sparekit_core::util::iso(sparekit_core::util::now_secs() - 86_400);
+    runtime(&fx, "RT", "com.apple.CoreSimulator.SimRuntime.iOS-26-0", "26.0", true, Some(&now));
+    let r = fx.scan();
+    let rt = fx.item(&r, "sim-runtime", "RT");
+    assert_eq!(codes(&rt.blockers), ["recent"]);
+    assert_eq!(rt.blockers[0].args["days"], "1");
+}
+
+#[test]
+fn vms_are_shown_and_never_removed() {
+    let fx = fx();
+    let disk = fx.base.join("colima/_lima/_disks/default");
+    fs::create_dir_all(&disk).unwrap();
+    fs::write(disk.join("datadisk"), vec![3u8; 16 * 1024]).unwrap();
+    let r = fx.scan();
+    let vm = fx.item(&r, "vm", "colima:default");
+    assert!(!vm.removable);
+    assert_eq!(vm.method, "none");
+    assert_eq!(codes(&vm.blockers), ["vm_report_only"]);
+    assert!(vm.size_bytes.unwrap() >= 16 * 1024);
+    let rep = remove(&fx.cfg, std::slice::from_ref(&vm.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused");
+    assert!(disk.join("datadisk").exists());
+}
+
+#[test]
+fn dry_run_moves_nothing_and_logs_nothing() {
+    let fx = fx();
+    let r = fx.scan();
+    let free = fx.item(&r, "android-image", "system-images;android-36;google_apis;x86_64");
+    let rep = remove(&fx.cfg, std::slice::from_ref(&free.id), true, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "would-remove");
+    assert!(fx.base.join("sdk").join(IMG_FREE).exists());
+    assert_eq!(fx.log(), "");
+}
+
+#[test]
+fn a_broken_simctl_is_reported_and_keeps_nothing_else_from_working() {
+    let mut fx = fx();
+    fx.cfg.simctl = Some(vec![fx.base.join("no-such-simctl").to_string_lossy().into_owned()]);
+    let r = fx.scan();
+    assert_eq!(r.scope.devices.simctl, "unavailable");
+    assert!(r.notes.iter().any(|n| n.contains("iOS simulators")));
+    assert!(r.items.iter().any(|i| i.kind == "android-avd"));
+}
+
+#[test]
+fn devices_off_finds_none() {
+    let mut fx = fx();
+    fx.cfg.devices = false;
+    let r = fx.scan();
+    assert!(r.items.is_empty());
+    assert_eq!(r.scope.devices.simctl, "off");
+}
