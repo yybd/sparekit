@@ -37,6 +37,24 @@ and `lock`.
 | held by a session | See "Sessions that hold a worktree" below. |
 | locked | `git worktree list` says `locked` |
 
+## Principle: nothing hidden
+
+The motto, and it comes before every other rule: the user sees what sparekit searched, what
+it would delete, and what that costs, before anything is deleted.
+
+- Every scan lists its **sources**: the folders walked, the agent folders, the host records
+  read (and whether they could be read), the process check, and the recency rule.
+- Every worktree carries its **parts**: allocated bytes per build folder (`node_modules`,
+  `target`, `.venv`, `Pods`…) and "other files", each with how it comes back.
+- **Ignored files that aren't build output** (`.env`, local settings) are listed by name.
+  `git worktree remove` deletes them without `--force`, and nothing brings them back.
+- **One summary of the cost** (deletes / keeps / loses) is shown by `explain`, by the CLI's
+  question, by the MCP confirmation and on the page.
+- The **live page** (`sparekit serve`, and started by the MCP server's first scan) shows the
+  latest scan and rescans every 5 minutes. It is read-only, listens on 127.0.0.1 only,
+  answers only `Host: 127.0.0.1` or `localhost` (no DNS rebinding), and a rescan needs a
+  custom header that no other web page can send.
+
 ## Safety rules — every module keeps them
 
 1. **Remove only ids from the last scan.** An agent can't pass a path.
@@ -48,7 +66,10 @@ and `lock`.
 5. **One removal at a time** across the CLI, the MCP and the app. That's what the lock is for.
 6. **Log everything, and report freed space as measured** (free space before and after),
    not as the sum of `du`.
-7. **MCP:** ask for confirmation through elicitation when the client supports it.
+7. **The user confirms, not the agent.** The CLI asks y/N on a terminal and refuses without
+   one unless given `--yes`. The MCP server asks through elicitation when the client
+   supports it, and otherwise through a macOS system dialog. It has no argument an agent
+   could set to confirm on the user's behalf.
 
 ## Sessions that hold a worktree
 

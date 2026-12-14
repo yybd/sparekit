@@ -19,6 +19,16 @@ pub struct Hold {
     pub detail: String,
 }
 
+/// One part of a worktree's size, and what it costs to get it back after removal.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Part {
+    /// A build folder's name (node_modules, target, …), or "other files".
+    pub name: String,
+    pub bytes: u64,
+    /// How it comes back, in plain words.
+    pub comes_back: String,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Worktree {
     pub id: String,
@@ -53,6 +63,13 @@ pub struct Worktree {
     /// Allocated bytes. Hard links inside the worktree count once; blocks shared with
     /// other worktrees (pnpm, APFS clones) count again in each.
     pub size_bytes: Option<u64>,
+    /// What the size is made of, largest first.
+    #[serde(default)]
+    pub parts: Vec<Part>,
+    /// Git-ignored files that aren't build output (`.env`, local settings): removal deletes
+    /// them too, and nothing brings them back.
+    #[serde(default)]
+    pub ignored_other: Vec<String>,
     pub removable: bool,
     /// Why it isn't removable. Empty when it is.
     pub blockers: Vec<String>,
@@ -80,5 +97,8 @@ pub struct ScanReport {
     pub recent_days: u32,
     pub worktrees: Vec<Worktree>,
     pub totals: Totals,
+    /// What was searched and which records were read, in plain words.
+    #[serde(default)]
+    pub sources: Vec<String>,
     pub notes: Vec<String>,
 }

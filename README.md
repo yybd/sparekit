@@ -5,6 +5,21 @@ Free disk space on a developer machine without losing work.
 **Status: v0, pre-alpha.** `scan`, `explain` and `remove` work for agent worktrees, on
 macOS. Run `scan` and `remove --dry-run` before you trust it with a real `remove`.
 
+## The motto: nothing hidden
+
+sparekit shows you what it searched, what it would delete, and what deleting it costs,
+before it deletes anything:
+
+- **What it searched:** every scan lists the folders it walked, the agent folders, and the
+  records it read to tell which worktrees an open session holds.
+- **What it deletes:** each worktree is broken down into its parts (`node_modules`,
+  `target`, `.venv`, the checked-out files…) with the size of each.
+- **What it costs:** how each part comes back (a download, a rebuild), what stays (the
+  branch and every commit), and what is gone for good: git-ignored files that aren't
+  build output, such as a `.env`, are listed by name.
+- **You confirm it yourself:** the CLI asks before removing; the MCP server asks you
+  through the client's dialog, or a system dialog the agent can't answer.
+
 ## Why
 
 Coding agents (Claude Code, Cursor, Codex) open a git worktree per task. Git shares
@@ -35,11 +50,16 @@ Agent worktrees only. VMs and emulators come next. Caches are already handled we
   or not (squash merges included), uncommitted changes, whether a process is working in
   it, whether an open agent session holds it, and whether git has it locked. Output is a
   table or `--json`. It removes nothing.
-- `sparekit explain <id>` says in plain words why a worktree is or isn't safe to remove.
-- `sparekit remove <id>… [--dry-run]` removes only ids from the last scan. It rechecks
-  each one right before removing it, uses `git worktree remove` (never `rm`, never
-  `--force`), logs what it did, and reports the free space it measured.
+- `sparekit explain <id>` says in plain words why a worktree is or isn't safe to remove,
+  and what removing it would delete, keep and cost.
+- `sparekit remove <id>… [--dry-run] [--yes]` removes only ids from the last scan. It
+  rechecks each one, shows what it would delete and cost, and asks. Then it uses
+  `git worktree remove` (never `rm`, never `--force`), logs what it did, and reports the
+  free space it measured. Without a terminal it refuses unless you pass `--yes`.
+- `sparekit serve` opens a live page of the latest scan on 127.0.0.1, rescanned every
+  5 minutes. It only shows; it never deletes.
 - `sparekit-mcp` offers the same `scan`, `explain` and `remove` to coding agents over MCP.
+  Its first scan starts the live page, and the agent is told to give you the link.
 
 The plan and the safety rules are in [docs/design.md](docs/design.md).
 
@@ -50,6 +70,7 @@ sparekit scan                    # ~/Developer, ~/Projects, ~/code, ~/src, if th
 sparekit scan ~/work --json
 sparekit explain 1a2b3c4
 sparekit remove 1a2b3c4 5d6e7f8 --dry-run
+sparekit serve                   # the live page
 ```
 
 The MCP server speaks stdio. For Claude Code:

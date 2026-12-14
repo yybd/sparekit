@@ -1,8 +1,10 @@
 use clap::{Parser, Subcommand};
 use sparekit_core::util::{human, tilde};
-use sparekit_core::{explain, remove, scan, Config, State, Worktree};
+use sparekit_core::{explain, remove, removal_summary, scan, Config, State, Worktree};
+use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Duration;
 
 /// Free disk space on a developer machine without losing work.
 #[derive(Parser)]
@@ -37,8 +39,23 @@ enum Cmd {
         /// Recheck and say what would be removed, without removing.
         #[arg(long)]
         dry_run: bool,
+        /// Remove without asking. Needed when not run from a terminal.
+        #[arg(long)]
+        yes: bool,
         #[arg(long)]
         json: bool,
+    },
+    /// Open a live page with the latest scan, rescanned every few minutes. Read-only.
+    Serve {
+        /// Port on 127.0.0.1. Taken: any free port.
+        #[arg(long, default_value_t = sparekit_core::web::DEFAULT_PORT)]
+        port: u16,
+        /// Minutes between scans.
+        #[arg(long, default_value_t = 5)]
+        every: u64,
+        /// Don't open the browser.
+        #[arg(long)]
+        no_open: bool,
     },
 }
 
@@ -79,7 +96,28 @@ fn main() -> ExitCode {
                 None => return fail(&format!("{id} isn't an id from the last scan")),
             }
         }
-        Cmd::Remove { ids, dry_run, json } => {
+        Cmd::Serve { port, every, no_open } => {
+            let url = match sparekit_core::web::start(&cfg, port, Duration::from_secs(every.max(1) * 60)) {
+                Ok(u) => u,
+                Err(e) => return fail(&e),
+            };
+            println!("sparekit page: {url}  (Ctrl-C to stop)");
+            if !no_open {
+                let _ = std::process::Command::new("open").arg(&url).status();
+            }
+            loop {
+                std::thread::park();
+            }
+        }
+        Cmd::Remove { ids, dry_run, yes, json } => {
+            let mut ids = ids;
+            if !dry_run && !yes {
+                match ask(&cfg, &ids) {
+                    Ok(Some(chosen)) => ids = chosen,
+                    Ok(None) => return ExitCode::from(1),
+                    Err(e) => return fail(&e),
+                }
+            }
             let rep = match remove(&cfg, &ids, dry_run, "cli") {
                 Ok(r) => r,
                 Err(e) => return fail(&e),
@@ -120,6 +158,46 @@ fn main() -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+/// Recheck the ids (dry run), show what would go, and ask. Some(ids that pass) on yes.
+fn ask(cfg: &Config, ids: &[String]) -> Result<Option<Vec<String>>, String> {
+    if !std::io::stdin().is_terminal() {
+        return Err("not run from a terminal, so there's no one to ask. \
+                    Pass --yes to remove without asking, or --dry-run to look first."
+            .into());
+    }
+    let preview = remove(cfg, ids, true, "cli")?;
+    let last = State::new(&cfg.state_dir).load_scan()?;
+    let mut ok = Vec::new();
+    for r in &preview.results {
+        let path = r.path.as_deref().map(tilde).unwrap_or_default();
+        if r.outcome == "would-remove" {
+            println!("\n{}  {path}", r.id);
+            if let Some(w) = last.worktrees.iter().find(|w| w.id == r.id) {
+                for l in removal_summary(w).lines() {
+                    println!("  {l}");
+                }
+            }
+            ok.push(r.id.clone());
+        } else {
+            println!("  kept {}  {path}: {}", r.id, r.reason.as_deref().unwrap_or(""));
+        }
+    }
+    if ok.is_empty() {
+        println!("Nothing to remove.");
+        return Ok(None);
+    }
+    print!("\nRemove {} worktree(s)? [y/N] ", ok.len());
+    std::io::stdout().flush().ok();
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
+    if matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        Ok(Some(ok))
+    } else {
+        println!("Nothing removed.");
+        Ok(None)
+    }
 }
 
 fn fail(e: &str) -> ExitCode {
@@ -180,6 +258,11 @@ fn print_scan(r: &sparekit_core::ScanReport) {
     }
     let t = &r.totals;
     println!();
+    println!("Looked at:");
+    for src in &r.sources {
+        println!("  - {src}");
+    }
+    println!();
     println!(
         "{} worktree(s). Removable: {} ({}). Kept: {} ({}).",
         t.count,
@@ -192,7 +275,10 @@ fn print_scan(r: &sparekit_core::ScanReport) {
         println!("note: {n}");
     }
     if t.removable_count > 0 {
-        println!("Details: sparekit explain <id>. Remove: sparekit remove <id>… (try --dry-run first).");
+        println!("Details: sparekit explain <id>. Remove: sparekit remove <id>… (asks first).");
+    }
+    if t.count > 0 {
+        println!("Live page: sparekit serve");
     }
 }
 

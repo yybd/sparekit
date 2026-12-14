@@ -1,7 +1,7 @@
 //! Every test builds its own throwaway repo with worktrees in a temp dir, and points
 //! sparekit's state and host data at that temp dir too. No real repo is touched.
 
-use sparekit_core::{remove, scan, Config, ScanReport, State, Worktree};
+use sparekit_core::{remove, removal_summary, scan, Config, ScanReport, State, Worktree};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -139,6 +139,10 @@ fn ignored_build_output_does_not_block() {
     assert_eq!(w.dirty, Some(0));
     assert!(w.removable, "{:?}", w.blockers);
     assert!(w.size_bytes.unwrap() >= 200_000);
+    let nm = w.parts.iter().find(|p| p.name == "node_modules").expect("node_modules part");
+    assert!(nm.bytes >= 200_000 && nm.comes_back.contains("npm"), "{nm:?}");
+    assert!(w.ignored_other.is_empty(), "build output isn't a loss: {:?}", w.ignored_other);
+    assert!(removal_summary(w).contains("node_modules"));
 
     let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0]);
@@ -400,4 +404,30 @@ fn running_claude_code_session_is_named() {
     child.wait().ok();
     let w = find(&r, &wt);
     assert!(w.blockers.iter().any(|b| b.contains("Refactor auth")), "{:?}", w.blockers);
+}
+
+#[test]
+fn ignored_files_that_are_not_build_output_are_shown_as_a_loss() {
+    let f = fx();
+    fs::write(f.repo.join(".gitignore"), "node_modules/\n.env\n").unwrap();
+    git(&f.repo, &["commit", "-qam", "ignore .env"]);
+    let wt = f.add("env");
+    fs::write(wt.join(".env"), "TOKEN=local\n").unwrap();
+
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert_eq!(w.ignored_other, vec![".env".to_string()]);
+    assert!(w.removable, "git itself would remove it; sparekit shows the cost: {:?}", w.blockers);
+    let s = removal_summary(w);
+    assert!(s.contains(".env") && s.contains("gone for good"), "{s}");
+    assert!(s.contains("Keeps: branch env"), "{s}");
+}
+
+#[test]
+fn the_scan_says_what_it_looked_at() {
+    let f = fx();
+    f.add("x");
+    let r = f.scan();
+    assert!(r.sources.iter().any(|s| s.contains("Git repos under")), "{:?}", r.sources);
+    assert!(r.sources.iter().any(|s| s.contains("lsof")), "{:?}", r.sources);
 }

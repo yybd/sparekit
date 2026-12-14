@@ -15,9 +15,10 @@ mod scan;
 mod size;
 mod state;
 pub mod util;
+pub mod web;
 
 pub use config::Config;
-pub use model::{Hold, Proc, ScanReport, Totals, Worktree};
+pub use model::{Hold, Part, Proc, ScanReport, Totals, Worktree};
 pub use remove::{remove, ItemResult, RemoveReport};
-pub use scan::{explain, scan};
+pub use scan::{explain, removal_summary, scan};
 pub use state::State;

@@ -51,6 +51,20 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         Err(e) => w.errors.push(e),
     }
 
+    // `git worktree remove` deletes ignored files too. Build output comes back; a `.env`
+    // or a local settings file doesn't. List those so the cost is visible.
+    if let Ok(out) = git::run(p, &["status", "--porcelain", "--ignored"]) {
+        for l in out.lines().filter_map(|l| l.strip_prefix("!! ")) {
+            let path = l.trim_end_matches('/').trim_matches('"');
+            let skip = path
+                .split('/')
+                .any(|c| crate::size::is_build_dir(c) || c == ".DS_Store");
+            if !skip {
+                w.ignored_other.push(path.to_string());
+            }
+        }
+    }
+
     let refs = default_refs(&f.repo);
     if let Some((merged, how, ahead, into)) = merged(p, &refs) {
         w.merged = Some(merged);
@@ -179,6 +193,16 @@ fn verdict(w: &mut Worktree) {
             "No default branch to compare with. Removing the worktree keeps branch {br}."
         )),
         _ => {}
+    }
+    if !w.ignored_other.is_empty() {
+        let shown: Vec<&str> = w.ignored_other.iter().take(8).map(String::as_str).collect();
+        let more = w.ignored_other.len().saturating_sub(shown.len());
+        w.notes.push(format!(
+            "Removing it also deletes git-ignored files that aren't build output, which nothing \
+             brings back: {}{}",
+            shown.join(", "),
+            if more > 0 { format!(" and {more} more") } else { String::new() }
+        ));
     }
     w.removable = b.is_empty();
     w.blockers = b;

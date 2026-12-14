@@ -49,6 +49,8 @@ pub struct HostData {
     pub leases: HashMap<PathBuf, Lease>,
     pub claude_procs: Vec<ClaudeProc>,
     pub notes: Vec<String>,
+    /// What was read, in plain words, for the scan's list of sources.
+    pub sources: Vec<String>,
 }
 
 pub fn load(cfg: &Config) -> HostData {
@@ -58,6 +60,11 @@ pub fn load(cfg: &Config) -> HostData {
     }
     if let Some(dir) = &cfg.claude_sessions_dir {
         h.claude_procs = load_claude_procs(dir);
+        h.sources.push(format!(
+            "Running Claude Code sessions ({}): {} found",
+            crate::util::tilde(dir),
+            h.claude_procs.len()
+        ));
     }
     h
 }
@@ -80,7 +87,8 @@ struct RegEntry {
 fn load_desktop(dir: &Path, h: &mut HostData) {
     let file = dir.join("git-worktrees.json");
     let Ok(text) = fs::read_to_string(&file) else {
-        return; // No desktop app on this machine: nothing to say.
+        h.sources.push("Claude desktop app's worktree registry: not on this machine".into());
+        return;
     };
     let reg: Registry = match serde_json::from_str(&text) {
         Ok(r) => r,
@@ -89,6 +97,7 @@ fn load_desktop(dir: &Path, h: &mut HostData) {
                 "Couldn't read the Claude desktop app's worktree registry ({e}); \
                  its worktrees fall back to the recency rule."
             ));
+            h.sources.push("Claude desktop app's worktree registry: unreadable".into());
             return;
         }
     };
@@ -98,6 +107,7 @@ fn load_desktop(dir: &Path, h: &mut HostData) {
              reads version {DESKTOP_SCHEMA} only. Its worktrees fall back to the recency rule.",
             reg.schema_version
         ));
+        h.sources.push("Claude desktop app's worktree registry: unknown version, not used".into());
         return;
     }
     let session_dirs = session_dirs(dir);
@@ -115,6 +125,16 @@ fn load_desktop(dir: &Path, h: &mut HostData) {
             },
         );
     }
+    let open = h
+        .leases
+        .values()
+        .filter(|l| l.session.as_ref().is_some_and(|s| !s.archived))
+        .count();
+    h.sources.push(format!(
+        "Claude desktop app's worktree registry ({}): {} worktree(s) leased, {open} by open sessions",
+        crate::util::tilde(&file),
+        h.leases.len()
+    ));
 }
 
 /// `claude-code-sessions/<account>/<org>/` folders, each holding `local_<id>.json`.

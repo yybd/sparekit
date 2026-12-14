@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sparekit</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e4e4df;
+    --ok: #1f7a4d; --ok-bg: #e5f3ec; --warn: #a3510b; --warn-bg: #fbeedd;
+    --bad: #b42318; --bad-bg: #fbe7e5; --held: #5b3fb0; --held-bg: #eeeafb;
+    --dim: #4b5563; --dim-bg: #eceef1; --bar: #c9c9c2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151514; --panel: #1e1e1c; --ink: #ecece8; --muted: #9a9a94; --line: #2f2f2c;
+      --ok: #5fcf95; --ok-bg: #173226; --warn: #f0a560; --warn-bg: #3a2814;
+      --bad: #f5867c; --bad-bg: #3b1a17; --held: #b6a3f5; --held-bg: #2a2342;
+      --dim: #b3bac4; --dim-bg: #2a2d31; --bar: #4a4a45;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 64px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  h1 small { font-weight: 400; color: var(--muted); font-size: 14px; margin-left: 8px; }
+  h2 { font-size: 15px; margin: 0 0 10px; }
+  .status { color: var(--muted); display: flex; gap: 12px; align-items: center; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+    border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button:disabled { opacity: .5; cursor: default; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 20px 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .card .k { color: var(--muted); font-size: 13px; }
+  .card .v { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .card .s { color: var(--muted); font-size: 13px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  ul.plain { margin: 0; padding-left: 18px; color: var(--ink); }
+  ul.plain li { margin: 3px 0; }
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 10px; }
+  .filters button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr.row { cursor: pointer; }
+  tr.row:hover td { background: color-mix(in srgb, var(--line) 35%, transparent); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  .chip { display: inline-block; border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .removable { color: var(--ok); background: var(--ok-bg); }
+  .uncommitted { color: var(--bad); background: var(--bad-bg); }
+  .inuse { color: var(--warn); background: var(--warn-bg); }
+  .session { color: var(--held); background: var(--held-bg); }
+  .recent, .locked, .kept { color: var(--dim); background: var(--dim-bg); }
+  .wt { font-weight: 500; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  .reason { color: var(--muted); max-width: 380px; }
+  tr.detail td { background: color-mix(in srgb, var(--line) 22%, transparent); padding: 14px 16px 18px; }
+  .parts { display: grid; grid-template-columns: 150px 80px 1fr; gap: 4px 12px; align-items: center; margin: 6px 0 12px; }
+  .bar { height: 6px; background: var(--bar); border-radius: 3px; }
+  .lost { color: var(--bad); }
+  .kv { display: grid; grid-template-columns: 130px 1fr; gap: 3px 12px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+  .cmd { display: flex; gap: 8px; align-items: center; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 8px 10px; overflow-x: auto; }
+  .cmd code { flex: 1; white-space: nowrap; }
+  .err { color: var(--bad); }
+  .empty { color: var(--muted); padding: 28px 8px; text-align: center; }
+  @media (max-width: 800px) { .cards, .two { grid-template-columns: 1fr; } .reason { max-width: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>sparekit <small>free disk space without losing work</small></h1>
+    <div class="status"><span id="status">Loading…</span><button id="rescan">Scan now</button></div>
+  </header>
+
+  <section class="cards">
+    <div class="card"><div class="k">Free on this disk</div><div class="v" id="free">–</div><div class="s">measured now</div></div>
+    <div class="card"><div class="k">Safe to remove</div><div class="v" id="rem">–</div><div class="s" id="remS"></div></div>
+    <div class="card"><div class="k">Kept</div><div class="v" id="kept">–</div><div class="s" id="keptS"></div></div>
+  </section>
+
+  <section class="two">
+    <div class="panel">
+      <h2>What sparekit looked at</h2>
+      <ul class="plain" id="sources"></ul>
+    </div>
+    <div class="panel">
+      <h2>When a worktree is safe to remove</h2>
+      <ul class="plain">
+        <li>No uncommitted or untracked changes.</li>
+        <li>No process is working inside it, and no open agent session holds it.</li>
+        <li>Git hasn't locked it, and its commits are on a branch.</li>
+        <li>Removal uses <span class="mono">git worktree remove</span>, never <span class="mono">--force</span>. The branch and its commits stay.</li>
+        <li>What it costs: build folders have to be rebuilt or downloaded again, and git-ignored files that aren't build output are gone for good. Each row shows both.</li>
+        <li>Sizes overcount blocks shared between worktrees. A removal reports the free space it measured.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="filters" id="filters"></div>
+    <table>
+      <thead><tr><th>Worktree</th><th style="text-align:right">Size</th><th>Status</th><th>Branch</th><th>Why</th><th>ID</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+
+  <section class="panel" id="removeBox" hidden>
+    <h2>Remove the safe ones</h2>
+    <p class="sub" style="margin-top:0">This page never deletes anything. Run this in a terminal: it rechecks each worktree, shows what each one costs, and asks before it removes.</p>
+    <div class="cmd"><code class="mono" id="cmd"></code><button id="copy">Copy</button></div>
+  </section>
+
+  <section class="panel" id="notesBox" hidden>
+    <h2>Notes</h2>
+    <ul class="plain" id="notes"></ul>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let data = null, filter = "all", open = new Set(), timer = 0;
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v; else if (k === "style") e.style.cssText = v; else e.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) e.append(k instanceof Node ? k : String(k));
+  return e;
+}
+function human(b) {
+  if (b == null) return "–";
+  if (b >= 1e12) return (b / 1e12).toFixed(1) + " TB";
+  if (b >= 1e9) return (b / 1e9).toFixed(1) + " GB";
+  if (b >= 1e6) return Math.round(b / 1e6) + " MB";
+  if (b >= 1e3) return Math.round(b / 1e3) + " KB";
+  return b + " B";
+}
+function ago(secs) {
+  const d = Math.max(0, data.now - secs);
+  if (d < 60) return "just now";
+  if (d < 3600) return Math.round(d / 60) + " min ago";
+  if (d < 86400) return Math.round(d / 3600) + " h ago";
+  return Math.round(d / 86400) + " days ago";
+}
+function tilde(p) { return data.home && p.startsWith(data.home + "/") ? "~" + p.slice(data.home.length) : p; }
+function base(p) { return p.split("/").filter(Boolean).pop() || p; }
+function status(w) {
+  if (w.removable) return ["removable", "Safe to remove"];
+  if (w.dirty == null || w.dirty > 0) return ["uncommitted", "Uncommitted work"];
+  if (w.in_use.length || w.in_use_unknown) return ["inuse", "In use"];
+  if (w.held) return w.held.by === "recent" ? ["recent", "Recently used"] : ["session", "Open session"];
+  if (w.locked != null) return ["locked", "Locked"];
+  return ["kept", "Kept"];
+}
+
+function render() {
+  const r = data.report;
+  const st = [];
+  if (data.scanning) st.push("Scanning…");
+  else if (r) st.push("Scanned " + ago(r.scanned_at));
+  if (!data.scanning && data.next_scan_at > data.now) st.push("next in " + Math.max(1, Math.round((data.next_scan_at - data.now) / 60)) + " min");
+  $("status").textContent = st.join(" · ") || "No scan yet";
+  if (data.last_error) $("status").append(" · ", el("span", { class: "err" }, data.last_error));
+  $("rescan").disabled = data.scanning;
+  $("free").textContent = human(data.free_bytes);
+  if (!r) { $("rows").replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "empty" }, "No scan yet. One is starting."))); return; }
+
+  const t = r.totals;
+  $("rem").textContent = t.removable_count;
+  $("remS").textContent = human(t.removable_bytes) + " on disk";
+  $("kept").textContent = t.blocked_count;
+  $("keptS").textContent = human(t.blocked_bytes) + " on disk";
+  $("sources").replaceChildren(...(r.sources || []).map(s => el("li", {}, s)));
+
+  const groups = {};
+  for (const w of r.worktrees) { const [k, label] = status(w); (groups[k] ||= { label, n: 0 }).n++; }
+  const fb = [el("button", { class: filter === "all" ? "on" : "", "data-f": "all" }, "All " + r.worktrees.length)];
+  for (const [k, g] of Object.entries(groups)) fb.push(el("button", { class: filter === k ? "on" : "", "data-f": k }, g.label + " " + g.n));
+  $("filters").replaceChildren(...fb);
+
+  const rows = [];
+  for (const w of r.worktrees) {
+    const [k, label] = status(w);
+    if (filter !== "all" && filter !== k) continue;
+    const why = w.removable ? (w.ignored_other.length ? "Also deletes " + w.ignored_other.length + " ignored file(s) that aren't build output" : "Clean, branch stays") : (w.blockers[0] || "");
+    const merged = w.merged === true ? "merged" : w.merged === false ? (w.ahead || 0) + " not merged" : "";
+    const tr = el("tr", { class: "row", "data-id": w.id },
+      el("td", {}, el("div", { class: "wt" }, base(w.path)), el("div", { class: "sub" }, base(w.repo) + " · " + w.source)),
+      el("td", { class: "num" }, human(w.size_bytes)),
+      el("td", {}, el("span", { class: "chip " + k }, label)),
+      el("td", {}, el("div", { class: "mono" }, w.branch || "(detached)"), el("div", { class: "sub" }, merged)),
+      el("td", { class: "reason" }, why),
+      el("td", { class: "mono" }, w.id));
+    rows.push(tr);
+    if (open.has(w.id)) rows.push(detail(w));
+  }
+  $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 6, class: "empty" }, "Nothing here."))]));
+
+  const ids = r.worktrees.filter(w => w.removable).map(w => w.id);
+  $("removeBox").hidden = !ids.length;
+  $("cmd").textContent = "sparekit remove " + ids.join(" ");
+  $("notesBox").hidden = !(r.notes || []).length;
+  $("notes").replaceChildren(...(r.notes || []).map(n => el("li", {}, n)));
+}
+
+function detail(w) {
+  const box = el("td", { colspan: 6 });
+  box.append(el("div", { class: "sub mono", style: "margin-bottom:8px" }, tilde(w.path)));
+  if (w.removable) box.append(el("h2", {}, "If you remove it"));
+  else box.append(el("h2", {}, "Why it's kept"), el("ul", { class: "plain", style: "margin-bottom:12px" }, ...w.blockers.map(b => el("li", {}, b))), el("h2", {}, "What it's made of"));
+  const max = Math.max(1, ...w.parts.map(p => p.bytes));
+  const parts = el("div", { class: "parts" });
+  for (const p of w.parts.filter(p => p.bytes >= 1e6 || w.parts.length <= 3).slice(0, 8)) {
+    parts.append(el("div", { class: "mono" }, p.name), el("div", { class: "num" }, human(p.bytes)),
+      el("div", {}, el("div", { class: "bar", style: "width:" + Math.max(2, 100 * p.bytes / max) + "%" }), el("div", { class: "sub" }, "comes back: " + p.comes_back)));
+  }
+  box.append(parts);
+  if (w.ignored_other.length) {
+    box.append(el("div", { class: "lost", style: "margin-bottom:10px" }, "Gone for good: git-ignored files that aren't build output: " + w.ignored_other.slice(0, 12).join(", ") + (w.ignored_other.length > 12 ? " and " + (w.ignored_other.length - 12) + " more" : "")));
+  }
+  const kv = el("div", { class: "kv" });
+  const add = (k, v) => v != null && v !== "" && kv.append(el("div", {}, k), el("div", {}, v));
+  add("Branch", w.branch ? w.branch + " — stays, with all its commits" : "(detached HEAD)");
+  add("Merged", w.merged === true ? "yes, into " + w.default_branch + " (" + w.merged_how + ")" : w.merged === false ? (w.ahead || 0) + " commit(s) not in " + w.default_branch : "unknown");
+  add("Uncommitted", w.dirty == null ? "couldn't check" : w.dirty === 0 ? "none" : w.dirty + " change(s)");
+  add("Processes inside", w.in_use.length ? w.in_use.map(p => (p.session ? "session “" + p.session + "”" : p.command) + " (pid " + p.pid + ")").join(", ") : "none");
+  add("Session", w.held ? w.held.detail : "none holds it");
+  add("Last touched", w.last_touched ? ago(w.last_touched) : null);
+  add("Made by", w.source);
+  add("Repo", tilde(w.repo));
+  box.append(kv);
+  for (const n of w.notes) box.append(el("div", { class: "sub", style: "margin-top:6px" }, n));
+  return el("tr", { class: "detail" }, box);
+}
+
+async function load() {
+  try {
+    const res = await fetch("/api/state", { cache: "no-store" });
+    const next = await res.json();
+    const key = d => JSON.stringify([d.report && d.report.scanned_at, d.scanning, d.last_error, d.next_scan_at]);
+    const changed = !data || key(data) !== key(next);
+    data = next;
+    if (changed) render(); else { $("free").textContent = human(data.free_bytes); }
+  } catch (e) {
+    $("status").textContent = "The sparekit page server stopped.";
+  }
+  clearTimeout(timer);
+  timer = setTimeout(load, data && data.scanning ? 2000 : 10000);
+}
+
+$("rows").addEventListener("click", e => {
+  const tr = e.target.closest("tr.row"); if (!tr) return;
+  const id = tr.dataset.id; open.has(id) ? open.delete(id) : open.add(id); render();
+});
+$("filters").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { filter = b.dataset.f; render(); } });
+$("rescan").addEventListener("click", async () => {
+  await fetch("/api/rescan", { method: "POST", headers: { "X-Sparekit": "1" } });
+  if (data) { data.scanning = true; render(); }
+  clearTimeout(timer);
+  timer = setTimeout(load, 800);
+});
+$("copy").addEventListener("click", () => navigator.clipboard.writeText($("cmd").textContent).then(() => { $("copy").textContent = "Copied"; setTimeout(() => $("copy").textContent = "Copy", 1500); }));
+load();
+</script>
+</body>
+</html>

@@ -1,11 +1,15 @@
 //! sparekit-mcp: `scan`, `explain` and `remove` over MCP (JSON-RPC on stdio), on top of
-//! sparekit-core. Removal asks the user through elicitation when the client supports it;
-//! otherwise the tool demands `confirm: true`, which the agent may only set after the
-//! user agreed in the conversation.
+//! sparekit-core.
+//!
+//! Transparency first: the first scan starts the live page and every result carries its
+//! link, which the agent is told to give the user. Removal shows what each worktree
+//! holds and what removing it costs, and asks the user directly: through elicitation
+//! when the client supports it, otherwise through a system dialog. The agent can't
+//! answer either one for the user.
 
 use serde_json::{json, Value};
 use sparekit_core::util::{human, tilde};
-use sparekit_core::{explain, remove, scan, Config, ScanReport, State};
+use sparekit_core::{explain, remove, removal_summary, scan, web, Config, ScanReport, State};
 use std::io::{BufRead, Lines, StdinLock, Write};
 use std::path::PathBuf;
 
@@ -17,6 +21,7 @@ struct Server {
     lines: Lines<StdinLock<'static>>,
     elicitation: bool,
     next_id: u64,
+    page: Option<String>,
 }
 
 fn main() {
@@ -25,6 +30,7 @@ fn main() {
         lines: std::io::stdin().lock().lines(),
         elicitation: false,
         next_id: 1,
+        page: None,
     };
     while let Some(Ok(line)) = s.lines.next() {
         if line.trim().is_empty() {
@@ -71,7 +77,7 @@ fn tools() -> Value {
       {
         "name":"scan",
         "title":"Find agent worktrees",
-        "description":"Find git worktrees left by coding agents (Claude Code, Cursor, Codex) and classify each: size, branch, merged into the default branch (squash merges included), uncommitted changes, a process working inside it, held by an open agent session, locked. Removes nothing. Returns ids that `explain` and `remove` accept.",
+        "description":"Find git worktrees left by coding agents (Claude Code, Cursor, Codex) and classify each: size and what it is made of, branch, merged into the default branch (squash merges included), uncommitted changes, a process working inside it, held by an open agent session, locked. Removes nothing. Returns ids that `explain` and `remove` accept, and the link to a live page of the scan: always give the user that link.",
         "inputSchema":{"type":"object","properties":{
           "roots":{"type":"array","items":{"type":"string"},"description":"Folders to look in. Default: ~/Developer, ~/Projects, ~/code, ~/src (those that exist)."},
           "recent_days":{"type":"integer","minimum":1,"description":"A worktree no host record covers counts as held if touched within this many days. Default 7."}
@@ -88,11 +94,10 @@ fn tools() -> Value {
       {
         "name":"remove",
         "title":"Remove worktrees",
-        "description":"Remove worktrees by id from the last scan. Paths are not accepted. Each one is rechecked right before removal and removed with `git worktree remove` (never --force), which keeps its branch. Reports free space measured before and after. The user confirms in a dialog when the client supports it; otherwise pass confirm: true, and only after the user agreed to these exact ids in the conversation.",
+        "description":"Remove worktrees by id from the last scan. Paths are not accepted. Each one is rechecked right before removal and removed with `git worktree remove` (never --force), which keeps its branch. The user is shown what each worktree holds and what removing it costs, and confirms directly (an elicitation, or a system dialog when the client has none). Reports free space measured before and after.",
         "inputSchema":{"type":"object","properties":{
           "ids":{"type":"array","items":{"type":"string"},"minItems":1},
-          "dry_run":{"type":"boolean","description":"Recheck and report what would be removed, without removing."},
-          "confirm":{"type":"boolean","description":"Only for clients without elicitation: the user agreed to remove these ids."}
+          "dry_run":{"type":"boolean","description":"Recheck and report what would be removed and what it would cost, without removing."}
         },"required":["ids"]},
         "annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
       }
@@ -111,19 +116,33 @@ impl Server {
           "protocolVersion": version,
           "capabilities": {"tools": {}},
           "serverInfo": {"name":"sparekit","version":env!("CARGO_PKG_VERSION")},
-          "instructions": "sparekit frees disk space without losing work. Call scan first; it removes nothing. Only remove ids the user chose, and tell them that sizes overcount shared blocks while remove reports measured free space."
+          "instructions": "sparekit frees disk space without losing work, and shows the user everything it does. Call scan first; it removes nothing. Every scan returns the link to a live page of the result: always give the user that link, so they can open it and see what was searched, what each worktree holds and what removing it costs. Only remove ids the user chose. Sizes overcount shared blocks; remove reports the free space it measured."
         })
     }
 
     fn call(&mut self, p: &Value) -> Value {
         let name = p.get("name").and_then(Value::as_str).unwrap_or("");
         let args = p.get("arguments").cloned().unwrap_or(json!({}));
-        match name {
+        let mut result = match name {
             "scan" => self.scan(&args),
             "explain" => self.explain(&args),
             "remove" => self.remove(&args),
-            _ => text(format!("unknown tool {name}"), true),
+            _ => return text(format!("unknown tool {name}"), true),
+        };
+        if name == "scan" && self.page.is_none() {
+            self.page = web::start(&self.cfg, web::DEFAULT_PORT, std::time::Duration::from_secs(300)).ok();
         }
+        if let Some(url) = &self.page {
+            let line = format!(
+                "\n\nLive page: {url}\nGive the user this link: it shows what was searched, what each worktree holds and what removing it costs, and it updates itself."
+            );
+            if let Some(t) = result.pointer_mut("/content/0/text") {
+                if let Some(s) = t.as_str() {
+                    *t = Value::String(format!("{s}{line}"));
+                }
+            }
+        }
+        result
     }
 
     fn scan(&self, a: &Value) -> Value {
@@ -194,35 +213,29 @@ impl Server {
             return text(t.join("\n"), !dry && ok.is_empty());
         }
 
+        let last = State::new(&self.cfg.state_dir).load_scan().ok();
         let list: Vec<String> = ok
             .iter()
             .map(|r| {
-                format!(
-                    "- {} ({})",
-                    r.path.as_deref().map(tilde).unwrap_or_default(),
-                    r.size_bytes.map(human).unwrap_or_else(|| "?".into())
-                )
+                let path = r.path.as_deref().map(tilde).unwrap_or_default();
+                let summary = last
+                    .as_ref()
+                    .and_then(|l| l.worktrees.iter().find(|w| w.id == r.id))
+                    .map(removal_summary)
+                    .unwrap_or_default();
+                format!("{path}\n{summary}")
             })
             .collect();
-        let message = format!(
-            "Remove {} worktree(s)? Each is clean and its branch stays; its build folders are deleted.\n{}",
-            ok.len(),
-            list.join("\n")
-        );
-        let confirmed = if self.elicitation {
-            match self.elicit(&message) {
-                Ok(true) => true,
-                Ok(false) => return text("The user declined. Nothing was removed.".into(), false),
-                Err(e) => return text(format!("Couldn't ask the user ({e}). Nothing was removed."), true),
-            }
+        let message = format!("Remove {} worktree(s)?\n\n{}", ok.len(), list.join("\n\n"));
+        let answer = if self.elicitation {
+            self.elicit(&message)
         } else {
-            a.get("confirm").and_then(Value::as_bool) == Some(true)
+            system_dialog(&message)
         };
-        if !confirmed {
-            return text(
-                format!("{message}\n\nNothing was removed. Show the user this list; if they agree, call remove again with confirm: true."),
-                false,
-            );
+        match answer {
+            Ok(true) => {}
+            Ok(false) => return text(format!("{message}\n\nThe user declined. Nothing was removed."), false),
+            Err(e) => return text(format!("Couldn't ask the user ({e}). Nothing was removed."), true),
         }
 
         let chosen: Vec<String> = ok.iter().map(|r| r.id.clone()).collect();
@@ -286,6 +299,31 @@ impl Server {
     }
 }
 
+/// Ask the user in a macOS dialog the agent can't answer. Ok(true) only on "Remove".
+fn system_dialog(message: &str) -> Result<bool, String> {
+    if !cfg!(target_os = "macos") {
+        return Err("this client can't ask the user, and there's no system dialog here; use the sparekit CLI".into());
+    }
+    let mut msg: String = message.chars().take(1800).collect();
+    if msg.len() < message.len() {
+        msg.push_str("\n…and more: see the sparekit page.");
+    }
+    let out = std::process::Command::new("osascript")
+        .args([
+            "-e", "on run argv",
+            "-e", "display dialog (item 1 of argv) with title \"sparekit\" buttons {\"Cancel\", \"Remove\"} default button \"Cancel\" cancel button \"Cancel\" with icon caution giving up after 300",
+            "-e", "end run",
+            "--", &msg,
+        ])
+        .output()
+        .map_err(|e| format!("can't show a dialog: {e}"))?;
+    Ok(dialog_said_remove(out.status.success(), &String::from_utf8_lossy(&out.stdout)))
+}
+
+fn dialog_said_remove(ok: bool, stdout: &str) -> bool {
+    ok && stdout.contains("button returned:Remove") && !stdout.contains("gave up:true")
+}
+
 fn expand(s: &str) -> PathBuf {
     match s.strip_prefix("~/") {
         Some(rest) => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(rest),
@@ -326,4 +364,15 @@ fn summary(r: &ScanReport) -> String {
     }
     out.extend(r.notes.iter().map(|n| format!("note: {n}")));
     out.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_an_explicit_remove_counts() {
+        assert!(super::dialog_said_remove(true, "button returned:Remove, gave up:false\n"));
+        assert!(!super::dialog_said_remove(true, "button returned:, gave up:true\n"));
+        assert!(!super::dialog_said_remove(false, ""));
+        assert!(!super::dialog_said_remove(true, "button returned:Cancel, gave up:false\n"));
+    }
 }

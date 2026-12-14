@@ -29,8 +29,9 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
 
     if cfg.measure_size {
         let paths: Vec<PathBuf> = worktrees.iter().map(|w| w.path.clone()).collect();
-        for (w, n) in worktrees.iter_mut().zip(allocated_all(&paths)) {
+        for (w, (n, parts)) in worktrees.iter_mut().zip(allocated_all(&paths)) {
             w.size_bytes = Some(n);
+            w.parts = parts;
         }
     }
     worktrees.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.path.cmp(&b.path)));
@@ -48,6 +49,31 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             t.blocked_count += 1;
             t.blocked_bytes += n;
         }
+    }
+
+    let mut sources = Vec::new();
+    let shown: Vec<String> = good_roots.iter().map(|r| tilde(r)).collect();
+    sources.push(format!(
+        "Git repos under {} (up to 6 folders deep; skips node_modules, target, build and hidden folders), and the worktrees each repo lists that sit under those folders",
+        shown.join(", ")
+    ));
+    for (name, d) in &cfg.agent_dirs {
+        sources.push(format!(
+            "{name} worktrees ({}): {}",
+            tilde(d),
+            if d.is_dir() { "searched" } else { "not on this machine" }
+        ));
+    }
+    sources.extend(ctx.hosts.sources.iter().cloned());
+    sources.push(match &ctx.procs {
+        Ok(p) => format!("Processes working inside a folder (lsof): {} checked", p.len()),
+        Err(_) => "Processes working inside a folder (lsof): couldn't run".into(),
+    });
+    if cfg.recent_days > 0 {
+        sources.push(format!(
+            "Worktrees no host record covers count as held if touched in the last {} days",
+            cfg.recent_days
+        ));
     }
 
     notes.extend(ctx.hosts.notes.iter().cloned());
@@ -70,6 +96,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         recent_days: cfg.recent_days,
         worktrees,
         totals: t,
+        sources,
         notes,
     };
     let state = State::new(&cfg.state_dir);
@@ -111,13 +138,20 @@ pub fn explain(w: &Worktree) -> String {
         line(format!("  touched: {}", iso(t)));
     }
     if w.removable {
-        line("  verdict: removable. `git worktree remove` deletes the folder and its build \
-              output; the branch and its commits stay in the repo."
-            .into());
+        line("  verdict: removable.".into());
+        for l in removal_summary(w).lines() {
+            line(format!("  {l}"));
+        }
     } else {
         line("  verdict: kept, because:".into());
         for b in &w.blockers {
             line(format!("    - {b}"));
+        }
+        if !w.parts.is_empty() {
+            line("  made of:".into());
+            for p in w.parts.iter().take(6) {
+                line(format!("    - {} {}: {}", p.name, human(p.bytes), p.comes_back));
+            }
         }
     }
     for n in &w.notes {
@@ -127,4 +161,38 @@ pub fn explain(w: &Worktree) -> String {
         line(format!("  error:   {e}"));
     }
     s
+}
+
+/// What removing `w` deletes, what it keeps and what it costs. Every confirmation shows this.
+pub fn removal_summary(w: &Worktree) -> String {
+    let mut out = Vec::new();
+    match w.size_bytes {
+        Some(n) => out.push(format!("Deletes {} (counted on disk; shared blocks count again):", human(n))),
+        None => out.push("Deletes the folder:".into()),
+    }
+    for p in w.parts.iter().take(6) {
+        out.push(format!("  - {} {}: {}", p.name, human(p.bytes), p.comes_back));
+    }
+    if !w.ignored_other.is_empty() {
+        let shown: Vec<&str> = w.ignored_other.iter().take(8).map(String::as_str).collect();
+        let more = w.ignored_other.len().saturating_sub(shown.len());
+        out.push(format!(
+            "  - git-ignored files that are not build output, gone for good: {}{}",
+            shown.join(", "),
+            if more > 0 { format!(" and {more} more") } else { String::new() }
+        ));
+    }
+    match &w.branch {
+        Some(b) => out.push(format!(
+            "Keeps: branch {b} with all its commits{}.",
+            match (w.merged, &w.default_branch) {
+                (Some(true), Some(d)) => format!(" (already in {d})"),
+                (Some(false), Some(d)) => format!(" ({} not in {d})", w.ahead.unwrap_or(0)),
+                _ => String::new(),
+            }
+        )),
+        None => out.push("Keeps: every commit, since all are on the default branch.".into()),
+    }
+    out.push("Loses: no uncommitted work (sparekit only removes clean worktrees).".into());
+    out.join("\n")
 }
