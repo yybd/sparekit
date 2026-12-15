@@ -83,7 +83,10 @@ it would delete, and what that costs, before anything is deleted.
 3. **Use the owner's own tool to remove.** `git worktree remove` without `--force`, so git
    refuses anything it would lose. For other modules: Trash, or the vendor's command
    (`xcrun simctl`).
-4. **Skip what is in use, dirty or locked.** Report it and say why.
+4. **Skip what is in use, dirty or locked.** Report it and say why. One exception, approved by
+   the owner on 2026-12-15: uncommitted changes, or an open session that has been quiet for
+   7 days, keep a worktree but not the git-ignored build folders inside it. See "Build
+   folders inside worktrees".
 5. **One removal at a time** across the CLI, the MCP and the app. That's what the lock is for.
 6. **Log everything, and report freed space as measured** (free space before and after),
    not as the sum of `du`. The log is also what `restore` reads.
@@ -125,6 +128,30 @@ open but idle has no running process, and removing its worktree breaks it.
   A worktree touched in the last N days (default 7, `--recent-days`) counts as held, and
   the scan says why. "Touched" is the newest of the worktree folder, its index, its HEAD
   and its HEAD reflog.
+
+## Build folders inside worktrees
+
+A worktree that has to stay often holds tens of gigabytes of `target` and `node_modules`.
+Those can go without it (kind `worktree-build`, moved to the Trash, back with `restore`).
+Every condition has to hold, at the scan and again right before the removal:
+
+- The folder has a known build name, git ignores it and tracks nothing in it, it isn't a
+  symlink, and no git repo sits anywhere inside it.
+- No process works in the worktree, runs from it or has a file open in it, and no agent
+  session runs in it. If that can't be checked, the folder is kept.
+- Nobody worked there for 7 days. That is the newest of: the worktree's folder, its HEAD, the last
+  entry in its HEAD reflog, every changed, untracked or ignored file that isn't build output,
+  the build folder's own upper levels, and the last activity of the session that holds it. If
+  one of them can't be told, the folder is kept. The date of the index isn't proof of work: an
+  app running `git status` rewrites it (on the test Mac, in 11 idle worktrees on the same
+  day). It still counts, as in the recency rule, for a worktree no host record covers. No option lowers the 7 days, so an agent can't either.
+- The worktree isn't locked in git.
+
+Uncommitted changes and an open, quiet session don't keep it: neither is touched, and the
+session builds or installs again. Both are named in the item, so the person deciding sees
+them. The build folders of a worktree that is removable whole aren't listed, as they go with
+it. The totals count a listed folder once, as itself and not again in its worktree. Taking a
+folder out leaves its parent's date as it was, so it doesn't pass for work on the worktree.
 
 ## Simulators, emulators and VMs
 

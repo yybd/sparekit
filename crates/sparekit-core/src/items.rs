@@ -202,6 +202,11 @@ pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
         it.removable = it.blockers.is_empty() && it.method != "none";
         return Some(it);
     }
+    if old.kind == crate::worktree_builds::KIND {
+        let mut it = crate::worktree_builds::find(&cfg, old)?;
+        it.removable = it.blockers.is_empty() && it.method != "none";
+        return Some(it);
+    }
     if old.kind == "ai-model" {
         let found = crate::ai::discover(&cfg, now_secs(), &mut Default::default());
         let mut it = found.into_iter().map(|(i, _)| i).find(|i| i.id == old.id)?;
@@ -694,6 +699,25 @@ pub fn fact_en(x: &Fact) -> String {
         ),
         "procs_in_repo" => format!("{} (pid {}) is working in its repo", a("command"), a("pid")),
         "procs_unknown_repo" => "couldn't check which processes work in its repo".into(),
+        "wt_in_use" => format!("{} (pid {}) is using its worktree", a("command"), a("pid")),
+        "wt_in_use_unknown" => "couldn't check which processes use its worktree".into(),
+        "wt_locked" => "its worktree is locked in git".into(),
+        "wt_activity_unknown" => "couldn't tell when its worktree was last worked on".into(),
+        "wt_session_recent" => format!(
+            "the open session \"{}\" of its worktree was active {} day(s) ago; it has to be quiet for {} days",
+            a("session"),
+            a("days"),
+            a("limit")
+        ),
+        "wt_recent" => format!(
+            "it or its worktree was worked on {} day(s) ago; it has to be quiet for {} days",
+            a("days"),
+            a("limit")
+        ),
+        "nested_repo" => "there's a git repo inside it, which may hold commits".into(),
+        "build_worktree" => format!("in the worktree {}, which stays", a("path")),
+        "wt_changes_stay" => format!("the worktree's {} uncommitted or untracked change(s) stay", a("n")),
+        "wt_session_stays" => format!("the open session \"{}\" stays, and has to build or install again", a("session")),
         "not_ignored" => "git doesn't ignore it, so it may not be build output".into(),
         "tracked_files" => "git tracks files in it, so it isn't only build output".into(),
         "newest_support" => format!("the newest {} device support: the device you use needs it", a("platform")),
@@ -785,6 +809,7 @@ pub fn kind_en(kind: &str) -> &'static str {
         "xcode-derived" => "Xcode DerivedData",
         "xcode-device-support" => "Xcode device support",
         "build-dir" => "build folder",
+        "worktree-build" => "build folder of a worktree",
         "cache" => "package cache",
         "proc-emulator" => "Android emulator",
         "proc-simulator" => "iOS simulator",
@@ -902,7 +927,14 @@ pub fn remove_one(cfg: &Config, it: &Item) -> Result<Vec<(PathBuf, PathBuf)>, St
         "trash" => {
             let trash = cfg.trash_dir.as_ref().filter(|d| d.is_dir()).ok_or("no Trash folder")?;
             let path = it.path.as_ref().ok_or("no path")?;
+            // Moving a build folder out of a worktree isn't work on the worktree: leave its
+            // folder's date alone, or the next one in it would be kept as just touched.
+            let parent = path.parent().filter(|_| it.in_worktree.is_some());
+            let dated = parent.and_then(|p| Some((p, fs::metadata(p).ok()?.modified().ok()?)));
             let mut moved = vec![(path.clone(), to_trash(trash, path)?)];
+            if let Some((p, t)) = dated {
+                let _ = fs::File::open(p).and_then(|d| d.set_modified(t));
+            }
             for extra in &it.extra_paths {
                 if !extra.exists() {
                     continue;

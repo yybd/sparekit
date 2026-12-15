@@ -118,7 +118,7 @@ fn ndks(ctx: &Ctx, dir: &Path, repos: &[PathBuf]) -> Vec<Item> {
             aged(ctx, &mut it, &p);
             it.loses.push(f("downloaded_only"));
             it.comes_back = Fact::new("cb_ndk", &[("version", v)]);
-            trash(ctx, &mut it);
+            trash(ctx.cfg, &mut it);
             it
         })
         .collect()
@@ -196,7 +196,7 @@ fn browsers(ctx: &Ctx, dir: &Path) -> Vec<Item> {
             aged(ctx, &mut it, &p);
             it.loses.push(f("downloaded_only"));
             it.comes_back = f("cb_playwright");
-            trash(ctx, &mut it);
+            trash(ctx.cfg, &mut it);
             Some(it)
         })
         .collect()

@@ -37,10 +37,24 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         }
     }
     worktrees.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.path.cmp(&b.path)));
-    let dev = crate::items::discover(&Config {
+    let mut dev = crate::items::discover(&Config {
         build_roots: good_roots.clone(),
         ..cfg.clone()
     });
+
+    let mut builds = crate::worktree_builds::discover(cfg, &worktrees);
+    if cfg.measure_size {
+        let paths: Vec<PathBuf> = builds.iter().map(|(_, p)| p.clone()).collect();
+        for ((it, _), (n, _)) in builds.iter_mut().zip(allocated_all(&paths)) {
+            it.size_bytes = Some(n);
+        }
+        builds.retain(|(i, _)| i.size_bytes.unwrap_or(0) >= cfg.min_build_bytes);
+    }
+    for (mut it, _) in builds {
+        it.removable = it.blockers.is_empty();
+        dev.items.push(it);
+    }
+    dev.items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.name.cmp(&b.name)));
 
     let mut proc_scope = crate::model::ProcScope::default();
     let processes = crate::procs::discover(cfg, &mut proc_scope);
@@ -51,7 +65,12 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     };
     let all = worktrees
         .iter()
-        .map(|w| (w.removable, w.size_bytes))
+        .map(|w| {
+            // Its build folders are items of their own: count them once, there.
+            let listed: u64 =
+                dev.items.iter().filter(|i| i.in_worktree.as_ref() == Some(&w.id)).filter_map(|i| i.size_bytes).sum();
+            (w.removable, w.size_bytes.map(|n| n.saturating_sub(listed)))
+        })
         .chain(dev.items.iter().map(|i| (i.removable, i.size_bytes)));
     for (removable, size) in all {
         let n = size.unwrap_or(0);
@@ -134,6 +153,11 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             c.repos_checked,
             c.repos_recent,
             c.build_stale_days
+        ));
+        sources.push(format!(
+            "Build folders of {} MB or more inside the worktrees that stay: offered once nobody has worked there, and the session holding it has been quiet, for {} days",
+            c.min_build_bytes / (1024 * 1024),
+            c.worktree_build_days
         ));
         for d in &c.cache_dirs {
             sources.push(format!(

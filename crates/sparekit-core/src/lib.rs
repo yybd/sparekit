@@ -24,6 +24,7 @@ mod state;
 mod tools;
 pub mod util;
 pub mod web;
+mod worktree_builds;
 
 pub use config::Config;
 pub use items::{fact_en, kind_en, method_en};

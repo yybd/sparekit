@@ -379,6 +379,7 @@ const T = {
     rules_build_title: "When build output is safe to remove",
     rules_build: [
       "A repo's build folders (node_modules, target, .build…) are kept while the repo was worked on in the last {bd} days, or a process works in it.",
+      "Build folders inside a worktree can go while the worktree stays, even with uncommitted work or an open session: once nobody has worked there, and the session has been quiet, for {wd} days. The worktree, its changes and its session aren't touched.",
       "Only folders git ignores and tracks nothing in count as build output.",
       "Xcode's DerivedData is kept for {d} days after the project was last built or opened. The newest device support of each platform is kept: the device you use needs it.",
       "All of these go to the Trash, so their space comes back when you empty it, and `sparekit restore` can move them back.",
@@ -387,6 +388,18 @@ const T = {
       "Package caches (npm, Homebrew, pnpm…) are shown, never removed: each row gives the tool's own command."
     ],
     "kind_xcode-derived": "Xcode DerivedData", "kind_xcode-device-support": "Xcode device support",
+    "kind_worktree-build": "Build folder of a worktree",
+    f_wt_in_use: "{command} (pid {pid}) is using its worktree",
+    f_wt_in_use_unknown: "couldn't check which processes use its worktree",
+    f_wt_locked: "its worktree is locked in git",
+    f_wt_activity_unknown: "couldn't tell when its worktree was last worked on",
+    f_wt_session_recent: "the open session “{session}” of its worktree was active {days} day(s) ago; it has to be quiet for {limit} days",
+    f_wt_recent: "it or its worktree was worked on {days} day(s) ago; it has to be quiet for {limit} days",
+    f_nested_repo: "there's a git repo inside it, which may hold commits",
+    f_build_worktree: "in the worktree `{path}`, which stays",
+    f_wt_changes_stay: "the worktree's {n} uncommitted or untracked change(s) stay",
+    f_wt_session_stays: "the open session “{session}” stays, and has to build or install again",
+    s_wtBuild: "Build folders of {mb} MB or more inside the worktrees that stay: offered once nobody has worked there, and the session holding it has been quiet, for {d} days",
     "kind_build-dir": "Build folder", kind_cache: "Package cache",
     f_repo_recent: "its repo was worked on {days} day(s) ago; build folders of repos worked on in the last {limit} days are kept",
     f_procs_in_repo: "{command} (pid {pid}) is working in its repo",
@@ -680,6 +693,7 @@ const T = {
     rules_build_title: "מתי מותר להסיר תוצרי בנייה",
     rules_build: [
       "תיקיות הבנייה של ריפו (node_modules, target, .build…) נשמרות אם עבדו בריפו ב-{bd} הימים האחרונים, או שתהליך עובד בו.",
+      "אפשר לפנות תיקיות בנייה מתוך worktree בלי להסיר אותו, גם אם יש בו שינויים שלא נשמרו או סשן פתוח: אחרי {wd} ימים שבהם לא עבדו בו והסשן היה שקט. ה-worktree, השינויים והסשן נשארים כמו שהם.",
       "רק תיקייה ש-git מתעלם ממנה ולא עוקב בה אחרי אף קובץ נחשבת תוצר בנייה.",
       "DerivedData של Xcode נשמר {d} ימים אחרי שהפרויקט נבנה או נפתח לאחרונה. ה-device support החדש ביותר של כל פלטפורמה נשמר: המכשיר שלך צריך אותו.",
       "כל אלה עוברים לפח, כך שהמקום מתפנה כשמרוקנים אותו, ו-`sparekit restore` יכול להחזיר אותם.",
@@ -688,6 +702,18 @@ const T = {
       "ארכיונים של Xcode מוצגים ואף פעם לא מוסרים: בלי הארכיון אי אפשר לקרוא דוחות קריסה של גרסה שיצאה."
     ],
     "kind_xcode-derived": "DerivedData של Xcode", "kind_xcode-device-support": "device support של Xcode",
+    "kind_worktree-build": "תיקיית בנייה של worktree",
+    f_wt_in_use: "{command} ‏(pid {pid}) משתמש ב-worktree שלה",
+    f_wt_in_use_unknown: "לא הצלחתי לבדוק אילו תהליכים משתמשים ב-worktree שלה",
+    f_wt_locked: "ה-worktree שלה נעול ב-git",
+    f_wt_activity_unknown: "לא הצלחתי לדעת מתי עבדו לאחרונה ב-worktree שלה",
+    f_wt_session_recent: "הסשן הפתוח „{session}” של ה-worktree היה פעיל לפני {days} ימים; צריך {limit} ימים של שקט",
+    f_wt_recent: "עבדו בה או ב-worktree שלה לפני {days} ימים; צריך {limit} ימים של שקט",
+    f_nested_repo: "יש בתוכה ריפו git, וייתכן שיש בו commits",
+    f_build_worktree: "בתוך ה-worktree ‏`{path}`, שנשאר",
+    f_wt_changes_stay: "{n} השינויים שלא נשמרו ב-worktree נשארים",
+    f_wt_session_stays: "הסשן הפתוח „{session}” נשאר, ויצטרך לבנות או להתקין מחדש",
+    s_wtBuild: "תיקיות בנייה של {mb} MB ומעלה בתוך worktrees שנשארים: מוצעות אחרי {d} ימים שבהם לא עבדו שם והסשן שמחזיק אותן היה שקט",
     "kind_build-dir": "תיקיית בנייה", kind_cache: "cache של חבילות",
     f_repo_recent: "עבדו בריפו שלה לפני {days} ימים; תיקיות בנייה של ריפו שעבדו בו ב-{limit} הימים האחרונים נשמרות",
     f_procs_in_repo: "{command} ‏(pid {pid}) עובד בריפו שלה",
@@ -903,6 +929,7 @@ function sourcesBuild(r) {
   const out = [];
   if (c.xcode_dir) out.push(t(c.xcode_found ? "s_xcode" : "s_xcodeMissing", { path: tilde(c.xcode_dir) }));
   out.push(t("s_build", { n: c.repos_checked, r: c.repos_recent || 0, mb: Math.round(c.min_build_bytes / 1048576), d: c.build_stale_days }));
+  if (c.worktree_build_days) out.push(t("s_wtBuild", { mb: Math.round(c.min_build_bytes / 1048576), d: c.worktree_build_days }));
   out.push(c.processes_checked == null ? t("s_psFail") : t("s_lsofBuild", { n: c.processes_checked }));
   for (const d of c.cache_dirs || []) out.push(t(d.found ? "s_cache" : "s_cacheMissing", { name: d.name, path: tilde(d.path) }));
   for (const d of c.tool_dirs || []) out.push(t(!d.found ? "s_toolMissing" : d.name === "Xcode archives" ? "s_archives" : "s_tool", { name: d.name, path: tilde(d.path) }));
@@ -941,7 +968,7 @@ function pageNotes(r) {
 
 // ---- items: simulators, emulators, runtimes, images, VMs ----
 const TABS = ["wt", "dev", "build", "ai", "vm", "procs"];
-const BUILD_KINDS = ["xcode-derived", "xcode-device-support", "build-dir", "cache", "android-ndk", "playwright-browser", "rust-toolchain", "xcode-archive"];
+const BUILD_KINDS = ["xcode-derived", "xcode-device-support", "build-dir", "worktree-build", "cache", "android-ndk", "playwright-browser", "rust-toolchain", "xcode-archive"];
 let tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : (localStorage.getItem("sparekit.tab") || "wt");
 if (!TABS.includes(tab)) tab = "wt";
 const filters = Object.fromEntries(TABS.map(k => [k, "all"]));
@@ -958,9 +985,10 @@ function factText(f) { return f.code === "vm_shrink" ? fxVmShrink(f) : fx(f); }
 function itemStatus(i) {
   if (i.removable) return tabOf(i) === "procs" ? "stoppable" : "removable";
   const c = i.blockers.length ? i.blockers[0].code : "";
-  if (["booted", "emulator_running", "devices_booted", "procs_unknown", "procs_in_repo", "procs_unknown_repo", "model_open", "open_unknown", "proc_window", "proc_connected", "proc_busy", "proc_tty", "proc_agent_inside", "proc_self", "proc_tests"].includes(c)) return "inuse";
-  if (["recent", "repo_recent", "installed_recent", "proc_young"].includes(c)) return "recent";
+  if (["booted", "emulator_running", "devices_booted", "procs_unknown", "procs_in_repo", "procs_unknown_repo", "model_open", "open_unknown", "wt_in_use", "wt_in_use_unknown", "proc_window", "proc_connected", "proc_busy", "proc_tty", "proc_agent_inside", "proc_self", "proc_tests"].includes(c)) return "inuse";
+  if (["recent", "repo_recent", "installed_recent", "wt_recent", "wt_session_recent", "proc_young"].includes(c)) return "recent";
   if (["used_by_avds", "devices_with_apps", "not_deletable", "newest_support", "not_ignored", "tracked_files", "version_used", "version_newest", "ndk_unclear", "playwright_used", "playwright_unclear", "rust_default", "rust_no_default"].includes(c)) return "needed";
+  if (c === "wt_locked") return "locked";
   if (c.endsWith("report_only")) return "shown";
   return "kept";
 }
@@ -1020,7 +1048,7 @@ function render() {
 
   $("rulesTitle").textContent = t("rules_" + tab + "_title");
   const bd = (devScope(r) && devScope(r).caches && devScope(r).caches.build_stale_days) || 30;
-  const rules = (T[lang]["rules_" + tab] || T.en["rules_" + tab]).map(x => x.replace("{d}", r.recent_days).replace("{bd}", bd).replace("{ph}", (procScope(r) && procScope(r).min_hours) || 24).replace("{limit}", human(r.save_limit_bytes || 104857600)));
+  const rules = (T[lang]["rules_" + tab] || T.en["rules_" + tab]).map(x => x.replace("{d}", r.recent_days).replace("{bd}", bd).replace("{wd}", (devScope(r) && devScope(r).caches && devScope(r).caches.worktree_build_days) || 7).replace("{ph}", (procScope(r) && procScope(r).min_hours) || 24).replace("{limit}", human(r.save_limit_bytes || 104857600)));
   $("rules").replaceChildren(...rules.map(x => el("li", {}, rich(x))));
   const src = tab === "wt" ? sources(r) : tab === "dev" ? sourcesDev(r) : ({ build: sourcesBuild, ai: sourcesAi, vm: sourcesVm, procs: sourcesProcs })[tab](r);
   $("sources").replaceChildren(...src.map(x => el("li", {}, x)));

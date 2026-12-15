@@ -49,6 +49,9 @@ pub struct Config {
     pub build_roots: Vec<PathBuf>,
     /// A repo's build folders are kept if the repo was worked on this recently.
     pub build_stale_days: u32,
+    /// The build folders of a worktree that stays are kept until nobody has worked in it, and
+    /// its session has been quiet, for this long. Fixed: no surface lowers it.
+    pub worktree_build_days: u32,
     /// Build folders smaller than this aren't listed: there would be hundreds.
     pub min_build_bytes: u64,
     /// Package caches, shown and never removed: (tool, folder, the tool's own command).
@@ -132,6 +135,7 @@ impl Config {
             xcode_dir: Some(home.join("Library/Developer/Xcode")),
             build_roots: vec![],
             build_stale_days: 30,
+            worktree_build_days: 7,
             min_build_bytes: 20 * 1024 * 1024,
             cache_dirs: [
                 ("Homebrew", "Library/Caches/Homebrew", "brew cleanup --prune=all"),
@@ -205,6 +209,7 @@ impl Config {
             xcode_dir: None,
             build_roots: vec![],
             build_stale_days: 30,
+            worktree_build_days: 7,
             min_build_bytes: 20 * 1024 * 1024,
             cache_dirs: vec![],
             playwright_dir: None,

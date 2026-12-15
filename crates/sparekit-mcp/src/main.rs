@@ -82,7 +82,7 @@ fn tools() -> Value {
           "roots":{"type":"array","items":{"type":"string"},"description":"Folders to look in. Default: ~/Developer, ~/Projects, ~/code, ~/src (those that exist)."},
           "recent_days":{"type":"integer","minimum":1,"description":"Kept if used within this many days: a worktree no host record covers, a simulator, an emulator or a runtime. Default 7."},
           "devices":{"type":"boolean","description":"Also look at simulators, emulators and VMs. Default true."},
-          "caches":{"type":"boolean","description":"Also look at build output and caches: Xcode DerivedData and device support, build folders of repos untouched for 30 days, package caches (shown only), old tool versions, Xcode archives (shown only). Default true."},
+          "caches":{"type":"boolean","description":"Also look at build output and caches: Xcode DerivedData and device support, build folders of repos untouched for 30 days and of kept worktrees quiet for 7, package caches (shown only), old tool versions, Xcode archives (shown only). Default true."},
           "ai":{"type":"boolean","description":"Also look at local AI models and agents' data. Default true."},
           "processes":{"type":"boolean","description":"Also look for forgotten processes. Default true."}
         }},

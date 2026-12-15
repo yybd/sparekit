@@ -4,7 +4,7 @@ Free disk space on a developer machine without losing work.
 
 **Status: pre-alpha, macOS only.** `scan`, `explain`, `remove`, `stop` and `restore` work for agent
 worktrees, iOS simulators and runtimes, Android emulators and system images, Xcode's
-DerivedData and device support, build folders of idle repos, old tool versions, downloaded
+DerivedData and device support, build folders of idle repos and worktrees, old tool versions, downloaded
 AI models and forgotten processes. VMs, package caches, Xcode archives and agents' conversations
 are measured and shown, never removed. Run `scan` and `remove --dry-run` before you trust it with a real `remove`.
 
@@ -64,6 +64,9 @@ with their tool's own clean command; general cleaners such as
   - **build folders** (`node_modules`, `target`, `.build`, `.venv`…) of repos nobody worked
     on in the last 30 days, if git ignores them and tracks nothing in them (the others are
     listed with their size and kept);
+  - **build folders inside worktrees that stay**: a worktree with uncommitted work or an open
+    session is kept, but its `target` or `node_modules` can go to the Trash once nobody has
+    worked there, and the session has been quiet, for 7 days. The worktree itself isn't touched;
   - **Xcode DerivedData** per project, kept for 7 days after it was last built, and **device
     support** files, the newest of each platform kept;
   - **package caches** (Homebrew, npm, pnpm, Yarn, CocoaPods, pip, uv, Go, Gradle, Cargo),

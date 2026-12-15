@@ -13,13 +13,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// How deep inside a repo build folders are looked for (monorepo packages).
-const BUILD_DEPTH: u32 = 4;
+pub(crate) const BUILD_DEPTH: u32 = 4;
 
 fn f(code: &str) -> Fact {
     Fact::new(code, &[])
 }
 
-fn item(kind: &str, path: &Path) -> Item {
+pub(crate) fn item(kind: &str, path: &Path) -> Item {
     Item {
         id: id_for(Path::new(&format!("{kind}:{}", path.display()))),
         kind: kind.into(),
@@ -59,6 +59,7 @@ pub fn discover(ctx: &Ctx, scope: &mut CacheScope) -> Vec<(Item, Option<PathBuf>
     }
     scope.build_roots = cfg.build_roots.clone();
     scope.build_stale_days = cfg.build_stale_days;
+    scope.worktree_build_days = cfg.worktree_build_days;
     scope.min_build_bytes = cfg.min_build_bytes;
     let repos = repos(cfg);
     scope.repos_checked = repos.len();
@@ -153,7 +154,7 @@ fn derived_data(ctx: &Ctx, dir: &Path) -> Vec<(Item, Option<PathBuf>)> {
         }
         it.loses.push(f("derived_data"));
         it.comes_back = f("cb_derived");
-        trash(ctx, &mut it);
+        trash(ctx.cfg, &mut it);
         out.push((it, Some(p)));
     }
     out
@@ -203,7 +204,7 @@ fn device_support(ctx: &Ctx, xcode: &Path) -> Vec<(Item, Option<PathBuf>)> {
             }
             it.loses.push(f("downloaded_only"));
             it.comes_back = f("cb_device_support");
-            trash(ctx, &mut it);
+            trash(ctx.cfg, &mut it);
             out.push((it, Some(p)));
         }
     }
@@ -214,7 +215,7 @@ fn device_support(ctx: &Ctx, xcode: &Path) -> Vec<(Item, Option<PathBuf>)> {
 
 /// Build folders inside `dir`, not crossing into nested repos or worktrees, and not
 /// looking inside a build folder once found.
-fn build_dirs(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+pub(crate) fn build_dirs(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         let Ok(ft) = e.file_type() else { continue };
@@ -264,21 +265,25 @@ pub fn build_item(ctx: &Ctx, repo: &Path, dir: &Path) -> Item {
         }
         Err(_) => it.blockers.push(f("procs_unknown_repo")),
     }
-    // Only what git ignores and doesn't track is build output.
-    if !git::ok(repo, &["check-ignore", "-q", &format!("{rel}/")]) {
-        it.blockers.push(f("not_ignored"));
-    }
-    match git::run(repo, &["ls-files", "--", &rel]) {
-        Ok(s) if s.trim().is_empty() => {}
-        Ok(_) => it.blockers.push(f("tracked_files")),
-        Err(_) => it.blockers.push(f("not_ignored")),
-    }
+    build_output_checks(repo, &rel, &mut it);
     it.facts.push(Fact::new("build_repo", &[("repo", crate::util::tilde(repo))]));
     it.loses.push(Fact::new("build_output", &[("name", name.clone())]));
     let how = BUILD_DIRS.iter().find(|(n, _)| *n == name).map(|(_, h)| h.to_string()).unwrap_or_default();
     it.comes_back = Fact::new("cb_build", &[("name", name), ("how", how)]);
-    trash(ctx, &mut it);
+    trash(ctx.cfg, &mut it);
     it
+}
+
+/// Only what git ignores and doesn't track is build output.
+pub(crate) fn build_output_checks(repo: &Path, rel: &str, it: &mut Item) {
+    if !git::ok(repo, &["check-ignore", "-q", &format!("{rel}/")]) {
+        it.blockers.push(f("not_ignored"));
+    }
+    match git::run(repo, &["ls-files", "--", rel]) {
+        Ok(s) if s.trim().is_empty() => {}
+        Ok(_) => it.blockers.push(f("tracked_files")),
+        Err(_) => it.blockers.push(f("not_ignored")),
+    }
 }
 
 // ---------- Package caches ----------
@@ -298,10 +303,10 @@ fn cache_item(tool: &str, dir: &Path, cmd: &str) -> Item {
     it
 }
 
-pub(crate) fn trash(ctx: &Ctx, it: &mut Item) {
+pub(crate) fn trash(cfg: &Config, it: &mut Item) {
     it.method = "trash".into();
     it.facts.push(f("trash_note"));
-    if !ctx.cfg.trash_dir.as_ref().is_some_and(|d| d.is_dir()) {
+    if !cfg.trash_dir.as_ref().is_some_and(|d| d.is_dir()) {
         it.blockers.push(f("no_trash"));
     }
 }

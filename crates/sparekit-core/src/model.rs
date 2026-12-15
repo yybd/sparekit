@@ -241,6 +241,9 @@ pub struct Item {
     /// What must be unchanged at removal time (last use, state). Compared on recheck.
     #[serde(default)]
     pub fingerprint: String,
+    /// The id of the worktree this build folder is in: its size is part of that worktree's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_worktree: Option<String>,
     /// Other files removal takes with it (an AVD's `.ini` beside its folder).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extra_paths: Vec<PathBuf>,
@@ -302,6 +305,8 @@ pub struct CacheScope {
     #[serde(default)]
     pub repos_recent: usize,
     pub build_stale_days: u32,
+    #[serde(default)]
+    pub worktree_build_days: u32,
     pub min_build_bytes: u64,
     pub cache_dirs: Vec<AgentDir>,
     /// NDKs, Playwright, Rust and Xcode's archives.

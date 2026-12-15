@@ -235,3 +235,225 @@ fn caches_off_finds_none() {
     fx.age_repo(&r);
     assert!(fx.scan().items.is_empty());
 }
+
+// ---------- Build folders inside worktrees ----------
+
+impl Fx {
+    /// A worktree of `repo` with an uncommitted file and an ignored `node_modules`, all old.
+    fn worktree(&self, repo: &Path, name: &str) -> PathBuf {
+        let w = repo.join(".claude/worktrees").join(name);
+        git(repo, &["worktree", "add", "-q", "-b", name, w.to_str().unwrap()]);
+        for d in ["node_modules/pkg", "app/node_modules/pkg"] {
+            fs::create_dir_all(w.join(d)).unwrap();
+            fs::write(w.join(d).join("index.js"), vec![b'x'; 8192]).unwrap();
+        }
+        fs::write(w.join("draft.txt"), "unsaved\n").unwrap();
+        self.age_worktree(repo, &w);
+        w
+    }
+    fn age_worktree(&self, repo: &Path, w: &Path) {
+        let g = repo.join(".git/worktrees").join(w.file_name().unwrap());
+        // Every entry of its reflog becomes one from 2020.
+        let log = fs::read_to_string(g.join("logs/HEAD")).unwrap();
+        let old: String = log
+            .lines()
+            .map(|l| {
+                let (who, msg) = l.split_once('\t').unwrap_or((l, ""));
+                let mut f: Vec<&str> = who.split(' ').collect();
+                let n = f.len();
+                f[n - 2] = "1577836800";
+                format!("{}\t{msg}\n", f.join(" "))
+            })
+            .collect();
+        fs::write(g.join("logs/HEAD"), old).unwrap();
+        age(&[g.join("index"), g.join("HEAD"), g.join("logs/HEAD")]);
+        let out = Command::new("find").arg(w).args(["-exec", "touch", "-h", "-t", "202001010000", "{}", "+"]).output().unwrap();
+        assert!(out.status.success());
+    }
+    /// The Claude desktop app's records: an open session, last active at `ms`, leases `w`.
+    fn lease(&mut self, w: &Path, ms: Option<u64>) {
+        let d = self.base.join("claude");
+        let s = d.join("claude-code-sessions/a/b");
+        fs::create_dir_all(&s).unwrap();
+        let reg = serde_json::json!({"schemaVersion": 2, "worktrees": {"x": {"path": w, "leasedBy": "local_1"}}});
+        fs::write(d.join("git-worktrees.json"), reg.to_string()).unwrap();
+        let mut v = serde_json::json!({"title": "quiet one", "isArchived": false});
+        if let Some(ms) = ms {
+            v["lastActivityAt"] = ms.into();
+        }
+        fs::write(s.join("local_1.json"), v.to_string()).unwrap();
+        self.cfg.claude_desktop_dir = Some(d);
+    }
+    fn remove(&self, id: &str) -> sparekit_core::ItemResult {
+        remove(&self.cfg, &[id.to_string()], false, "test").unwrap().results.remove(0)
+    }
+}
+
+const WB: &str = "worktree-build";
+
+#[test]
+fn build_folders_of_a_dirty_worktree_held_by_a_quiet_session_go_and_come_back() {
+    let mut fx = fx();
+    let r = fx.repo("proj");
+    let w = fx.worktree(&r, "idle");
+    fx.lease(&w, Some(1_577_836_800_000));
+    let s = fx.scan();
+    let wt = s.worktrees.iter().find(|x| x.path == w).unwrap();
+    assert!(!wt.removable, "the worktree itself stays");
+    let (a, b) = (w.join("node_modules"), w.join("app/node_modules"));
+    let (ia, ib) = (fx.item(&s, WB, &a), fx.item(&s, WB, &b));
+    assert!(ia.removable && ib.removable, "{:?} {:?}", ia.blockers, ib.blockers);
+    assert_eq!(ia.name, "idle/node_modules");
+    let facts: Vec<&str> = ia.facts.iter().map(|f| f.code.as_str()).collect();
+    assert!(facts.contains(&"wt_changes_stay") && facts.contains(&"wt_session_stays"), "{facts:?}");
+
+    // Counted once: as the build folders, not again in the worktree.
+    let items: u64 = s.items.iter().filter(|i| i.kind != WB).filter_map(|i| i.size_bytes).sum();
+    let all = s.totals.removable_bytes + s.totals.blocked_bytes;
+    assert_eq!(all, items + wt.size_bytes.unwrap());
+
+    // Both go in one request: taking the first isn't work on the worktree.
+    let rep = remove(&fx.cfg, &[ia.id.clone(), ib.id.clone()], false, "test").unwrap();
+    for x in &rep.results {
+        assert_eq!(x.outcome, "removed", "{:?}", x.reason);
+    }
+    assert!(!a.exists() && !b.exists());
+    assert_eq!(fs::read_to_string(w.join("draft.txt")).unwrap(), "unsaved\n");
+    assert!(w.join("README").is_file());
+
+    let back = sparekit_core::restore(&fx.cfg, &[ia.id.clone(), ib.id.clone()], "test").unwrap();
+    assert!(back.iter().all(|x| x.outcome == "restored"));
+    assert!(a.join("pkg/index.js").is_file() && b.join("pkg/index.js").is_file());
+}
+
+#[test]
+fn a_session_active_lately_or_at_an_unknown_time_keeps_the_build_folders() {
+    let mut fx = fx();
+    let r = fx.repo("proj");
+    let w = fx.worktree(&r, "busy");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    fx.lease(&w, Some((now - 6 * 86_400) * 1000));
+    let s = fx.scan();
+    let it = fx.item(&s, WB, &w.join("node_modules"));
+    assert_eq!(codes(it), ["wt_session_recent"]);
+    assert_eq!(fx.remove(&it.id).outcome, "refused");
+    fx.lease(&w, None);
+    assert_eq!(codes(fx.item(&fx.scan(), WB, &w.join("node_modules"))), ["wt_activity_unknown"]);
+}
+
+#[test]
+fn any_recent_work_in_the_worktree_keeps_its_build_folders() {
+    let fx = fx();
+    let r = fx.repo("proj");
+    let w = fx.worktree(&r, "wip");
+    let nm = w.join("node_modules");
+    let check = |what: &str| {
+        let s = fx.scan();
+        assert_eq!(codes(fx.item(&s, WB, &nm)), ["wt_recent"], "{what}");
+        fx.age_worktree(&r, &w);
+        assert!(fx.item(&fx.scan(), WB, &nm).removable, "{what}: old again");
+    };
+    // Written in place, so no folder's date changes.
+    fs::write(w.join("README"), "edited\n").unwrap();
+    check("an edited file");
+    fs::write(w.join("draft.txt"), "more\n").unwrap();
+    check("an untracked file");
+    fs::write(nm.join("pkg/added.js"), "x").unwrap();
+    check("a build");
+    // A lower --recent-days doesn't lower this limit.
+    let mut low = fx.cfg.clone();
+    low.recent_days = 1;
+    fs::write(w.join("README"), "again\n").unwrap();
+    let three = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 86_400);
+    fs::File::open(w.join("README")).unwrap().set_modified(three).unwrap();
+    let s = scan(&low, std::slice::from_ref(&fx.root)).unwrap();
+    assert_eq!(codes(fx.item(&s, WB, &nm)), ["wt_recent"]);
+}
+
+#[test]
+fn a_rewritten_index_is_not_work_when_the_session_is_known_to_be_quiet() {
+    let mut fx = fx();
+    let r = fx.repo("proj");
+    let w = fx.worktree(&r, "polled");
+    let g = r.join(".git/worktrees/polled");
+    let nm = w.join("node_modules");
+    let touch = || assert!(Command::new("touch").arg(g.join("index")).arg(g.join("logs/HEAD")).status().unwrap().success());
+
+    touch();
+    assert_eq!(codes(fx.item(&fx.scan(), WB, &nm)), ["wt_recent"], "no record: the index counts");
+    fx.lease(&w, Some(1_577_836_800_000));
+    assert!(fx.item(&fx.scan(), WB, &nm).removable);
+    // A commit is work, whatever the file dates say.
+    git(&w, &["commit", "-q", "--allow-empty", "-m", "work"]);
+    age(&[g.join("index"), g.join("HEAD"), g.join("logs/HEAD"), w.clone()]);
+    assert_eq!(codes(fx.item(&fx.scan(), WB, &nm)), ["wt_recent"]);
+}
+
+#[test]
+fn work_after_the_scan_keeps_the_build_folder() {
+    let fx = fx();
+    let r = fx.repo("proj");
+    let w = fx.worktree(&r, "woken");
+    let s = fx.scan();
+    let it = fx.item(&s, WB, &w.join("node_modules"));
+    assert!(it.removable, "{:?}", it.blockers);
+    fs::write(w.join("draft.txt"), "more\n").unwrap();
+    assert_eq!(fx.remove(&it.id).outcome, "refused");
+    assert!(w.join("node_modules/pkg/index.js").is_file());
+}
+
+#[test]
+fn a_process_in_the_worktree_or_with_a_file_open_in_it_keeps_the_build_folders() {
+    let fx = fx();
+    let r = fx.repo("proj");
+    let w = fx.worktree(&r, "used");
+    let nm = w.join("node_modules");
+    let mut inside = Command::new("sleep").arg("60").current_dir(&w).spawn().unwrap();
+    let a = fx.scan();
+    inside.kill().unwrap();
+    inside.wait().unwrap();
+    let file = fs::File::open(nm.join("pkg/index.js")).unwrap();
+    let mut open = Command::new("sleep").arg("60").current_dir("/").stdin(file).spawn().unwrap();
+    let b = fx.scan();
+    open.kill().unwrap();
+    open.wait().unwrap();
+    assert_eq!(codes(fx.item(&a, WB, &nm)), ["wt_in_use"]);
+    assert_eq!(codes(fx.item(&b, WB, &nm)), ["wt_in_use"]);
+}
+
+#[test]
+fn locked_tracked_unignored_or_holding_a_repo_keeps_the_build_folder() {
+    let fx = fx();
+    let r = fx.repo("proj");
+    let w = fx.worktree(&r, "odd");
+    let nm = w.join("node_modules");
+    git(&r, &["worktree", "lock", w.to_str().unwrap()]);
+    assert_eq!(codes(fx.item(&fx.scan(), WB, &nm)), ["wt_locked"]);
+    git(&r, &["worktree", "unlock", w.to_str().unwrap()]);
+
+    fs::create_dir_all(w.join("dist")).unwrap();
+    fs::write(w.join("dist/release.zip"), "mine").unwrap();
+    fs::create_dir_all(nm.join("pkg/a/b/c")).unwrap();
+    git(&nm.join("pkg/a/b/c"), &["init", "-q"]);
+    git(&w, &["add", "-f", "app/node_modules/pkg/index.js"]);
+    // A link with a build folder's name is not a build folder.
+    std::os::unix::fs::symlink(&fx.base, w.join("target")).unwrap();
+    fx.age_worktree(&r, &w);
+    let s = fx.scan();
+    assert_eq!(codes(fx.item(&s, WB, &nm)), ["nested_repo"]);
+    assert_eq!(codes(fx.item(&s, WB, &w.join("dist"))), ["not_ignored"]);
+    assert!(codes(fx.item(&s, WB, &w.join("app/node_modules"))).contains(&"tracked_files"));
+    assert!(!s.items.iter().any(|i| i.path.as_deref() == Some(&w.join("target"))));
+}
+
+#[test]
+fn a_worktree_that_can_go_whole_does_not_list_its_build_folders() {
+    let fx = fx();
+    let r = fx.repo("proj");
+    let w = fx.worktree(&r, "done");
+    fs::remove_file(w.join("draft.txt")).unwrap();
+    fx.age_worktree(&r, &w);
+    let s = fx.scan();
+    assert!(s.worktrees[0].removable, "{:?}", s.worktrees[0].blockers);
+    assert!(!s.items.iter().any(|i| i.kind == WB));
+}

@@ -1,0 +1,216 @@
+//! Build folders inside worktrees that stay. A worktree with uncommitted work, or one an
+//! open session holds, is never offered whole; its `target` and `node_modules` can still go
+//! to the Trash when nobody has worked there for a while. The worktree itself, its branch
+//! and every other file stay as they are.
+
+use crate::caches::{build_dirs, build_output_checks, days, item, recent, trash, BUILD_DEPTH};
+use crate::classify::{classify, Ctx};
+use crate::config::Config;
+use crate::discover::find_one;
+use crate::git;
+use crate::hosts::{self, CwdProc};
+use crate::model::{Fact, Item, Worktree};
+use crate::size::BUILD_DIRS;
+use crate::util::{newest_mtime, now_secs, tilde};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+pub const KIND: &str = "worktree-build";
+
+/// How deep inside a build folder its last use is looked for (`target/debug/deps`).
+const USED_DEPTH: u32 = 3;
+
+type OpenFiles = Result<Vec<CwdProc>, String>;
+
+fn f(code: &str) -> Fact {
+    Fact::new(code, &[])
+}
+
+/// The build folders of every worktree the scan keeps. One that is removable whole takes its
+/// build folders with it, so they aren't listed again.
+pub fn discover(cfg: &Config, worktrees: &[Worktree]) -> Vec<(Item, PathBuf)> {
+    let kept: Vec<&Worktree> = worktrees.iter().filter(|w| !w.removable).collect();
+    if !cfg.caches || kept.is_empty() {
+        return vec![];
+    }
+    let open = open_files(cfg);
+    kept.into_iter().flat_map(|w| of(cfg, w, &open)).collect()
+}
+
+/// The item for this id as it is now: fresh processes, sessions and git.
+pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
+    let dir = old.path.as_ref()?;
+    let top = git::run(dir.parent()?, &["rev-parse", "--show-toplevel"]).ok()?;
+    let found = find_one(Path::new(top.trim())).ok()?;
+    let w = classify(&Ctx::new(cfg), &found);
+    of(cfg, &w, &open_files(cfg)).into_iter().map(|(i, _)| i).find(|i| i.id == old.id)
+}
+
+fn open_files(cfg: &Config) -> OpenFiles {
+    if cfg.check_processes {
+        hosts::open_files()
+    } else {
+        Ok(vec![])
+    }
+}
+
+fn of(cfg: &Config, w: &Worktree, open: &OpenFiles) -> Vec<(Item, PathBuf)> {
+    let mut dirs = Vec::new();
+    build_dirs(&w.path, BUILD_DEPTH, &mut dirs);
+    if dirs.is_empty() {
+        return vec![];
+    }
+    let shared = worktree_blockers(w, open);
+    let touched = worktree_touched(w);
+    dirs.into_iter().map(|d| (build_item(cfg, w, &d, &shared, touched), d)).collect()
+}
+
+/// What keeps every build folder of this worktree.
+fn worktree_blockers(w: &Worktree, open: &OpenFiles) -> Vec<Fact> {
+    let mut b = Vec::new();
+    let me = std::process::id() as i32;
+    let using = w.in_use.first().map(|p| (p.pid, p.command.clone())).or_else(|| {
+        // A program started from `target`, or one with a file open, may stand elsewhere.
+        let p = open.as_ref().ok()?.iter().find(|p| p.pid != me && p.cwd.starts_with(&w.path))?;
+        Some((p.pid, p.command.clone()))
+    });
+    if let Some((pid, command)) = using {
+        b.push(Fact::new("wt_in_use", &[("pid", pid.to_string()), ("command", command)]));
+    }
+    if w.in_use_unknown || open.is_err() {
+        b.push(f("wt_in_use_unknown"));
+    }
+    if w.locked.is_some() {
+        b.push(f("wt_locked"));
+    }
+    // Uncommitted work doesn't keep a build folder, but not knowing what changed does: when
+    // it changed is part of telling whether someone is working here.
+    if w.dirty.is_none() || w.last_touched.is_none() || w.held.as_ref().is_some_and(|h| h.days.is_none()) {
+        b.push(f("wt_activity_unknown"));
+    }
+    b
+}
+
+/// When git last recorded work in the worktree: its folder, its HEAD, and the last entry of
+/// its HEAD reflog (every commit, checkout, reset and merge). The dates of the index and of
+/// the reflog file say less: `git status` in another program and `git gc` rewrite them with
+/// nobody working. They count when no host record says when a session was last active, and
+/// when the reflog can't be read.
+fn git_touched(w: &Worktree) -> Option<u64> {
+    if w.held.as_ref().is_some_and(|h| h.by == "recent") {
+        return w.last_touched;
+    }
+    let exact = || {
+        let g = PathBuf::from(git::run(&w.path, &["rev-parse", "--absolute-git-dir"]).ok()?.trim());
+        let log = fs::read(g.join("logs/HEAD")).ok()?;
+        let log = String::from_utf8_lossy(&log);
+        // `<old> <new> <name> <email> <unix seconds> <zone>\t<message>`
+        let who = log.lines().last()?.split('\t').next()?;
+        let entry: u64 = who.rsplit(' ').nth(1)?.parse().ok()?;
+        Some(entry.max(newest_mtime([w.path.as_path(), &g.join("HEAD")])?))
+    };
+    exact().or(w.last_touched)
+}
+
+/// When somebody last worked in the worktree: what git recorded, every changed or untracked
+/// file (an editor leaves no other trace), and ignored files like `.env`.
+fn worktree_touched(w: &Worktree) -> Option<u64> {
+    let mut paths: Vec<PathBuf> = w.ignored_other.iter().map(|p| w.path.join(p)).collect();
+    if let Ok(out) = git::run(&w.path, &["status", "--porcelain", "-z", "--untracked-files=all"]) {
+        let mut fields = out.split('\0');
+        while let Some(e) = fields.next() {
+            let Some(p) = e.get(3..) else { continue };
+            if e.starts_with('R') || e.starts_with('C') {
+                fields.next(); // The old name.
+            }
+            // A deleted file shows only in the folder it was in.
+            let full = w.path.join(p);
+            paths.extend(full.ancestors().take_while(|a| a.starts_with(&w.path)).find(|a| fs::symlink_metadata(a).is_ok()).map(Path::to_path_buf));
+        }
+    }
+    // A link counts by its own date, not by what it points at.
+    paths.iter().filter_map(|p| modified(&fs::symlink_metadata(p).ok()?)).max().max(git_touched(w))
+}
+
+fn build_item(cfg: &Config, w: &Worktree, dir: &Path, shared: &[Fact], touched: Option<u64>) -> Item {
+    let now = now_secs();
+    let mut it = item(KIND, dir);
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let rel = dir.strip_prefix(&w.path).map(|r| r.to_string_lossy().into_owned()).unwrap_or(name.clone());
+    let wt = w.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    it.name = format!("{wt}/{rel}");
+    it.in_worktree = Some(w.id.clone());
+    let last = touched.max(last_used(dir, USED_DEPTH));
+    it.last_used = last;
+    it.fingerprint = format!("{last:?}");
+    it.blockers = shared.to_vec();
+
+    let limit = cfg.worktree_build_days;
+    let session = w.held.as_ref().filter(|h| h.session.is_some());
+    let session_days = session.and_then(|h| h.days);
+    if let Some(d) = session_days.filter(|d| *d < limit as u64 && *d <= last.map_or(u64::MAX, |t| days(now, t))) {
+        let title = session.and_then(|h| h.session.clone()).unwrap_or_default();
+        it.blockers.push(Fact::new(
+            "wt_session_recent",
+            &[("session", title), ("days", d.to_string()), ("limit", limit.to_string())],
+        ));
+    } else if let Some(b) = recent(now, last, limit, "wt_recent") {
+        it.blockers.push(b);
+    }
+    build_output_checks(&w.path, &rel, &mut it);
+    // The slow check last, and only when it could change the answer.
+    if it.blockers.is_empty() && holds_repo(dir) {
+        it.blockers.push(f("nested_repo"));
+    }
+
+    it.facts.push(Fact::new("build_worktree", &[("path", tilde(&w.path))]));
+    if let Some(n) = w.dirty.filter(|n| *n > 0) {
+        it.facts.push(Fact::new("wt_changes_stay", &[("n", n.to_string())]));
+    }
+    if let Some(s) = session.and_then(|h| h.session.clone()) {
+        it.facts.push(Fact::new("wt_session_stays", &[("session", s)]));
+    }
+    it.loses.push(Fact::new("build_output", &[("name", name.clone())]));
+    let how = BUILD_DIRS.iter().find(|(n, _)| *n == name).map(|(_, h)| h.to_string()).unwrap_or_default();
+    it.comes_back = Fact::new("cb_build", &[("name", name), ("how", how)]);
+    trash(cfg, &mut it);
+    it
+}
+
+fn modified(m: &fs::Metadata) -> Option<u64> {
+    Some(m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs())
+}
+
+/// Newest change in a build folder's upper levels: a build replaces files there.
+fn last_used(dir: &Path, depth: u32) -> Option<u64> {
+    let own = fs::symlink_metadata(dir).ok()?;
+    let mut last = modified(&own);
+    if depth > 0 && own.is_dir() {
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            last = last.max(last_used(&e.path(), depth - 1));
+        }
+    }
+    last
+}
+
+/// Whether a git repo or worktree sits anywhere inside: it may hold someone's commits. What
+/// can't be read counts as one.
+fn holds_repo(dir: &Path) -> bool {
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&d) else { return true };
+        for e in rd {
+            let Ok(e) = e else { return true };
+            if e.file_name() == ".git" {
+                return true;
+            }
+            match e.file_type() {
+                Ok(t) if t.is_dir() => stack.push(e.path()),
+                Ok(_) => {}
+                Err(_) => return true,
+            }
+        }
+    }
+    false
+}
