@@ -88,6 +88,13 @@
   .facts { margin: 4px 0 10px; }
   .empty { color: var(--muted); padding: 24px 0; }
 
+  .remove { margin: 0 0 28px; }
+  .remove > summary { display: inline-block; list-style: none; cursor: pointer; background: var(--ink); color: var(--bg); padding: 8px 14px; font-weight: 600; }
+  .remove > summary::-webkit-details-marker { display: none; }
+  .remove > summary::after { content: "+"; margin-inline-start: 12px; font-weight: 400; }
+  .remove[open] > summary::after { content: "–"; }
+  .remove[open] { padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+  .remove #removeText { margin: 14px 0 0; }
   .how { margin: 20px 0 2px; font-size: 14px; }
   .how + .sub { margin: 0 0 6px; }
   .cmd { display: flex; gap: 18px; align-items: baseline; background: var(--tint); padding: 10px 12px; }
@@ -136,16 +143,9 @@
   <nav class="tabs" id="tabs" role="tablist"></nav>
   <div class="content">
   <div class="cathead"><div><h2 id="catTitle"></h2><p class="sub" id="catDesc"></p></div></div>
-  <section class="panel">
-    <div class="filters" id="filters"></div>
-    <div class="tablewrap"><table>
-      <thead id="head"></thead>
-      <tbody id="rows"></tbody>
-    </table></div>
-  </section>
-  <section class="panel" id="removeBox" hidden>
-    <h2 data-t="removeTitle"></h2>
-    <p class="sub" style="margin-top:0" id="removeText"></p>
+  <details class="remove" id="removeBox" hidden>
+    <summary id="removeOpen"></summary>
+    <p class="sub" id="removeText"></p>
     <h3 class="how" data-t="howAgent"></h3>
     <p class="sub" data-t="howAgentText"></p>
     <div class="cmd wrap" dir="auto"><code id="prompt"></code><button data-copy="prompt" data-t="copy"></button></div>
@@ -154,8 +154,14 @@
     <div class="cmd" dir="ltr"><code id="cmd"></code><button data-copy="cmd" data-t="copy"></button></div>
     <p class="sub" style="margin-top:12px"><span data-t="mcpSetup"></span></p>
     <div class="cmd" dir="ltr"><code id="mcpAdd">claude mcp add --scope user sparekit -- ~/.cargo/bin/sparekit-mcp</code><button data-copy="mcpAdd" data-t="copy"></button></div>
+  </details>
+  <section class="panel">
+    <div class="filters" id="filters"></div>
+    <div class="tablewrap"><table>
+      <thead id="head"></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
   </section>
-
   <details class="panel decided" id="decided">
     <summary data-t="decided"></summary>
     <div class="two">
@@ -244,7 +250,7 @@ const T = {
     no_size: "Sizes are allocated blocks. Blocks shared between worktrees (pnpm hard links, APFS clones) count again in each, so removing them can free less than the sizes add up to. A removal reports the free space it actually measured.",
     no_procs: "Couldn't list running processes, so nothing is marked removable.",
     no_desktop: "The Claude desktop app's registry couldn't be used, so its worktrees go by the recency rule.",
-    removeTitle: "Remove the safe ones",
+    removeTitle: "How to remove the {n} safe ones ({size})",
     removeText: "This page never deletes anything. Either way below, each worktree is rechecked right before removal, you see what it costs, and nothing goes until you confirm.",
     howAgent: "Ask your agent", howAgentText: "Paste this into Claude Code, or any client that has the sparekit MCP:",
     howTerminal: "Or in a terminal", howTerminalText: "Copy and run:",
@@ -438,7 +444,7 @@ const T = {
     no_size: "הגדלים הם בלוקים שהוקצו בדיסק. בלוקים שמשותפים לכמה worktrees (קישורים של pnpm, שכפולים של APFS) נספרים בכל אחד מהם, ולכן הסרה יכולה לפנות פחות מסכום הגדלים. הסרה מדווחת כמה מקום התפנה בפועל.",
     no_procs: "לא הצלחתי לרשום את התהליכים שרצים, ולכן שום worktree לא מסומן כבטוח להסרה.",
     no_desktop: "לא הצלחתי להשתמש ברישום של אפליקציית הדסקטופ, ולכן ה-worktrees שלה נבחנים לפי כלל הזמן.",
-    removeTitle: "הסרת מה שבטוח להסיר",
+    removeTitle: "איך להסיר את {n} הפריטים הבטוחים ({size})",
     removeText: "הדף הזה אף פעם לא מוחק. בכל אחת משתי הדרכים שלמטה, כל worktree נבדק שוב רגע לפני ההסרה, רואים מה הוא עולה, ושום דבר לא נמחק בלי אישור שלך.",
     howAgent: "לבקש מהסוכן", howAgentText: "הדבק את זה ב-Claude Code, או בכל לקוח שמותקן בו ה-MCP של sparekit:",
     howTerminal: "או בטרמינל", howTerminalText: "העתק והרץ:",
@@ -791,8 +797,10 @@ function filterButtons(list, statusOf) {
   for (const [k, n] of Object.entries(counts)) fb.push(el("button", { class: f === k ? "on" : "", "data-f": k }, t("st_" + k) + " " + n));
   $("filters").replaceChildren(...fb);
 }
-function removeBox(ids, textKey, promptKey) {
+function removeBox(list, textKey, promptKey) {
+  const ids = list.map(x => x.id);
   $("removeBox").hidden = !ids.length;
+  $("removeOpen").textContent = t("removeTitle", { n: ids.length, size: human(list.reduce((a, x) => a + (x.size_bytes || 0), 0)) });
   $("removeText").textContent = t(textKey);
   $("prompt").textContent = t(promptKey, { n: ids.length, ids: ids.join(", ") });
   $("cmd").textContent = "sparekit remove " + ids.join(" ");
@@ -819,7 +827,7 @@ function renderWorktrees(r) {
     if (open.has(w.id)) rows.push(detail(w));
   }
   $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 6, class: "empty" }, t("nothing")))]));
-  removeBox(r.worktrees.filter(w => w.removable).map(w => w.id), "removeText", "prompt_wt");
+  removeBox(r.worktrees.filter(w => w.removable), "removeText", "prompt_wt");
 }
 
 function renderItems(r) {
@@ -843,7 +851,7 @@ function renderItems(r) {
   }
   const empty = tab === "vm" && !list.length ? t("nothingVm") : t("nothing");
   $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 6, class: "empty" }, empty))]));
-  removeBox(list.filter(i => i.removable).map(i => i.id), tab === "build" ? "removeTextBuild" : "removeTextDev", "prompt_dev");
+  removeBox(list.filter(i => i.removable), tab === "build" ? "removeTextBuild" : "removeTextDev", "prompt_dev");
 }
 
 function itemDetail(i) {
