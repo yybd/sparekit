@@ -622,6 +622,7 @@ pub fn kind_en(kind: &str) -> &'static str {
         "android-avd" => "Android emulator",
         "android-image" => "Android system image",
         "vm" => "virtual machine",
+        "worktree" => "worktree",
         _ => "item",
     }
 }
@@ -707,7 +708,8 @@ pub fn to_trash(trash: &Path, p: &Path) -> Result<PathBuf, String> {
 }
 
 /// Run the removal for an item that passed the recheck.
-pub fn remove_one(cfg: &Config, it: &Item) -> Result<Vec<PathBuf>, String> {
+/// Returns (from, to) for each thing moved to the Trash.
+pub fn remove_one(cfg: &Config, it: &Item) -> Result<Vec<(PathBuf, PathBuf)>, String> {
     match it.method.as_str() {
         "simctl-delete" | "simctl-runtime-delete" => {
             let cmd = cfg.simctl.as_ref().ok_or("simctl isn't available")?;
@@ -721,10 +723,10 @@ pub fn remove_one(cfg: &Config, it: &Item) -> Result<Vec<PathBuf>, String> {
         "trash" => {
             let trash = cfg.trash_dir.as_ref().filter(|d| d.is_dir()).ok_or("no Trash folder")?;
             let path = it.path.as_ref().ok_or("no path")?;
-            let mut moved = vec![to_trash(trash, path)?];
+            let mut moved = vec![(path.clone(), to_trash(trash, path)?)];
             for extra in &it.extra_paths {
                 if extra.exists() {
-                    moved.push(to_trash(trash, extra)?);
+                    moved.push((extra.clone(), to_trash(trash, extra)?));
                 }
             }
             Ok(moved)

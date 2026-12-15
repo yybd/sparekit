@@ -35,6 +35,9 @@ pub struct Config {
     pub vm_dirs: Vec<(String, PathBuf)>,
     /// Where Android files go when removed: the user's Trash.
     pub trash_dir: Option<PathBuf>,
+    /// Git-ignored files that aren't build output are copied out before a worktree is
+    /// removed, up to this many bytes. Above it, the worktree is kept.
+    pub save_limit_bytes: u64,
 }
 
 impl Config {
@@ -87,6 +90,7 @@ impl Config {
                 ("podman".into(), home.join(".local/share/containers/podman/machine")),
             ],
             trash_dir: Some(home.join(".Trash")),
+            save_limit_bytes: 100 * 1024 * 1024,
         }
     }
 
@@ -107,6 +111,7 @@ impl Config {
             avd_home: None,
             vm_dirs: vec![],
             trash_dir: None,
+            save_limit_bytes: 100 * 1024 * 1024,
         }
     }
 

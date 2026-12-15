@@ -159,6 +159,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         scanned_at_iso: iso(now),
         roots: good_roots,
         recent_days: cfg.recent_days,
+        save_limit_bytes: cfg.save_limit_bytes,
         worktrees,
         items: dev.items,
         totals: t,
@@ -263,11 +264,16 @@ pub fn removal_summary(w: &Worktree) -> String {
     if !w.ignored_other.is_empty() {
         let shown: Vec<&str> = w.ignored_other.iter().take(8).map(String::as_str).collect();
         let more = w.ignored_other.len().saturating_sub(shown.len());
-        out.push(format!(
-            "  - git-ignored files that are not build output, gone for good: {}{}",
+        let list = format!(
+            "{}{}",
             shown.join(", "),
             if more > 0 { format!(" and {more} more") } else { String::new() }
-        ));
+        );
+        out.push(if w.keeps_copy {
+            format!("  - git-ignored files that are not build output, copied out first (sparekit restore puts them back): {list}")
+        } else {
+            format!("  - git-ignored files that are not build output, gone for good: {list}")
+        });
     }
     match &w.branch {
         Some(b) => out.push(format!(

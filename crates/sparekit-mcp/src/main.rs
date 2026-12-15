@@ -101,6 +101,15 @@ fn tools() -> Value {
           "dry_run":{"type":"boolean","description":"Recheck and report what would be removed and what it would cost, without removing."}
         },"required":["ids"]},
         "annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+      },
+      {
+        "name":"restore",
+        "title":"Put back what sparekit removed",
+        "description":"Without ids: list what sparekit removed and whether each can come back. With ids: put them back. A worktree comes back from its branch (`git worktree add`) with the git-ignored files sparekit copied out before removing it; its build folders don't. Android emulators and images come back from the Trash while they are still in it. Simulators and runtimes deleted with simctl can't come back. Nothing is overwritten: if something is already at the path, it refuses.",
+        "inputSchema":{"type":"object","properties":{
+          "ids":{"type":"array","items":{"type":"string"}}
+        }},
+        "annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
       }
     ]})
 }
@@ -128,6 +137,7 @@ impl Server {
             "scan" => self.scan(&args),
             "explain" => self.explain(&args),
             "remove" => self.remove(&args),
+            "restore" => self.restore(&args),
             _ => return text(format!("unknown tool {name}"), true),
         };
         if name == "scan" && self.page.is_none() {
@@ -254,10 +264,11 @@ impl Server {
                             r.path.as_deref().map(tilde).unwrap_or_default()
                         ),
                         "removed" => format!(
-                            "removed {} {} (free space +{})",
+                            "removed {} {} (free space +{}){}",
                             r.id,
                             r.path.as_deref().map(tilde).unwrap_or_default(),
-                            r.freed_bytes.map(|b| human(b.max(0) as u64)).unwrap_or("?".into())
+                            r.freed_bytes.map(|b| human(b.max(0) as u64)).unwrap_or("?".into()),
+                            if r.saved.is_some() { "; its git-ignored files were copied out first, and restore puts them back" } else { "" }
                         ),
                         o => format!("{o} {}: {}", r.id, r.reason.as_deref().unwrap_or("")),
                     })
@@ -265,6 +276,56 @@ impl Server {
                 t.extend(refused);
                 t.push(format!("Free space gained, measured: {}", human(rep.freed_bytes.max(0) as u64)));
                 text(t.join("\n"), false)
+            }
+            Err(e) => text(e, true),
+        }
+    }
+
+    fn restore(&mut self, a: &Value) -> Value {
+        let ids: Vec<String> = a
+            .get("ids")
+            .and_then(Value::as_array)
+            .map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        if ids.is_empty() {
+            return match sparekit_core::removed(&self.cfg) {
+                Ok(list) if list.is_empty() => text("Nothing removed by sparekit is waiting to be restored.".into(), false),
+                Ok(list) => text(
+                    list.iter()
+                        .map(|r| {
+                            format!(
+                                "{} {} {} {}: {}",
+                                r.id,
+                                r.time,
+                                sparekit_core::kind_en(&r.kind),
+                                r.path.as_deref().map(tilde).unwrap_or_default(),
+                                r.why_not.as_deref().map(|w| format!("can't come back ({w})")).unwrap_or("can come back".into())
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    false,
+                ),
+                Err(e) => text(e, true),
+            };
+        }
+        match sparekit_core::restore(&self.cfg, &ids, "mcp") {
+            Ok(res) => {
+                let bad = res.iter().any(|r| r.outcome != "restored");
+                let t: Vec<String> = res
+                    .iter()
+                    .map(|r| {
+                        let mut l = format!("{} {} {}", r.outcome, r.id, r.path.as_deref().map(tilde).unwrap_or_default());
+                        if let Some(w) = &r.reason {
+                            l.push_str(&format!(": {w}"));
+                        }
+                        for n in &r.notes {
+                            l.push_str(&format!("\n  {n}"));
+                        }
+                        l
+                    })
+                    .collect();
+                text(t.join("\n"), bad)
             }
             Err(e) => text(e, true),
         }

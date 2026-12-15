@@ -13,8 +13,8 @@ deletion log, the last scan and a lock, and every surface sits on top of that co
                        modules · scan · log · lock
 ```
 
-State lives in `~/Library/Application Support/sparekit/`: `last-scan.json`, `log.jsonl`
-and `lock`.
+State lives in `~/Library/Application Support/sparekit/`: `last-scan.json`, `log.jsonl`,
+`lock`, and `saved/<id>-<time>/`, the copied-out ignored files of removed worktrees.
 
 ## Modules, in order
 
@@ -48,7 +48,12 @@ it would delete, and what that costs, before anything is deleted.
 - Every worktree carries its **parts**: allocated bytes per build folder (`node_modules`,
   `target`, `.venv`, `Pods`…) and "other files", each with how it comes back.
 - **Ignored files that aren't build output** (`.env`, local settings) are listed by name.
-  `git worktree remove` deletes them without `--force`, and nothing brings them back.
+  `git worktree remove` deletes them without `--force`, and no build brings them back, so
+  sparekit copies them into `saved/` first; if the copy fails, nothing is removed. Over
+  100 MB of them (generated releases, vendored frameworks), no copy is made and the
+  worktree is kept. On the test Mac 22 of 27 agent worktrees had such files, most of them
+  a few kilobytes (`.claude/settings.local.json`, generated schemas): blocking them all
+  would have made the module useless, deleting them silently would have broken the motto.
 - **One summary of the cost** (deletes / keeps / loses) is shown by `explain`, by the CLI's
   question, by the MCP confirmation and on the page.
 - The **live page** (`sparekit serve`, and started by the MCP server's first scan) shows the
@@ -71,11 +76,13 @@ it would delete, and what that costs, before anything is deleted.
 4. **Skip what is in use, dirty or locked.** Report it and say why.
 5. **One removal at a time** across the CLI, the MCP and the app. That's what the lock is for.
 6. **Log everything, and report freed space as measured** (free space before and after),
-   not as the sum of `du`.
+   not as the sum of `du`. The log is also what `restore` reads.
 7. **The user confirms, not the agent.** The CLI asks y/N on a terminal and refuses without
    one unless given `--yes`. The MCP server asks through elicitation when the client
    supports it, and otherwise through a macOS system dialog. It has no argument an agent
    could set to confirm on the user's behalf.
+8. **What no tool brings back is copied out first, or not removed.** Git-ignored files that
+   aren't build output are copied before `git worktree remove`; too large to copy means kept.
 
 ## Sessions that hold a worktree
 
@@ -134,5 +141,14 @@ words them in English and the page in any language.
   moment skews it, and APFS can release blocks a little later.
 - Simulators: Xcode recreates its default simulators on some updates. Should empty ones
   (no apps, never booted) be grouped so they don't crowd the list?
-- Restore: a removed worktree can be recreated from its branch (`git worktree add`), but
-  its build folders can't. Is a restore command worth having, or only the log?
+
+## Restore
+
+`sparekit restore` reads the log. Nothing is overwritten: if anything is at the original
+path, it refuses.
+
+| Removed | Comes back | How |
+|---|---|---|
+| Worktree | its checked-out files and the copied-out ignored files; not its build folders | `git worktree add <path> <branch>`; detached at its last commit if the branch is gone |
+| Android emulator or image | as it was | moved back from the Trash, while it is still there |
+| Simulator or runtime | no | `simctl delete` is final: Xcode makes a simulator or downloads a runtime again |

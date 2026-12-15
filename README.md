@@ -15,9 +15,10 @@ before it deletes anything:
   records it read to tell which worktrees an open session holds.
 - **What it deletes:** each worktree is broken down into its parts (`node_modules`,
   `target`, `.venv`, the checked-out files…) with the size of each.
-- **What it costs:** how each part comes back (a download, a rebuild), what stays (the
-  branch and every commit), and what is gone for good: git-ignored files that aren't
-  build output, such as a `.env`, are listed by name.
+- **What it costs:** how each part comes back (a download, a rebuild) and what stays (the
+  branch and every commit). Git-ignored files that aren't build output, such as a `.env`,
+  are listed by name and copied out before removal; when they're too large to copy
+  (over 100 MB), the worktree is kept.
 - **You confirm it yourself:** the CLI asks before removing; the MCP server asks you
   through the client's dialog, or a system dialog the agent can't answer.
 
@@ -65,10 +66,14 @@ Agent worktrees, simulators and emulators, and VMs. Caches are already handled w
   owner's own way: `git worktree remove` (never `rm`, never `--force`), `xcrun simctl delete`
   for simulators and runtimes, and the Trash for Android emulators and images. It logs what
   it did, and reports the free space it measured. Without a terminal it refuses unless you pass `--yes`.
+- `sparekit restore [id…]` puts back what sparekit removed; with no id it lists what can
+  come back. A worktree comes back from its branch with the git-ignored files sparekit
+  copied out (its build folders don't); Android emulators and images come back from the
+  Trash while they're still in it. Simulators and runtimes deleted with simctl can't.
 - `sparekit serve` opens a live page of the latest scan on 127.0.0.1, rescanned every
   5 minutes, with a tab for worktrees, one for simulators and emulators and one for VMs, in
   English or Hebrew (switch on the page). It only shows; it never deletes.
-- `sparekit-mcp` offers the same `scan`, `explain` and `remove` to coding agents over MCP.
+- `sparekit-mcp` offers the same `scan`, `explain`, `remove` and `restore` to coding agents over MCP.
   Its first scan starts the live page, and the agent is told to give you the link.
 
 The plan and the safety rules are in [docs/design.md](docs/design.md).
@@ -80,6 +85,7 @@ sparekit scan                    # ~/Developer, ~/Projects, ~/code, ~/src, if th
 sparekit scan ~/work --json
 sparekit explain 1a2b3c4
 sparekit remove 1a2b3c4 5d6e7f8 --dry-run
+sparekit restore                 # what can come back
 sparekit serve                   # the live page
 ```
 
@@ -90,7 +96,8 @@ cargo install --path crates/sparekit-mcp
 claude mcp add --scope user sparekit -- ~/.cargo/bin/sparekit-mcp
 ```
 
-State (the last scan, the removal log, the lock) lives in
+State (the last scan, the removal log, the lock, and copies of git-ignored files from
+removed worktrees under `saved/`) lives in
 `~/Library/Application Support/sparekit/`, or wherever `SPAREKIT_STATE_DIR` points.
 
 ## Setup

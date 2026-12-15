@@ -199,6 +199,15 @@ fn emulator_used_recently_is_kept_and_an_old_one_goes_with_its_ini() {
     assert!(!fx.base.join("avd/Pixel_Test.ini").exists());
     assert!(fx.base.join("trash/Pixel_Test.avd/userdata-qemu.img").exists());
     assert!(fx.base.join("trash/Pixel_Test.ini").exists());
+
+    // Both come back from the Trash, to where they were.
+    let list = sparekit_core::removed(&fx.cfg).unwrap();
+    assert!(list[0].restorable, "{:?}", list[0].why_not);
+    let back = sparekit_core::restore(&fx.cfg, std::slice::from_ref(&a.id), "test").unwrap();
+    assert_eq!(back[0].outcome, "restored", "{:?}", back[0].reason);
+    assert!(fx.base.join("avd/Pixel_Test.avd/userdata-qemu.img").exists());
+    assert!(fx.base.join("avd/Pixel_Test.ini").exists());
+    assert!(!fx.base.join("trash/Pixel_Test.ini").exists());
 }
 
 #[test]
@@ -288,6 +297,13 @@ fn simulator_shut_down_goes_with_simctl_delete_and_its_apps_are_named() {
     let rep = remove(&fx.cfg, std::slice::from_ref(&d.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
     assert_eq!(fx.calls().trim(), "delete UDID-1");
+
+    // simctl delete can't be undone, and restore says so.
+    let list = sparekit_core::removed(&fx.cfg).unwrap();
+    assert!(!list[0].restorable);
+    let back = sparekit_core::restore(&fx.cfg, std::slice::from_ref(&d.id), "test").unwrap();
+    assert_eq!(back[0].outcome, "refused");
+    assert!(back[0].reason.as_deref().unwrap().contains("Xcode"));
 }
 
 #[test]

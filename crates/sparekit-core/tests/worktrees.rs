@@ -407,20 +407,97 @@ fn running_claude_code_session_is_named() {
 }
 
 #[test]
-fn ignored_files_that_are_not_build_output_are_shown_as_a_loss() {
+fn ignored_files_that_are_not_build_output_are_copied_out_and_restored() {
     let f = fx();
-    fs::write(f.repo.join(".gitignore"), "node_modules/\n.env\n").unwrap();
+    fs::write(f.repo.join(".gitignore"), "node_modules/\n.env\nlocal/\n").unwrap();
     git(&f.repo, &["commit", "-qam", "ignore .env"]);
     let wt = f.add("env");
+    fs::write(wt.join(".env"), "TOKEN=local\n").unwrap();
+    fs::create_dir_all(wt.join("local/deep")).unwrap();
+    fs::write(wt.join("local/deep/notes.txt"), "mine\n").unwrap();
+    fs::create_dir_all(wt.join("node_modules/x")).unwrap();
+    fs::write(wt.join("node_modules/x/index.js"), "1").unwrap();
+
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert_eq!(w.ignored_other, vec![".env".to_string(), "local".to_string()]);
+    assert!(w.keeps_copy && w.removable, "{:?}", w.blockers);
+    let s = removal_summary(w);
+    assert!(s.contains(".env") && s.contains("copied out first"), "{s}");
+
+    let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
+    let res = &rep.results[0];
+    assert_eq!(res.outcome, "removed", "{:?}", res.reason);
+    let saved = res.saved.clone().expect("a copy");
+    assert!(saved.starts_with(&f.cfg.state_dir), "{saved:?}");
+    assert_eq!(fs::read_to_string(saved.join(".env")).unwrap(), "TOKEN=local\n");
+    assert!(saved.join("local/deep/notes.txt").is_file());
+    assert!(!saved.join("node_modules").exists(), "build output isn't copied");
+    assert!(!wt.exists());
+
+    let list = sparekit_core::removed(&f.cfg).unwrap();
+    assert_eq!(list.len(), 1);
+    assert!(list[0].restorable, "{:?}", list[0].why_not);
+
+    let back = sparekit_core::restore(&f.cfg, std::slice::from_ref(&w.id), "test").unwrap();
+    assert_eq!(back[0].outcome, "restored", "{:?}", back[0].reason);
+    assert_eq!(fs::read_to_string(wt.join(".env")).unwrap(), "TOKEN=local\n");
+    assert_eq!(fs::read_to_string(wt.join("local/deep/notes.txt")).unwrap(), "mine\n");
+    assert!(wt.join("README").is_file());
+    assert_eq!(git(&wt, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(), "env");
+    assert!(!saved.exists(), "the copy goes once it's all back");
+
+    assert!(sparekit_core::removed(&f.cfg).unwrap().is_empty());
+    let again = sparekit_core::restore(&f.cfg, std::slice::from_ref(&w.id), "test").unwrap();
+    assert_eq!(again[0].outcome, "refused");
+}
+
+#[test]
+fn ignored_files_too_large_to_copy_keep_the_worktree() {
+    let mut f = fx();
+    f.cfg.save_limit_bytes = 1;
+    fs::write(f.repo.join(".gitignore"), "node_modules/\n.env\n").unwrap();
+    git(&f.repo, &["commit", "-qam", "ignore .env"]);
+    let wt = f.add("big");
     fs::write(wt.join(".env"), "TOKEN=local\n").unwrap();
 
     let r = f.scan();
     let w = find(&r, &wt);
-    assert_eq!(w.ignored_other, vec![".env".to_string()]);
-    assert!(w.removable, "git itself would remove it; sparekit shows the cost: {:?}", w.blockers);
-    let s = removal_summary(w);
-    assert!(s.contains(".env") && s.contains("gone for good"), "{s}");
-    assert!(s.contains("Keeps: branch env"), "{s}");
+    assert!(!w.keeps_copy && !w.removable);
+    assert!(w.blockers.iter().any(|b| b.contains("too large")), "{:?}", w.blockers);
+    let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused");
+    assert!(wt.join(".env").is_file());
+}
+
+#[test]
+fn restore_refuses_when_something_is_at_the_path() {
+    let f = fx();
+    let wt = f.add("busy");
+    let w = find(&f.scan(), &wt).clone();
+    assert_eq!(remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap().results[0].outcome, "removed");
+    fs::create_dir_all(&wt).unwrap();
+    fs::write(wt.join("other"), "x").unwrap();
+    let back = sparekit_core::restore(&f.cfg, std::slice::from_ref(&w.id), "test").unwrap();
+    assert_eq!(back[0].outcome, "refused");
+    assert!(back[0].reason.as_deref().unwrap_or("").contains("already at"), "{:?}", back[0].reason);
+    assert_eq!(fs::read_to_string(wt.join("other")).unwrap(), "x");
+}
+
+#[test]
+fn restore_without_the_branch_comes_back_detached() {
+    let f = fx();
+    let wt = f.add("gone");
+    commit(&wt, "a.txt", "a\n");
+    git(&f.repo, &["merge", "-q", "--ff-only", "gone"]);
+    let w = find(&f.scan(), &wt).clone();
+    assert!(w.removable, "{:?}", w.blockers);
+    assert_eq!(remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap().results[0].outcome, "removed");
+    git(&f.repo, &["branch", "-q", "-D", "gone"]);
+    let back = sparekit_core::restore(&f.cfg, std::slice::from_ref(&w.id), "test").unwrap();
+    assert_eq!(back[0].outcome, "restored", "{:?}", back[0].reason);
+    assert!(back[0].notes.iter().any(|n| n.contains("detached")), "{:?}", back[0].notes);
+    assert!(wt.join("a.txt").is_file());
 }
 
 #[test]

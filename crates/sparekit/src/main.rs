@@ -1,6 +1,6 @@
 use clap::{Parser, Subcommand};
 use sparekit_core::util::{human, tilde};
-use sparekit_core::{fact_en, kind_en, remove, scan, Config, Item, State, Worktree};
+use sparekit_core::{fact_en, kind_en, remove, removed, restore, scan, Config, Item, State, Worktree};
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -48,6 +48,14 @@ enum Cmd {
         /// Remove without asking. Needed when not run from a terminal.
         #[arg(long)]
         yes: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Put back what sparekit removed. With no id, list what can come back.
+    /// A worktree comes back from its branch with the git-ignored files sparekit copied out;
+    /// Android emulators and images come back from the Trash.
+    Restore {
+        ids: Vec<String>,
         #[arg(long)]
         json: bool,
     },
@@ -117,6 +125,50 @@ fn main() -> ExitCode {
                 std::thread::park();
             }
         }
+        Cmd::Restore { ids, json } => {
+            if ids.is_empty() {
+                let list = match removed(&cfg) {
+                    Ok(l) => l,
+                    Err(e) => return fail(&e),
+                };
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&list).unwrap());
+                } else if list.is_empty() {
+                    println!("Nothing removed by sparekit is waiting to be restored.");
+                } else {
+                    for r in &list {
+                        let path = r.path.as_deref().map(tilde).unwrap_or_default();
+                        println!("{}  {}  {}  {path}", r.id, &r.time[..r.time.len().min(16)], kind_en(&r.kind));
+                        match &r.why_not {
+                            None => println!("  can come back: sparekit restore {}", r.id),
+                            Some(w) => println!("  can't come back: {w}"),
+                        }
+                    }
+                }
+                return ExitCode::SUCCESS;
+            }
+            let res = match restore(&cfg, &ids, "cli") {
+                Ok(r) => r,
+                Err(e) => return fail(&e),
+            };
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res).unwrap());
+            } else {
+                for r in &res {
+                    let path = r.path.as_deref().map(tilde).unwrap_or_default();
+                    match &r.reason {
+                        None => println!("{}  {}  {path}", r.outcome, r.id),
+                        Some(why) => println!("{}  {}  {path}: {why}", r.outcome, r.id),
+                    }
+                    for n in &r.notes {
+                        println!("  {n}");
+                    }
+                }
+            }
+            if res.iter().any(|r| r.outcome != "restored") {
+                return ExitCode::from(1);
+            }
+        }
         Cmd::Remove { ids, dry_run, yes, json } => {
             let mut ids = ids;
             if !dry_run && !yes {
@@ -141,11 +193,16 @@ fn main() -> ExitCode {
                             r.id,
                             r.size_bytes.map(human).unwrap_or("its space".into())
                         ),
-                        "removed" => println!(
-                            "removed  {}  {path}  (free space +{})",
-                            r.id,
-                            r.freed_bytes.map(|b| human(b.max(0) as u64)).unwrap_or("?".into())
-                        ),
+                        "removed" => {
+                            println!(
+                                "removed  {}  {path}  (free space +{})",
+                                r.id,
+                                r.freed_bytes.map(|b| human(b.max(0) as u64)).unwrap_or("?".into())
+                            );
+                            if let Some(d) = &r.saved {
+                                println!("  its git-ignored files were copied to {} first: sparekit restore {} puts it back", tilde(d), r.id);
+                            }
+                        }
                         "would-remove" => println!("would remove  {}  {path}", r.id),
                         other => println!(
                             "{other}  {}  {path}: {}",

@@ -1,0 +1,243 @@
+//! Putting back what sparekit removed, from the removal log.
+//!
+//! A worktree comes back from its branch (`git worktree add`), with the git-ignored files
+//! sparekit copied out; its build folders don't. Android emulators and images come back
+//! from the Trash while they are still in it. A simulator or runtime deleted with simctl
+//! can't come back: Xcode makes or downloads it again.
+
+use crate::config::Config;
+use crate::git;
+use crate::state::State;
+use crate::util::{iso, now_secs, tilde};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::fs;
+use std::path::PathBuf;
+
+/// One removal from the log that hasn't been restored.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Removed {
+    pub id: String,
+    /// When it was removed (ISO 8601, as in the log).
+    pub time: String,
+    /// worktree, sim-device, sim-runtime, android-avd or android-image.
+    pub kind: String,
+    pub name: String,
+    pub path: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<(PathBuf, PathBuf)>,
+    /// Whether restore can bring it back now, and if not, why.
+    pub restorable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why_not: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RestoreResult {
+    pub id: String,
+    /// restored, refused or failed.
+    pub outcome: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// What came back and what didn't, in plain words.
+    pub notes: Vec<String>,
+}
+
+fn s(v: &Value, k: &str) -> Option<String> {
+    v.get(k).and_then(Value::as_str).map(str::to_string)
+}
+
+/// Removals in the log that weren't restored since, newest first.
+pub fn removed(cfg: &Config) -> Result<Vec<Removed>, String> {
+    let f = State::new(&cfg.state_dir).dir().join("log.jsonl");
+    let text = match fs::read_to_string(&f) {
+        Ok(t) => t,
+        Err(_) => return Ok(vec![]),
+    };
+    let entries: Vec<Value> = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    let restored: Vec<(String, String)> = entries
+        .iter()
+        .filter(|e| s(e, "outcome").as_deref() == Some("restored"))
+        .filter_map(|e| Some((s(e, "id")?, s(e, "removed_at")?)))
+        .collect();
+    let mut out = Vec::new();
+    for e in entries.iter().filter(|e| s(e, "outcome").as_deref() == Some("removed")) {
+        let (Some(id), Some(time)) = (s(e, "id"), s(e, "time")) else { continue };
+        if restored.contains(&(id.clone(), time.clone())) {
+            continue;
+        }
+        let kind = s(e, "kind").unwrap_or_else(|| "worktree".into());
+        let path = s(e, "path").map(PathBuf::from);
+        let moves: Vec<(PathBuf, PathBuf)> = e
+            .get("moves")
+            .and_then(|m| serde_json::from_value(m.clone()).ok())
+            .unwrap_or_default();
+        let mut r = Removed {
+            name: s(e, "name")
+                .or_else(|| path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()))
+                .unwrap_or_else(|| id.clone()),
+            id,
+            time,
+            kind,
+            path,
+            repo: s(e, "repo").map(PathBuf::from),
+            branch: s(e, "branch"),
+            head: s(e, "head"),
+            saved: s(e, "saved").map(PathBuf::from),
+            moves,
+            restorable: false,
+            why_not: None,
+        };
+        r.why_not = why_not(&r);
+        r.restorable = r.why_not.is_none();
+        out.push(r);
+    }
+    out.reverse();
+    Ok(out)
+}
+
+fn why_not(r: &Removed) -> Option<String> {
+    match r.kind.as_str() {
+        "worktree" => {
+            let path = r.path.as_ref()?;
+            if fs::symlink_metadata(path).is_ok() {
+                return Some(format!("something is already at {}", tilde(path)));
+            }
+            let Some(repo) = &r.repo else { return Some("the log doesn't name its repo".into()) };
+            if !repo.is_dir() {
+                return Some(format!("its repo {} is gone", tilde(repo)));
+            }
+            let branch_ok = r
+                .branch
+                .as_ref()
+                .is_some_and(|b| git::ok(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}")]));
+            let head_ok = r
+                .head
+                .as_ref()
+                .is_some_and(|h| !h.is_empty() && git::ok(repo, &["cat-file", "-e", &format!("{h}^{{commit}}")]));
+            if !branch_ok && !head_ok {
+                return Some("neither its branch nor its last commit is in the repo any more".into());
+            }
+            None
+        }
+        "sim-device" => Some("xcrun simctl delete can't be undone: make a new simulator in Xcode (Window > Devices and Simulators)".into()),
+        "sim-runtime" => Some("xcrun simctl runtime delete can't be undone: download it again in Xcode (Settings > Components)".into()),
+        _ if r.moves.is_empty() => Some("the log doesn't say where it was moved".into()),
+        _ => {
+            for (from, to) in &r.moves {
+                if fs::symlink_metadata(to).is_err() {
+                    return Some(format!("{} isn't in the Trash any more", tilde(to)));
+                }
+                if fs::symlink_metadata(from).is_ok() {
+                    return Some(format!("something is already at {}", tilde(from)));
+                }
+            }
+            None
+        }
+    }
+}
+
+/// Restore removals by id: the newest unrestored removal of each id.
+pub fn restore(cfg: &Config, ids: &[String], via: &str) -> Result<Vec<RestoreResult>, String> {
+    let state = State::new(&cfg.state_dir);
+    let _lock = state.try_lock()?;
+    let all = removed(cfg)?;
+    let mut out = Vec::new();
+    for id in ids {
+        let id = id.trim();
+        let mut res = RestoreResult { id: id.into(), outcome: "refused".into(), path: None, reason: None, notes: vec![] };
+        let Some(r) = all.iter().find(|r| r.id == id) else {
+            res.reason = Some("nothing removed by sparekit with this id is waiting to be restored".into());
+            out.push(res);
+            continue;
+        };
+        res.path = r.path.clone();
+        // Check again now: the list above may be a moment old.
+        if let Some(w) = why_not(r) {
+            res.reason = Some(w);
+            out.push(res);
+            continue;
+        }
+        let done = if r.kind == "worktree" { restore_worktree(r, &mut res.notes) } else { restore_moves(r) };
+        match done {
+            Ok(()) => res.outcome = "restored".into(),
+            Err(e) => {
+                res.outcome = "failed".into();
+                res.reason = Some(e);
+            }
+        }
+        if res.outcome == "restored" {
+            let entry = json!({
+                "time": iso(now_secs()), "via": via, "id": r.id, "outcome": "restored",
+                "removed_at": r.time, "kind": r.kind, "path": r.path, "notes": res.notes,
+            });
+            if let Err(e) = state.append_log(&entry) {
+                eprintln!("sparekit: {e}");
+            }
+        }
+        out.push(res);
+    }
+    Ok(out)
+}
+
+fn restore_worktree(r: &Removed, notes: &mut Vec<String>) -> Result<(), String> {
+    let path = r.path.as_ref().ok_or("no path")?;
+    let repo = r.repo.as_ref().ok_or("no repo")?;
+    let p = path.to_string_lossy().into_owned();
+    let branch = r
+        .branch
+        .as_ref()
+        .filter(|b| git::ok(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}")]));
+    match branch {
+        Some(b) => {
+            git::run(repo, &["worktree", "add", &p, b])?;
+            notes.push(format!("Checked out branch {b} again."));
+        }
+        None => {
+            let h = r.head.as_deref().ok_or("no commit to restore")?;
+            git::run(repo, &["worktree", "add", "--detach", &p, h])?;
+            notes.push(match &r.branch {
+                Some(b) => format!("Branch {b} is gone, so it's back at its last commit, detached."),
+                None => "Back at its last commit, detached, as it was.".into(),
+            });
+        }
+    }
+    if let Some(saved) = &r.saved {
+        if saved.is_dir() {
+            let (put, skipped) = crate::saved::put_back(saved, path)?;
+            notes.push(format!("Put back {put} git-ignored item(s) sparekit had copied out."));
+            if skipped > 0 {
+                notes.push(format!("Skipped {skipped} that the branch already has; the copy stays in {}.", tilde(saved)));
+            } else {
+                let _ = fs::remove_dir_all(saved);
+            }
+        } else {
+            notes.push(format!("The copy of its git-ignored files is gone from {}.", tilde(saved)));
+        }
+    }
+    notes.push("Build folders (node_modules, target, …) don't come back: build or install again.".into());
+    Ok(())
+}
+
+fn restore_moves(r: &Removed) -> Result<(), String> {
+    for (from, to) in &r.moves {
+        if let Some(parent) = from.parent() {
+            if !parent.is_dir() {
+                return Err(format!("{} is gone", tilde(parent)));
+            }
+        }
+        fs::rename(to, from).map_err(|e| format!("couldn't move {} back: {e}", tilde(to)))?;
+    }
+    Ok(())
+}
+

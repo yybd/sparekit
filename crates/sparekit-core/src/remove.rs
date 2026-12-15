@@ -33,6 +33,12 @@ pub struct ItemResult {
     /// Where things moved to the Trash went (Android emulators and images).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trashed: Vec<PathBuf>,
+    /// Where the worktree's git-ignored files that aren't build output were copied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved: Option<PathBuf>,
+    /// (from, to) for each move to the Trash, so restore can move it back.
+    #[serde(skip)]
+    pub moves: Vec<(PathBuf, PathBuf)>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -73,6 +79,8 @@ pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<
             freed_bytes: None,
             size_bytes: None,
             trashed: vec![],
+            saved: None,
+            moves: vec![],
         };
         if !seen.insert(id.clone()) {
             r.reason = Some("listed twice".into());
@@ -141,6 +149,25 @@ pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<
             continue;
         }
 
+        // Copy out what git would delete and no build brings back. No copy, no removal.
+        if !fresh.ignored_other.is_empty() {
+            if !fresh.keeps_copy {
+                r.reason = Some("not safe now: its git-ignored files are too large to keep a copy of".into());
+                log(&state, dry_run, &r, via, Some(old));
+                results.push(r);
+                continue;
+            }
+            match crate::saved::save(&cfg.state_dir, &id, now_secs(), &old.path, &fresh.ignored_other) {
+                Ok(d) => r.saved = Some(d),
+                Err(e) => {
+                    r.reason = Some(format!("couldn't copy its git-ignored files first: {e}"));
+                    log(&state, dry_run, &r, via, Some(old));
+                    results.push(r);
+                    continue;
+                }
+            }
+        }
+
         let before = free_bytes(&old.repo);
         let path = old.path.to_string_lossy().into_owned();
         // No --force: git refuses anything it would lose.
@@ -157,6 +184,9 @@ pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<
             Err(e) => {
                 r.outcome = "failed".into();
                 r.reason = Some(e);
+                if let Some(d) = r.saved.take() {
+                    let _ = std::fs::remove_dir_all(d); // The worktree is still there.
+                }
             }
         }
         log(&state, dry_run, &r, via, Some(old));
@@ -218,7 +248,8 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item
             std::thread::sleep(Duration::from_millis(300));
             let after = free_bytes(&probe);
             r.outcome = "removed".into();
-            r.trashed = moved;
+            r.trashed = moved.iter().map(|(_, to)| to.clone()).collect();
+            r.moves = moved;
             r.freed_bytes = match (before, after) {
                 (Some(b), Some(a)) => Some(a as i64 - b as i64),
                 _ => None,
@@ -248,6 +279,7 @@ fn log_item(state: &State, dry_run: bool, r: &ItemResult, via: &str, it: &Item) 
         "path": it.path,
         "method": it.method,
         "trashed": r.trashed,
+        "moves": r.moves,
         "size_bytes": r.size_bytes,
         "freed_bytes": r.freed_bytes,
     });
@@ -267,10 +299,12 @@ fn log(state: &State, dry_run: bool, r: &ItemResult, via: &str, w: Option<&crate
         "id": r.id,
         "outcome": r.outcome,
         "reason": r.reason,
+        "kind": "worktree",
         "path": w.map(|w| &w.path),
         "repo": w.map(|w| &w.repo),
         "branch": w.and_then(|w| w.branch.as_ref()),
         "head": w.map(|w| &w.head),
+        "saved": r.saved,
         "size_bytes": r.size_bytes,
         "freed_bytes": r.freed_bytes,
     });

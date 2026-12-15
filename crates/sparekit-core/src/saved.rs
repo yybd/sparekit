@@ -1,0 +1,88 @@
+//! Copies of a worktree's git-ignored files that aren't build output, kept in the state
+//! folder before the worktree is removed, so `restore` can put them back.
+
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+
+/// Copy `paths` (relative to `root`) into a new folder under `<state>/saved/`.
+/// On any error the partial copy is deleted and nothing is kept.
+pub fn save(state_dir: &Path, id: &str, stamp: u64, root: &Path, paths: &[String]) -> Result<PathBuf, String> {
+    let dst = state_dir.join("saved").join(format!("{id}-{stamp}"));
+    if dst.exists() {
+        return Err(format!("{} already exists", dst.display()));
+    }
+    let r = (|| {
+        fs::create_dir_all(&dst).map_err(|e| format!("can't create {}: {e}", dst.display()))?;
+        for p in paths {
+            if p.split('/').any(|c| c == ".." || c.is_empty()) {
+                return Err(format!("odd path from git: {p}"));
+            }
+            let to = dst.join(p);
+            if let Some(parent) = to.parent() {
+                fs::create_dir_all(parent).map_err(|e| format!("can't create {}: {e}", parent.display()))?;
+            }
+            copy_tree(&root.join(p), &to, false)?;
+        }
+        Ok(())
+    })();
+    match r {
+        Ok(()) => Ok(dst),
+        Err(e) => {
+            let _ = fs::remove_dir_all(&dst);
+            Err(e)
+        }
+    }
+}
+
+/// Copy a saved folder's contents back into `root`, never over a file that is there.
+/// Returns how many were put back and how many were skipped because something was there.
+pub fn put_back(saved: &Path, root: &Path) -> Result<(usize, usize), String> {
+    let mut put = 0;
+    let mut skipped = 0;
+    let mut stack = vec![PathBuf::new()];
+    while let Some(rel) = stack.pop() {
+        let from = saved.join(&rel);
+        let rd = fs::read_dir(&from).map_err(|e| format!("can't read {}: {e}", from.display()))?;
+        for e in rd.flatten() {
+            let rel = rel.join(e.file_name());
+            let to = root.join(&rel);
+            let m = fs::symlink_metadata(e.path()).map_err(|e| e.to_string())?;
+            if m.is_dir() && to.is_dir() {
+                stack.push(rel);
+            } else if fs::symlink_metadata(&to).is_ok() {
+                skipped += 1;
+            } else {
+                if let Some(parent) = to.parent() {
+                    fs::create_dir_all(parent).map_err(|e| format!("can't create {}: {e}", parent.display()))?;
+                }
+                copy_tree(&e.path(), &to, true)?;
+                put += 1;
+            }
+        }
+    }
+    Ok((put, skipped))
+}
+
+/// Files, folders and symlinks (copied as links, never followed).
+fn copy_tree(from: &Path, to: &Path, keep_existing: bool) -> Result<(), String> {
+    let m = fs::symlink_metadata(from).map_err(|e| format!("can't read {}: {e}", from.display()))?;
+    if keep_existing && fs::symlink_metadata(to).is_ok() {
+        return Ok(());
+    }
+    let ft = m.file_type();
+    if ft.is_symlink() {
+        let target = fs::read_link(from).map_err(|e| e.to_string())?;
+        symlink(&target, to).map_err(|e| format!("can't link {}: {e}", to.display()))
+    } else if ft.is_dir() {
+        fs::create_dir_all(to).map_err(|e| format!("can't create {}: {e}", to.display()))?;
+        for e in fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
+            copy_tree(&e.path(), &to.join(e.file_name()), keep_existing)?;
+        }
+        Ok(())
+    } else if ft.is_file() {
+        fs::copy(from, to).map(|_| ()).map_err(|e| format!("can't copy {}: {e}", from.display()))
+    } else {
+        Ok(()) // sockets and fifos: nothing to keep
+    }
+}

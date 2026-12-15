@@ -117,3 +117,23 @@ pub fn allocated_all(paths: &[PathBuf]) -> Vec<(u64, Vec<Part>)> {
     });
     out.into_inner().unwrap()
 }
+
+/// Allocated bytes of `paths` (files or folders) under `root`, without following symlinks.
+/// None as soon as the total passes `limit`, or when one can't be read.
+pub fn allocated_capped(root: &Path, paths: &[String], limit: u64) -> Option<u64> {
+    let mut total = 0u64;
+    let mut stack: Vec<PathBuf> = paths.iter().map(|p| root.join(p)).collect();
+    while let Some(p) = stack.pop() {
+        let m = fs::symlink_metadata(&p).ok()?;
+        total += m.blocks() * 512;
+        if total > limit {
+            return None;
+        }
+        if m.is_dir() {
+            for e in fs::read_dir(&p).ok()?.flatten() {
+                stack.push(e.path());
+            }
+        }
+    }
+    Some(total)
+}

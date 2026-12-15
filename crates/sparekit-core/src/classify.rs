@@ -64,6 +64,10 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
             }
         }
     }
+    if !w.ignored_other.is_empty() {
+        w.ignored_bytes = crate::size::allocated_capped(p, &w.ignored_other, ctx.cfg.save_limit_bytes);
+        w.keeps_copy = w.ignored_bytes.is_some();
+    }
 
     let refs = default_refs(&f.repo);
     if let Some((merged, how, ahead, into)) = merged(p, &refs) {
@@ -161,11 +165,11 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         }
     }
 
-    verdict(&mut w);
+    verdict(&mut w, ctx.cfg.save_limit_bytes);
     w
 }
 
-fn verdict(w: &mut Worktree) {
+fn verdict(w: &mut Worktree, save_limit: u64) {
     let mut b = Vec::new();
     match w.dirty {
         None => b.push("couldn't check for uncommitted changes".to_string()),
@@ -211,12 +215,23 @@ fn verdict(w: &mut Worktree) {
     if !w.ignored_other.is_empty() {
         let shown: Vec<&str> = w.ignored_other.iter().take(8).map(String::as_str).collect();
         let more = w.ignored_other.len().saturating_sub(shown.len());
-        w.notes.push(format!(
-            "Removing it also deletes git-ignored files that aren't build output, which nothing \
-             brings back: {}{}",
+        let list = format!(
+            "{}{}",
             shown.join(", "),
             if more > 0 { format!(" and {more} more") } else { String::new() }
-        ));
+        );
+        if w.keeps_copy {
+            w.notes.push(format!(
+                "It has git-ignored files that aren't build output. sparekit copies them out \
+                 before removing it, and `sparekit restore` puts them back: {list}"
+            ));
+        } else {
+            b.push(format!(
+                "git-ignored files that aren't build output, over {} MB, too large to keep a \
+                 copy of, and no build brings them back: {list}",
+                save_limit / (1024 * 1024)
+            ));
+        }
     }
     w.removable = b.is_empty();
     w.blockers = b;

@@ -79,10 +79,17 @@ pub struct Worktree {
     /// What the size is made of, largest first.
     #[serde(default)]
     pub parts: Vec<Part>,
-    /// Git-ignored files that aren't build output (`.env`, local settings): removal deletes
-    /// them too, and nothing brings them back.
+    /// Git-ignored files that aren't build output (`.env`, local settings): `git worktree
+    /// remove` deletes them too, and no build brings them back.
     #[serde(default)]
     pub ignored_other: Vec<String>,
+    /// Their allocated size; None when it is over the copy limit or couldn't be measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignored_bytes: Option<u64>,
+    /// sparekit copies them out before removing, and `sparekit restore` puts them back.
+    /// False with a non-empty `ignored_other` means they are too large, and the worktree is kept.
+    #[serde(default)]
+    pub keeps_copy: bool,
     pub removable: bool,
     /// Why it isn't removable. Empty when it is.
     pub blockers: Vec<String>,
@@ -108,6 +115,9 @@ pub struct ScanReport {
     pub scanned_at_iso: String,
     pub roots: Vec<PathBuf>,
     pub recent_days: u32,
+    /// Git-ignored files that aren't build output are copied out up to this size.
+    #[serde(default)]
+    pub save_limit_bytes: u64,
     pub worktrees: Vec<Worktree>,
     /// Simulators, emulators, their images and runtimes, and VMs.
     #[serde(default)]

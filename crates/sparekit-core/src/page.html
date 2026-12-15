@@ -163,7 +163,7 @@ const T = {
       "No process is working inside it, and no open agent session holds it.",
       "Git hasn't locked it, and its commits are on a branch.",
       "Removal uses `git worktree remove`, never `--force`. The branch and its commits stay.",
-      "What it costs: build folders have to be rebuilt or downloaded again, and git-ignored files that aren't build output are gone for good. Each row shows both.",
+      "What it costs: build folders have to be rebuilt or downloaded again. Git-ignored files that aren't build output (`.env`, local settings) are copied out first, and `sparekit restore` brings the worktree back with them. Over {limit} of them, the worktree is kept.",
       "Sizes count blocks shared between worktrees more than once. A removal reports the free space it measured."
     ],
     thWorktree: "Worktree", thSize: "Size", thStatus: "Status", thBranch: "Branch", thWhy: "Why", thId: "ID",
@@ -171,7 +171,7 @@ const T = {
     st_removable: "Safe to remove", st_uncommitted: "Uncommitted work", st_inuse: "In use", st_session: "Open session",
     st_recent: "Recently used", st_locked: "Locked", st_kept: "Kept",
     merged: "merged", notMerged: "{n} not merged",
-    whyClean: "Clean, the branch stays", whyIgnored: "Also deletes {n} git-ignored file(s) that aren't build output",
+    whyClean: "Clean, the branch stays", whyIgnored: "Clean; {n} git-ignored file(s) that aren't build output are copied out first",
     b_dirtyUnknown: "couldn't check for uncommitted changes",
     b_dirty: "{n} uncommitted or untracked change(s)",
     b_procDesktop: "a Claude Code session of the desktop app is working inside it (pid {pid})",
@@ -188,7 +188,9 @@ const T = {
     n_archived: "Its Claude desktop session is archived.",
     n_leaseMissing: "The Claude desktop app lists a session holding it, which sparekit can't find.",
     ifRemoved: "If you remove it", whyKept: "Why it's kept", madeOf: "What it's made of",
-    comesBack: "comes back: {x}", lost: "Gone for good: git-ignored files that aren't build output: {list}", more: " and {n} more",
+    comesBack: "comes back: {x}", lost: "Git-ignored files that aren't build output, too large to keep a copy of, and no build brings them back: {list}",
+    saved: "Copied out before removal, and `sparekit restore` puts them back: git-ignored files that aren't build output: {list}",
+    b_ignored: "{n} git-ignored file(s) that aren't build output, over {limit}: too large to keep a copy of", more: " and {n} more",
     k_branch: "Branch", k_merged: "Merged", k_dirty: "Uncommitted", k_procs: "Processes inside", k_session: "Session",
     k_touched: "Last touched", k_source: "Made by", k_repo: "Repo",
     v_branchStays: "{b}, stays with all its commits", v_detached: "(detached HEAD)",
@@ -299,7 +301,7 @@ const T = {
       "אף תהליך לא עובד בתוכו, ואף סשן פתוח של סוכן לא מחזיק בו.",
       "git לא נעל אותו, והקומיטים שלו נמצאים על ענף.",
       "ההסרה נעשית עם `git worktree remove`, אף פעם לא עם `--force`. הענף וכל הקומיטים שלו נשארים.",
-      "המחיר: את תיקיות הבנייה צריך לבנות או להוריד מחדש, וקבצים ש-git מתעלם מהם ואינם תוצרי בנייה נמחקים לתמיד. כל שורה מראה את שניהם.",
+      "המחיר: את תיקיות הבנייה צריך לבנות או להוריד מחדש. קבצים ש-git מתעלם מהם ואינם תוצרי בנייה (`.env`, הגדרות מקומיות) מועתקים קודם, ו-`sparekit restore` מחזיר את ה-worktree יחד איתם. אם הם יותר מ-{limit}, ה-worktree נשמר.",
       "הגדלים סופרים יותר מפעם אחת בלוקים שמשותפים לכמה worktrees. הסרה מדווחת כמה מקום התפנה בפועל."
     ],
     thWorktree: "worktree", thSize: "גודל", thStatus: "מצב", thBranch: "ענף", thWhy: "למה", thId: "מזהה",
@@ -307,7 +309,7 @@ const T = {
     st_removable: "אפשר להסיר", st_uncommitted: "עבודה שלא נשמרה", st_inuse: "בשימוש", st_session: "סשן פתוח",
     st_recent: "בשימוש לאחרונה", st_locked: "נעול", st_kept: "נשמר",
     merged: "ממוזג", notMerged: "{n} לא ממוזגים",
-    whyClean: "נקי, הענף נשאר", whyIgnored: "ימחק גם {n} קבצים ש-git מתעלם מהם ואינם תוצרי בנייה",
+    whyClean: "נקי, הענף נשאר", whyIgnored: "נקי; {n} קבצים ש-git מתעלם מהם ואינם תוצרי בנייה יועתקו קודם",
     b_dirtyUnknown: "לא הצלחתי לבדוק אם יש בו שינויים שלא נשמרו",
     b_dirty: "{n} שינויים שלא נשמרו או קבצים שלא נוספו ל-git",
     b_procDesktop: "סשן של Claude Code מאפליקציית הדסקטופ עובד בתוכו (pid {pid})",
@@ -324,7 +326,9 @@ const T = {
     n_archived: "הסשן שלו באפליקציית הדסקטופ נמצא בארכיון.",
     n_leaseMissing: "אפליקציית הדסקטופ רושמת שסשן מחזיק בו, אבל sparekit לא מצא את הסשן.",
     ifRemoved: "אם תסיר אותו", whyKept: "למה הוא נשמר", madeOf: "ממה הוא מורכב",
-    comesBack: "איך חוזר: {x}", lost: "נמחק לתמיד: קבצים ש-git מתעלם מהם ואינם תוצרי בנייה: {list}", more: " ועוד {n}",
+    comesBack: "איך חוזר: {x}", lost: "קבצים ש-git מתעלם מהם ואינם תוצרי בנייה, גדולים מכדי לשמור עותק, ושום בנייה לא מחזירה אותם: {list}",
+    saved: "מועתקים לפני ההסרה, ו-`sparekit restore` מחזיר אותם: קבצים ש-git מתעלם מהם ואינם תוצרי בנייה: {list}",
+    b_ignored: "{n} קבצים ש-git מתעלם מהם ואינם תוצרי בנייה, יותר מ-{limit}: גדולים מכדי לשמור עותק", more: " ועוד {n}",
     k_branch: "ענף", k_merged: "ממוזג", k_dirty: "שינויים שלא נשמרו", k_procs: "תהליכים בתוכו", k_session: "סשן",
     k_touched: "נגעו בו לאחרונה", k_source: "נוצר על ידי", k_repo: "ריפו",
     v_branchStays: "{b}, נשאר עם כל הקומיטים", v_detached: "(HEAD מנותק)",
@@ -512,6 +516,7 @@ function blockers(w) {
   if (w.locked != null) b.push(w.locked ? t("b_lockedR", { r: w.locked }) : t("b_locked"));
   if (w.detached && w.merged !== true) b.push(t("b_detached"));
   if (!w.head) b.push(t("b_noHead"));
+  if (w.ignored_other.length && !w.keeps_copy) b.push(t("b_ignored", { n: w.ignored_other.length, limit: human(data.report.save_limit_bytes || 104857600) }));
   return b;
 }
 function notesFor(w) {
@@ -628,7 +633,7 @@ function render() {
   renderTabs(r);
 
   $("rulesTitle").textContent = t("rules_" + tab + "_title");
-  const rules = (T[lang]["rules_" + tab] || T.en["rules_" + tab]).map(x => x.replace("{d}", r.recent_days));
+  const rules = (T[lang]["rules_" + tab] || T.en["rules_" + tab]).map(x => x.replace("{d}", r.recent_days).replace("{limit}", human(r.save_limit_bytes || 104857600)));
   $("rules").replaceChildren(...rules.map(x => el("li", {}, rich(x))));
   const src = tab === "wt" ? sources(r) : tab === "dev" ? sourcesDev(r) : sourcesVm(r);
   $("sources").replaceChildren(...src.map(x => el("li", {}, x)));
@@ -743,7 +748,9 @@ function detail(w) {
   box.append(parts);
   if (w.ignored_other.length) {
     const list = w.ignored_other.slice(0, 12).join(", ") + (w.ignored_other.length > 12 ? t("more", { n: w.ignored_other.length - 12 }) : "");
-    box.append(el("div", { class: "lost", style: "margin-bottom:10px" }, t("lost", { list })));
+    box.append(w.keeps_copy
+      ? el("div", { class: "sub", style: "margin-bottom:10px" }, rich(t("saved", { list })))
+      : el("div", { class: "lost", style: "margin-bottom:10px" }, t("lost", { list })));
   }
   const kv = el("div", { class: "kv" });
   const add = (k, v) => v != null && v !== "" && kv.append(el("div", {}, t(k)), el("div", {}, v));
