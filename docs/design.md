@@ -15,10 +15,7 @@ deletion log, the last scan and a lock, and every surface sits on top of that co
 
 **The desktop app (planned).** One app runs everything: the engine, the scheduled scans
 and the MCP server that agents connect to. Its window *is* the live page (`page.html`),
-the same file `sparekit serve` shows, in a native window instead of a browser tab, so
-there is one interface to keep. Removal and restore stay where they are today, in the
-core, behind the same confirmation rules; the page gains buttons only through the core's
-`remove`/`restore` with the user confirming in the app itself. Not started.
+so there is one interface to keep. The plan is in "The desktop app" below.
 
 State lives in `~/Library/Application Support/sparekit/`: `last-scan.json`, `log.jsonl`,
 `lock`, and `saved/<id>-<time>/`, the copied-out ignored files of removed worktrees.
@@ -147,6 +144,90 @@ words them in English and the page in any language.
 - **The recheck** looks again right before removal and refuses if the item changed state,
   was used, or is now kept. The command that removes it is built from that fresh look,
   never from the saved scan.
+
+## The desktop app
+
+**Status: proposed, waiting for the owner's OK. Nothing is built.**
+
+### The shell: Tauri 2
+
+A new crate, `crates/sparekit-app`, links `sparekit-core` and opens the page in the
+system's own web view (WKWebView on macOS, WebView2 on Windows). No JavaScript build, no
+second UI.
+
+| Option | For | Against |
+|---|---|---|
+| **Tauri 2** (proposed) | Rust, like the core; window, menu bar item, bundle, signing and a Windows installer in one tool; the same shell later on Windows | a large dependency tree in `Cargo.lock` |
+| `wry` + `tao` directly | fewer crates | bundling, menu bar and installer by hand |
+| Swift app around the CLI | smallest on macOS | a second language, and nothing of it carries to Windows |
+| Electron | familiar | ships a browser to show one page |
+
+The app crate stays out of the workspace's `default-members`, so `cargo build` and
+`cargo test` for the CLI and the MCP server stay as fast as today.
+
+### The window
+
+- The app calls the core's `web::start`, as `sparekit serve` does, and opens the window on
+  that `http://127.0.0.1:<port>/`. The page, its API and its protections (loopback only,
+  the `Host` check, the rescan header) stay exactly the same.
+- The page gets **no access to the app's native side**: Tauri gives a page loaded from a
+  URL no commands unless they are granted, and none are. The window doesn't leave its own
+  address; any other link opens in the browser.
+- **Read-only in the first version**, as the page is today. Removing and restoring from the
+  app come later and only like this: the page asks the app for ids, the app shows a
+  *native* dialog built by the core from a fresh dry run, and only the user's answer there
+  calls `remove`. The HTTP API never gets a remove.
+
+### Scans on a timer
+
+A full scan of the test Mac takes 70 to 85 seconds, almost all of it system time spent
+walking build folders. Every 5 minutes, that is about a quarter of a core all day, which
+is fine for a page someone is watching and wrong for an app that is always there. So:
+
+- every **5 minutes while the window is open**, as today;
+- every **hour when only the menu bar item is there**;
+- right away from "Scan now", and when the window opens on a scan older than 5 minutes.
+
+### The menu bar item
+
+Its title is the total that is safe to remove ("189 GB"). Its menu: how many items that is
+and when they were measured, Open sparekit, Scan now, Copy the Claude Code command, Quit.
+Nothing in it removes anything. It reads `last-scan.json`, so a scan by the CLI or an agent
+updates it too. English or Hebrew, by the system's language.
+
+Closing the window leaves the app in the menu bar, without a Dock icon; Quit ends it. It
+doesn't start at login in the first version.
+
+### The MCP server
+
+Agents start an MCP server themselves, as a process they talk to over stdio, so the app
+can't *be* that process. It ships it: `sparekit-mcp` and the `sparekit` CLI sit inside the
+bundle, next to the app's own binary, at the same version as the engine.
+
+- The page's "connect" line shows the bundled server's real path, with a copy button:
+  `claude mcp add --scope user sparekit -- /Applications/sparekit.app/Contents/MacOS/sparekit-mcp`.
+  The app doesn't edit any agent's settings itself.
+- **One page and one timer.** Today every agent session that scans starts its own page, on
+  its own port, with its own 5-minute scans. With the app running, the MCP server gives
+  the app's link and starts nothing. The app writes its address to `page.json` in the state
+  folder; the server checks that a sparekit page with the same state folder really answers
+  there before using it, and otherwise starts its own as today. It checks on every call, so
+  quitting the app doesn't leave a dead link.
+- Removal through the MCP keeps asking as it does now (elicitation, or the system dialog),
+  and works with the app closed.
+
+### What the first version leaves out
+
+- Removing and restoring from the window, starting at login, automatic updates.
+- A public release. The first build is for this machine, signed ad hoc. A release needs a
+  Developer ID signature and notarization, which is a separate step. It can't go in the Mac
+  App Store: the sandbox forbids `lsof`, `simctl` and reading other apps' folders.
+- macOS may ask once whether sparekit may read other apps' data (Docker's and OrbStack's
+  folders): it asks per app, and an app isn't covered by what the terminal was allowed.
+- An app opened from Finder doesn't see the shell's variables, so a custom `ANDROID_HOME`
+  isn't known to it; the default SDK folder is.
+
+Windows is not part of this; what it needs is in [windows.md](windows.md).
 
 ## Open questions
 - Default scan roots: v0 uses `~/Developer`, `~/Projects`, `~/code` and `~/src`, if they
