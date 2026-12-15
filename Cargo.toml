@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/sparekit-core", "crates/sparekit", "crates/sparekit-mcp"]
+members = ["crates/sparekit-core", "crates/sparekit", "crates/sparekit-mcp", "crates/sparekit-app"]
+# The app pulls in Tauri; `cargo build` and `cargo test` leave it out unless asked (-p sparekit-app).
+default-members = ["crates/sparekit-core", "crates/sparekit", "crates/sparekit-mcp"]
 
 [workspace.package]
 version = "0.0.0"
@@ -8,3 +10,9 @@ edition = "2021"
 license = "MIT"
 repository = "https://github.com/yybd/sparekit"
 publish = false
+
+# Cargo strips procedural macros too, and the `strip` of Xcode 27 leaves them misaligned:
+# the loader refuses them and the build fails with "can't find crate". Only build-time
+# code is affected by this; the binaries we ship are still stripped.
+[profile.release.build-override]
+strip = false

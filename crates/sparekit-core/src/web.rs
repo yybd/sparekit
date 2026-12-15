@@ -367,6 +367,35 @@ mod tests {
     }
 
     #[test]
+    fn the_timer_rests_while_the_app_is_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::new(dir.path());
+        let old = now_secs() - 600;
+        let r = crate::ScanReport {
+            scanned_at: old,
+            roots: vec![dir.path().to_path_buf()],
+            ..Default::default()
+        };
+        state.save_scan(&r).unwrap();
+        let cfg = Config::isolated(dir.path().to_path_buf());
+        let app = start(&cfg, 0, Duration::from_secs(3600)).unwrap();
+        app.announce().unwrap();
+        // Overdue by its own clock, but the app's page answers.
+        let other = start(&cfg, 0, Duration::from_secs(60)).unwrap();
+        thread::sleep(Duration::from_secs(2));
+        assert_eq!(state.load_scan().unwrap().scanned_at, old);
+        // Asked for, it scans all the same.
+        other.rescan();
+        for _ in 0..100 {
+            if state.load_scan().unwrap().scanned_at > old {
+                return;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        panic!("no scan when asked");
+    }
+
+    #[test]
     fn paths_with_spaces_are_quoted() {
         assert_eq!(shell_word("/Applications/sparekit.app/x"), "/Applications/sparekit.app/x");
         assert_eq!(shell_word("/My Apps/it's"), "'/My Apps/it'\\''s'");

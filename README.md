@@ -86,6 +86,11 @@ with their tool's own clean command; general cleaners such as
 - `sparekit-mcp` offers the same `scan`, `explain`, `remove` and `restore` to coding agents over MCP.
   Its first scan starts the live page, and the agent is told to give you the link.
 
+- **The desktop app** (macOS, first version) shows the same page in its own window, keeps the
+  scan fresh, and puts the total that is safe to remove in the menu bar. The MCP server and
+  the CLI are inside it, and while it runs, agents get the link to its page. It only
+  shows; it never deletes.
+
 The plan and the safety rules are in [docs/design.md](docs/design.md).
 
 ## Using it
@@ -106,6 +111,9 @@ cargo install --path crates/sparekit-mcp
 claude mcp add --scope user sparekit -- ~/.cargo/bin/sparekit-mcp
 ```
 
+With the desktop app, copy the command from its menu bar item instead: it points to the
+server inside the app.
+
 State (the last scan, the removal log, the lock, and copies of git-ignored files from
 removed worktrees under `saved/`) lives in
 `~/Library/Application Support/sparekit/`, or wherever `SPAREKIT_STATE_DIR` points.
@@ -118,6 +126,17 @@ rustup default stable
 cargo build --release   # target/release/sparekit and sparekit-mcp
 cargo test              # every test builds its own throwaway repos in a temp dir
 ```
+
+The desktop app is built separately, because it needs Tauri:
+
+```bash
+cargo install tauri-cli --version '^2' --locked
+crates/sparekit-app/build-app.sh      # target/release/bundle/macos/sparekit.app
+cargo test -p sparekit-app
+```
+
+It is signed for this machine only (ad hoc), not notarized. Move it to `/Applications`
+before you connect an agent to the server inside it: the command holds the app's path.
 
 ## License
 

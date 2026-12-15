@@ -1,0 +1,16 @@
+[package]
+name = "sparekit-app"
+description = "The desktop app: the live page in a window, the scans on a timer, a menu bar item"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+sparekit-core = { path = "../sparekit-core" }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+sys-locale = "0.3"

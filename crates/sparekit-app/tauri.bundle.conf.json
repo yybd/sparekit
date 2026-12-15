@@ -1,0 +1,5 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/sparekit-mcp", "binaries/sparekit"]
+  }
+}

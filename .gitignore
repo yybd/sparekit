@@ -1,2 +1,4 @@
 /target
 .DS_Store
+/crates/sparekit-app/binaries/
+/crates/sparekit-app/gen/

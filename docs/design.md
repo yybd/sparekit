@@ -7,15 +7,15 @@ classify it, how to explain it, and how to remove it safely. A shared core keeps
 deletion log, the last scan and a lock, and every surface sits on top of that core.
 
 ```
- sparekit (CLI, --json)    sparekit-mcp (MCP, stdio)    [later: desktop app]
+ sparekit (CLI, --json)    sparekit-mcp (MCP, stdio)       the desktop app 
             \                       |                       /
              +----------- sparekit-core (Rust) -----------+
                        modules · scan · log · lock
 ```
 
-**The desktop app (planned).** One app runs everything: the engine, the scheduled scans
+**The desktop app.** One app runs everything: the engine, the scheduled scans
 and the MCP server that agents connect to. Its window *is* the live page (`page.html`),
-so there is one interface to keep. The plan is in "The desktop app" below.
+so there is one interface to keep. The details are in "The desktop app" below.
 
 State lives in `~/Library/Application Support/sparekit/`: `last-scan.json`, `log.jsonl`,
 `lock`, and `saved/<id>-<time>/`, the copied-out ignored files of removed worktrees.
@@ -147,7 +147,8 @@ words them in English and the page in any language.
 
 ## The desktop app
 
-**Status: proposed, waiting for the owner's OK. Nothing is built.**
+**Status: approved by the owner on 2026-12-15; a first macOS version is built**
+(`crates/sparekit-app`, built with `build-app.sh`). It is read-only and not released.
 
 ### The shell: Tauri 2
 
@@ -157,7 +158,7 @@ second UI.
 
 | Option | For | Against |
 |---|---|---|
-| **Tauri 2** (proposed) | Rust, like the core; window, menu bar item, bundle, signing and a Windows installer in one tool; the same shell later on Windows | a large dependency tree in `Cargo.lock` |
+| **Tauri 2** (chosen) | Rust, like the core; window, menu bar item, bundle, signing and a Windows installer in one tool; the same shell later on Windows | a large dependency tree in `Cargo.lock` |
 | `wry` + `tao` directly | fewer crates | bundling, menu bar and installer by hand |
 | Swift app around the CLI | smallest on macOS | a second language, and nothing of it carries to Windows |
 | Electron | familiar | ships a browser to show one page |
@@ -222,6 +223,9 @@ bundle, next to the app's own binary, at the same version as the engine.
 - A public release. The first build is for this machine, signed ad hoc. A release needs a
   Developer ID signature and notarization, which is a separate step. It can't go in the Mac
   App Store: the sandbox forbids `lsof`, `simctl` and reading other apps' folders.
+- The menu bar item opens on a click, but not through the accessibility press action (seen
+  with System Events), so VoiceOver may not open it. The same commands should also be in
+  the app's own menu.
 - macOS may ask once whether sparekit may read other apps' data (Docker's and OrbStack's
   folders): it asks per app, and an app isn't covered by what the terminal was allowed.
 - An app opened from Finder doesn't see the shell's variables, so a custom `ANDROID_HOME`
