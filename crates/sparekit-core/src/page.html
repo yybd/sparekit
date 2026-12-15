@@ -66,17 +66,26 @@
   .kv { display: grid; grid-template-columns: 150px 1fr; gap: 3px 12px; }
   .kv > div:nth-child(odd) { color: var(--muted); }
   .cmd { display: flex; gap: 8px; align-items: center; background: var(--bg); border: 1px solid var(--line);
-    border-radius: 6px; padding: 8px 10px; overflow-x: auto; }
-  .cmd code { flex: 1; white-space: nowrap; }
+    border-radius: 6px; padding: 8px 10px; }
+  .cmd code { flex: 1; min-width: 0; white-space: nowrap; overflow-x: auto; }
+  .cmd.wrap { align-items: flex-start; }
+  .cmd.wrap code { white-space: pre-wrap; font-family: inherit; }
+  .cmd button { flex: none; }
+  .how { margin: 14px 0 6px; font-size: 14px; }
+  .how + .sub { margin: 0 0 8px; }
   .err { color: var(--bad); }
-  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 4px 0 16px; overflow-x: auto; }
-  .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none;
-    padding: 9px 14px 8px; color: var(--muted); white-space: nowrap; }
-  .tabs button:hover { color: var(--ink); }
-  .tabs button.on { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
-  .tabs .n { display: inline-block; margin-inline-start: 6px; font-weight: 400; font-size: 12px; color: var(--muted);
-    background: var(--dim-bg); border-radius: 999px; padding: 0 8px; }
-  .tabs .ok { color: var(--ok); background: var(--ok-bg); }
+  .tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 4px 0 16px; }
+  .tabs button { display: flex; flex-direction: column; align-items: stretch; gap: 4px; text-align: start;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+    box-shadow: inset 0 3px 0 transparent; }
+  .tabs button:hover { border-color: var(--muted); }
+  .tabs button.on { border-color: var(--ink); box-shadow: inset 0 3px 0 var(--ink); }
+  .tabs .tt { font-weight: 600; font-size: 15px; }
+  .tabs .td { color: var(--muted); font-size: 12px; line-height: 1.35; min-height: 2.7em; }
+  .tabs .big { font-size: 20px; font-weight: 600; color: var(--muted); margin-top: 4px; }
+  .tabs .big.ok { color: var(--ok); }
+  .tabs .big small { font-size: 12px; font-weight: 400; margin-inline-start: 4px; }
+  .tabs .n { color: var(--muted); font-size: 12px; }
   .needed { color: var(--held); background: var(--held-bg); }
   .shown { color: var(--dim); background: var(--dim-bg); }
   .facts { margin: 4px 0 10px; }
@@ -121,8 +130,15 @@
 
   <section class="panel" id="removeBox" hidden>
     <h2 data-t="removeTitle"></h2>
-    <p class="sub" style="margin-top:0" data-t="removeText"></p>
-    <div class="cmd" dir="ltr"><code id="cmd"></code><button id="copy" data-t="copy"></button></div>
+    <p class="sub" style="margin-top:0" id="removeText"></p>
+    <h3 class="how" data-t="howAgent"></h3>
+    <p class="sub" data-t="howAgentText"></p>
+    <div class="cmd wrap" dir="auto"><code id="prompt"></code><button data-copy="prompt" data-t="copy"></button></div>
+    <h3 class="how" data-t="howTerminal"></h3>
+    <p class="sub" data-t="howTerminalText"></p>
+    <div class="cmd" dir="ltr"><code id="cmd"></code><button data-copy="cmd" data-t="copy"></button></div>
+    <p class="sub" style="margin-top:12px"><span data-t="mcpSetup"></span></p>
+    <div class="cmd" dir="ltr"><code id="mcpAdd">claude mcp add --scope user sparekit -- ~/.cargo/bin/sparekit-mcp</code><button data-copy="mcpAdd" data-t="copy"></button></div>
   </section>
 
   <section class="panel" id="notesBox" hidden>
@@ -198,9 +214,18 @@ const T = {
     no_procs: "Couldn't list running processes, so nothing is marked removable.",
     no_desktop: "The Claude desktop app's registry couldn't be used, so its worktrees go by the recency rule.",
     removeTitle: "Remove the safe ones",
-    removeText: "This page never deletes anything. Run this in a terminal: it rechecks each worktree, shows what each one costs, and asks before it removes.",
+    removeText: "This page never deletes anything. Either way below, each worktree is rechecked right before removal, you see what it costs, and nothing goes until you confirm.",
+    howAgent: "Ask your agent", howAgentText: "Paste this into Claude Code, or any client that has the sparekit MCP:",
+    howTerminal: "Or in a terminal", howTerminalText: "Copy and run:",
+    mcpSetup: "The agent doesn't have sparekit yet? Add it once, then start a new session:",
+    prompt_wt: "Use sparekit to remove the {n} worktree(s) it found safe to remove: {ids}. Before removing, show me what each one holds and what removing it costs, and remove only what I confirm.",
+    prompt_dev: "Use sparekit to remove the {n} item(s) it found safe to remove: {ids}. Before removing, show me what each one holds, what removing it costs and how it comes back, and remove only what I confirm.",
     nothing: "Nothing here.", firstScan: "No scan yet. One is starting.", stopped: "The sparekit page server stopped.",
-    tabSafe: "{size} safe", tab_wt: "Worktrees", tab_dev: "Simulators & emulators", tab_vm: "Virtual machines",
+    tabSafe: "safe to remove", tabNone: "nothing to remove", tabShown: "shown only", tabTotal: "{n} · {size} in all",
+    tab_wt: "Worktrees", tab_dev: "Simulators & emulators", tab_vm: "Virtual machines",
+    tabd_wt: "Copies of your repos that coding agents left behind",
+    tabd_dev: "iOS simulators and runtimes, Android emulators and system images",
+    tabd_vm: "Docker, Colima, Lima and the like: measured, never removed",
     rules_dev_title: "When a simulator or emulator is safe to remove", rules_vm_title: "Virtual machines",
     rules_dev: [
       "A simulator or emulator is kept while it is running, and for {d} days after it was last used.",
@@ -259,7 +284,7 @@ const T = {
     s_vm: "{name} ({path}): measured, never removed", s_vmMissing: "{name} ({path}): not on this machine",
     s_devRecent: "Simulators, emulators and runtimes used in the last {d} days are kept",
     s_devOff: "Simulators, emulators and VMs weren't part of this scan.",
-    removeTextDev: "This page never deletes anything. Run this in a terminal: it rechecks each one, shows what each costs, and asks before it removes.",
+    removeTextDev: "This page never deletes anything. Either way below, each item is rechecked right before removal, you see what it costs, and nothing goes until you confirm. Android emulators and images go to the Trash: the space comes back when you empty it.",
     nothingVm: "No virtual machine found."
   },
   he: {
@@ -337,9 +362,18 @@ const T = {
     no_procs: "לא הצלחתי לרשום את התהליכים שרצים, ולכן שום worktree לא מסומן כבטוח להסרה.",
     no_desktop: "לא הצלחתי להשתמש ברישום של אפליקציית הדסקטופ, ולכן ה-worktrees שלה נבחנים לפי כלל הזמן.",
     removeTitle: "הסרת מה שבטוח להסיר",
-    removeText: "הדף הזה אף פעם לא מוחק. הרץ את הפקודה בטרמינל: היא בודקת כל worktree מחדש, מראה מה כל אחד עולה, ושואלת לפני שהיא מסירה.",
+    removeText: "הדף הזה אף פעם לא מוחק. בכל אחת משתי הדרכים שלמטה, כל worktree נבדק שוב רגע לפני ההסרה, רואים מה הוא עולה, ושום דבר לא נמחק בלי אישור שלך.",
+    howAgent: "לבקש מהסוכן", howAgentText: "הדבק את זה ב-Claude Code, או בכל לקוח שמותקן בו ה-MCP של sparekit:",
+    howTerminal: "או בטרמינל", howTerminalText: "העתק והרץ:",
+    mcpSetup: "ל-sparekit עוד אין גישה לסוכן? הוסף אותו פעם אחת, ופתח סשן חדש:",
+    prompt_wt: "השתמש ב-sparekit כדי להסיר את {n} ה-worktrees שהוא מצא שבטוח להסיר: {ids}. לפני ההסרה הראה לי מה יש בכל אחד ומה עולה להסיר אותו, והסר רק מה שאאשר.",
+    prompt_dev: "השתמש ב-sparekit כדי להסיר את {n} הפריטים שהוא מצא שבטוח להסיר: {ids}. לפני ההסרה הראה לי מה יש בכל אחד, מה עולה להסיר אותו ואיך הוא חוזר, והסר רק מה שאאשר.",
     nothing: "אין כאן כלום.", firstScan: "עוד אין סריקה. סריקה מתחילה עכשיו.", stopped: "שרת הדף של sparekit נעצר.",
-    tabSafe: "{size} אפשר להסיר", tab_wt: "worktrees", tab_dev: "סימולטורים ואמולטורים", tab_vm: "מכונות וירטואליות",
+    tabSafe: "אפשר להסיר", tabNone: "אין מה להסיר", tabShown: "מוצג בלבד", tabTotal: "{n} · {size} בסך הכול",
+    tab_wt: "worktrees", tab_dev: "סימולטורים ואמולטורים", tab_vm: "מכונות וירטואליות",
+    tabd_wt: "עותקים של הריפו שסוכני קוד השאירו אחריהם",
+    tabd_dev: "סימולטורים ו-runtimes של iOS, אמולטורים ו-system images של אנדרואיד",
+    tabd_vm: "Docker, Colima, Lima ודומיהם: נמדדים, אף פעם לא מוסרים",
     rules_dev_title: "מתי מותר להסיר סימולטור או אמולטור", rules_vm_title: "מכונות וירטואליות",
     rules_dev: [
       "סימולטור או אמולטור נשמר כל עוד הוא רץ, ועוד {d} ימים אחרי השימוש האחרון בו.",
@@ -398,7 +432,7 @@ const T = {
     s_vm: "{name} ‏({path}): נמדד, אף פעם לא מוסר", s_vmMissing: "{name} ‏({path}): לא קיים במחשב הזה",
     s_devRecent: "סימולטורים, אמולטורים ו-runtimes שהיו בשימוש ב-{d} הימים האחרונים נשמרים",
     s_devOff: "סימולטורים, אמולטורים ומכונות וירטואליות לא נכללו בסריקה הזו.",
-    removeTextDev: "הדף הזה אף פעם לא מוחק. הרץ את הפקודה בטרמינל: היא בודקת כל פריט מחדש, מראה מה כל אחד עולה, ושואלת לפני שהיא מסירה.",
+    removeTextDev: "הדף הזה אף פעם לא מוחק. בכל אחת משתי הדרכים שלמטה, כל פריט נבדק שוב רגע לפני ההסרה, רואים מה הוא עולה, ושום דבר לא נמחק בלי אישור שלך. אמולטורים ו-images של אנדרואיד עוברים לפח: המקום מתפנה כשמרוקנים אותו.",
     nothingVm: "לא נמצאה מכונה וירטואלית."
   }
 };
@@ -563,8 +597,14 @@ function renderTabs(r) {
     const size = all.reduce((a, x) => a + (x[1] || 0), 0);
     const remSize = rem.reduce((a, x) => a + (x[1] || 0), 0);
     return el("button", { class: tab === k ? "on" : "", "data-tab": k, role: "tab", "aria-selected": String(tab === k) },
-      t("tab_" + k), el("span", { class: "n" }, all.length + " · " + human(size)),
-      rem.length ? el("span", { class: "n ok" }, t("tabSafe", { size: human(remSize) })) : null);
+      el("span", { class: "tt" }, t("tab_" + k)),
+      el("span", { class: "td" }, t("tabd_" + k)),
+      k === "vm"
+        ? el("span", { class: "big" }, human(size), el("small", {}, t("tabShown")))
+        : rem.length
+          ? el("span", { class: "big ok" }, human(remSize), el("small", {}, t("tabSafe")))
+          : el("span", { class: "big" }, "0", el("small", {}, t("tabNone"))),
+      el("span", { class: "n" }, t("tabTotal", { n: all.length, size: human(size) })));
   }));
 }
 
@@ -611,9 +651,10 @@ function filterButtons(list, statusOf) {
   for (const [k, n] of Object.entries(counts)) fb.push(el("button", { class: f === k ? "on" : "", "data-f": k }, t("st_" + k) + " " + n));
   $("filters").replaceChildren(...fb);
 }
-function removeBox(ids, textKey) {
+function removeBox(ids, textKey, promptKey) {
   $("removeBox").hidden = !ids.length;
-  $("removeBox").querySelector("p").textContent = t(textKey);
+  $("removeText").textContent = t(textKey);
+  $("prompt").textContent = t(promptKey, { n: ids.length, ids: ids.join(", ") });
   $("cmd").textContent = "sparekit remove " + ids.join(" ");
 }
 
@@ -638,7 +679,7 @@ function renderWorktrees(r) {
     if (open.has(w.id)) rows.push(detail(w));
   }
   $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 6, class: "empty" }, t("nothing")))]));
-  removeBox(r.worktrees.filter(w => w.removable).map(w => w.id), "removeText");
+  removeBox(r.worktrees.filter(w => w.removable).map(w => w.id), "removeText", "prompt_wt");
 }
 
 function renderItems(r) {
@@ -662,7 +703,7 @@ function renderItems(r) {
   }
   const empty = tab === "vm" && !list.length ? t("nothingVm") : t("nothing");
   $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 6, class: "empty" }, empty))]));
-  removeBox(list.filter(i => i.removable).map(i => i.id), "removeTextDev");
+  removeBox(list.filter(i => i.removable).map(i => i.id), "removeTextDev", "prompt_dev");
 }
 
 function itemDetail(i) {
@@ -765,9 +806,10 @@ $("rescan").addEventListener("click", async () => {
   clearTimeout(timer);
   timer = setTimeout(load, 800);
 });
-$("copy").addEventListener("click", () => navigator.clipboard.writeText($("cmd").textContent).then(() => {
-  $("copy").textContent = t("copied"); setTimeout(() => $("copy").textContent = t("copy"), 1500);
-}));
+for (const b of document.querySelectorAll("[data-copy]")) b.addEventListener("click", () =>
+  navigator.clipboard.writeText($(b.dataset.copy).textContent.replace(/[\u2066-\u2069]/g, "")).then(() => {
+    b.textContent = t("copied"); setTimeout(() => b.textContent = t("copy"), 1500);
+  }));
 applyStatic();
 load();
 </script>
