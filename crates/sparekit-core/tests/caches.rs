@@ -113,8 +113,13 @@ fn build_folder_of_a_repo_worked_on_recently_is_kept() {
     let fx = fx();
     let r = fx.repo("fresh");
     let s = fx.scan();
-    assert!(!s.items.iter().any(|i| i.kind == "build-dir"), "not listed: {:?}", s.items);
+    let it = fx.item(&s, "build-dir", &r.join("node_modules"));
+    assert!(!it.removable);
+    assert_eq!(codes(it), ["repo_recent"]);
+    assert!(it.size_bytes.unwrap_or(0) > 0, "listed with its size");
     assert_eq!(s.scope.devices.caches.repos_recent, 1);
+    let rep = remove(&fx.cfg, std::slice::from_ref(&it.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused");
     assert!(r.join("node_modules/pkg/index.js").is_file());
 }
 

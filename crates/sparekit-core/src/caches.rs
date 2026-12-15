@@ -63,10 +63,10 @@ pub fn discover(ctx: &Ctx, scope: &mut CacheScope) -> Vec<(Item, Option<PathBuf>
     let repos = repos(cfg);
     scope.repos_checked = repos.len();
     for repo in &repos {
-        // A repo worked on recently keeps its build folders: don't walk or measure them.
+        // A repo worked on recently keeps its build folders (`build_item` says so), but they
+        // are listed with their size: they are often the largest thing on the disk.
         if recent(ctx.now, repo_touched(repo), cfg.build_stale_days, "repo_recent").is_some() {
             scope.repos_recent += 1;
-            continue;
         }
         let mut dirs = Vec::new();
         build_dirs(repo, BUILD_DEPTH, &mut dirs);

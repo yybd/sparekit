@@ -129,7 +129,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             None => "Xcode's DerivedData: not set".into(),
         });
         sources.push(format!(
-            "Build folders (node_modules, target, .build…) of {} MB or more in {} repo(s) under the folders above; the {} worked on in the last {} days keep theirs and aren't listed; kept too if a process works in the repo or git tracks anything in them",
+            "Build folders (node_modules, target, .build…) of {} MB or more in {} repo(s) under the folders above; the {} worked on in the last {} days keep theirs; kept too if a process works in the repo or git tracks anything in them",
             c.min_build_bytes / (1024 * 1024),
             c.repos_checked,
             c.repos_recent,

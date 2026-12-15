@@ -298,7 +298,7 @@ pub struct CacheScope {
     pub xcode_found: bool,
     pub build_roots: Vec<PathBuf>,
     pub repos_checked: usize,
-    /// Repos worked on within `build_stale_days`: their build folders are kept and not listed.
+    /// Repos worked on within `build_stale_days`: their build folders are listed as kept.
     #[serde(default)]
     pub repos_recent: usize,
     pub build_stale_days: u32,

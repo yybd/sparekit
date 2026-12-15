@@ -62,7 +62,8 @@ with their tool's own clean command; general cleaners such as
   - **Android system images**, kept while an emulator boots from them;
   - **VMs** (Colima, Lima, Docker Desktop, OrbStack, Podman, Parallels, UTM), shown and never removed;
   - **build folders** (`node_modules`, `target`, `.build`, `.venv`…) of repos nobody worked
-    on in the last 30 days, if git ignores them and tracks nothing in them;
+    on in the last 30 days, if git ignores them and tracks nothing in them (the others are
+    listed with their size and kept);
   - **Xcode DerivedData** per project, kept for 7 days after it was last built, and **device
     support** files, the newest of each platform kept;
   - **package caches** (Homebrew, npm, pnpm, Yarn, CocoaPods, pip, uv, Go, Gradle, Cargo),

@@ -264,8 +264,8 @@ Windows is not part of this; what it needs is in [windows.md](windows.md).
 
 - Only main checkouts are walked (a folder with a `.git` directory), up to 4 folders deep,
   never into a nested repo or worktree; agent worktrees are the worktree module's.
-- Repos worked on in the last 30 days are counted and skipped, not measured: on the test
-  Mac that was 127 of 200 build folders, and measuring them doubled the scan time.
+- Build folders of repos worked on in the last 30 days are listed as kept, with their size.
+  They used to be skipped to save scan time, which hid the largest folders on the test Mac.
 - Build folders under 20 MB aren't listed.
 - Package caches stay report-only: each tool's own clean command knows what is in use,
   and sparekit can't.
