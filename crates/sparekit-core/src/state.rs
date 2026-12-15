@@ -37,10 +37,14 @@ impl State {
     }
 
     pub fn save_scan(&self, r: &ScanReport) -> Result<(), String> {
+        self.write("last-scan.json", &serde_json::to_string_pretty(r).map_err(|e| e.to_string())?)
+    }
+
+    /// Replace a file in the state folder in one step, so nobody reads half of it.
+    pub(crate) fn write(&self, name: &str, text: &str) -> Result<(), String> {
         self.ensure()?;
-        let tmp = self.dir.join("last-scan.json.tmp");
-        let dst = self.dir.join("last-scan.json");
-        let text = serde_json::to_string_pretty(r).map_err(|e| e.to_string())?;
+        let tmp = self.dir.join(format!("{name}.tmp"));
+        let dst = self.dir.join(name);
         fs::write(&tmp, text).map_err(|e| format!("can't write {}: {e}", tmp.display()))?;
         fs::rename(&tmp, &dst).map_err(|e| format!("can't write {}: {e}", dst.display()))
     }

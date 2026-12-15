@@ -10,14 +10,18 @@ use crate::state::State;
 use crate::util::{free_bytes, now_secs};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_PORT: u16 = 7311;
 const PAGE: &str = include_str!("page.html");
+
+/// Where the desktop app says its page is, in the state folder: `{"url", "id"}`.
+const ANNOUNCED: &str = "page.json";
 
 #[derive(Default)]
 struct Status {
@@ -27,8 +31,102 @@ struct Status {
     every_secs: u64,
 }
 
-/// Start the page in background threads. Returns its URL. Tries `port`, then any free port.
-pub fn start(cfg: &Config, port: u16, every: Duration) -> Result<String, String> {
+enum Wake {
+    /// The user asked for a scan.
+    Scan,
+    /// The time between scans changed.
+    Reschedule,
+}
+
+/// A running page: its address, and its scans.
+pub struct Page {
+    url: String,
+    id: String,
+    state_dir: PathBuf,
+    status: Arc<Mutex<Status>>,
+    tx: Sender<Wake>,
+}
+
+impl Page {
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    /// Scan now, whatever the timer says.
+    pub fn rescan(&self) {
+        ask_scan(&self.status, &self.tx);
+    }
+
+    pub fn scanning(&self) -> bool {
+        self.status.lock().unwrap().scanning
+    }
+
+    /// Change the time between scans. A last scan older than that is due at once.
+    pub fn set_every(&self, every: Duration) {
+        self.status.lock().unwrap().every_secs = every.as_secs().max(60);
+        let _ = self.tx.send(Wake::Reschedule);
+    }
+
+    /// Make this the page other sparekit processes point to, instead of their own.
+    pub fn announce(&self) -> Result<(), String> {
+        let text = json!({"url": self.url, "id": self.id}).to_string();
+        State::new(&self.state_dir).write(ANNOUNCED, &text)
+    }
+
+    /// Take the announcement back, unless another page has replaced it.
+    pub fn withdraw(&self) {
+        if read_announced(&self.state_dir).is_some_and(|(_, id)| id == self.id) {
+            let _ = std::fs::remove_file(self.state_dir.join(ANNOUNCED));
+        }
+    }
+}
+
+fn ask_scan(status: &Mutex<Status>, tx: &Sender<Wake>) {
+    status.lock().unwrap().scanning = true;
+    let _ = tx.send(Wake::Scan);
+}
+
+fn read_announced(state_dir: &Path) -> Option<(String, String)> {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(state_dir.join(ANNOUNCED)).ok()?).ok()?;
+    Some((v.get("url")?.as_str()?.to_string(), v.get("id")?.as_str()?.to_string()))
+}
+
+/// The desktop app's page, if it really answers now: what listens on that port must know
+/// the id written in the state folder. A leftover file or another program doesn't count.
+pub fn announced(state_dir: &Path) -> Option<String> {
+    let (url, id) = read_announced(state_dir)?;
+    let port: u16 = url.strip_prefix("http://127.0.0.1:")?.strip_suffix('/')?.parse().ok()?;
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(500)).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+    write!(s, "GET /api/id HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").ok()?;
+    let mut reply = String::new();
+    s.take(4096).read_to_string(&mut reply).ok()?;
+    let (head, body) = reply.split_once("\r\n\r\n")?;
+    (head.starts_with("HTTP/1.1 200 ") && body == id).then_some(url)
+}
+
+/// The command that connects Claude Code to the MCP server that came with this program,
+/// or to the one `cargo install` puts in place.
+pub fn mcp_command() -> String {
+    let server = std::env::current_exe()
+        .ok()
+        .map(|e| e.with_file_name("sparekit-mcp"))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| home().join(".cargo/bin/sparekit-mcp"));
+    format!("claude mcp add --scope user sparekit -- {}", shell_word(&server.to_string_lossy()))
+}
+
+fn shell_word(s: &str) -> String {
+    if s.chars().all(|c| c.is_alphanumeric() || "/._-+@".contains(c)) {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
+/// Start the page in background threads. Tries `port`, then any free port.
+pub fn start(cfg: &Config, port: u16, every: Duration) -> Result<Page, String> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .or_else(|_| TcpListener::bind(("127.0.0.1", 0)))
         .map_err(|e| format!("can't open a local port: {e}"))?;
@@ -36,59 +134,92 @@ pub fn start(cfg: &Config, port: u16, every: Duration) -> Result<String, String>
         .local_addr()
         .map_err(|e| e.to_string())?
         .port();
-    let every = every.as_secs().max(60);
     let status = Arc::new(Mutex::new(Status {
-        every_secs: every,
+        every_secs: every.as_secs().max(60),
         ..Default::default()
     }));
-    let (tx, rx) = mpsc::channel::<()>();
+    let (tx, rx) = mpsc::channel::<Wake>();
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let page = Page {
+        url: format!("http://127.0.0.1:{port}/"),
+        id: format!("{}-{nanos}", std::process::id()),
+        state_dir: cfg.state_dir.clone(),
+        status: status.clone(),
+        tx: tx.clone(),
+    };
 
     let scan_cfg = cfg.clone();
     let st = status.clone();
-    thread::spawn(move || {
-        let state = State::new(&scan_cfg.state_dir);
-        let mut wait = match state.load_scan() {
-            Ok(r) => every.saturating_sub(now_secs().saturating_sub(r.scanned_at)),
-            Err(_) => 0,
-        };
-        loop {
-            if wait > 0 {
-                st.lock().unwrap().next_scan_at = now_secs() + wait;
-                match rx.recv_timeout(Duration::from_secs(wait)) {
-                    Ok(()) | Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => return,
-                }
-            }
-            while rx.try_recv().is_ok() {}
-            st.lock().unwrap().scanning = true;
-            let roots = state
-                .load_scan()
-                .ok()
-                .map(|r| r.roots)
-                .filter(|r| !r.is_empty())
-                .unwrap_or_else(Config::default_roots);
-            let result = scan(&scan_cfg, &roots);
-            let mut s = st.lock().unwrap();
-            s.scanning = false;
-            s.last_error = result.err();
-            wait = every;
-        }
-    });
+    let my_id = page.id.clone();
+    thread::spawn(move || scan_loop(&scan_cfg, &my_id, &st, &rx));
 
     let state_dir = cfg.state_dir.clone();
+    let id = page.id.clone();
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let _ = handle(stream, port, &status, &tx, &State::new(&state_dir));
+            let _ = handle(stream, port, &id, &status, &tx, &State::new(&state_dir));
         }
     });
-    Ok(format!("http://127.0.0.1:{port}/"))
+    Ok(page)
+}
+
+/// Scan when asked, and when the last scan, whoever made it, is older than the interval.
+fn scan_loop(cfg: &Config, my_id: &str, st: &Mutex<Status>, rx: &Receiver<Wake>) {
+    let state = State::new(&cfg.state_dir);
+    // When this loop last scanned (or left it to the app), so a failing scan isn't
+    // retried at once.
+    let mut tried = 0;
+    loop {
+        let scanned = state.load_scan().map(|r| r.scanned_at).unwrap_or(0);
+        let now = now_secs();
+        let wait = {
+            let mut s = st.lock().unwrap();
+            // A clock that went back must not push the next scan far away.
+            let due = scanned.max(tried).min(now) + s.every_secs;
+            s.next_scan_at = due;
+            due.saturating_sub(now)
+        };
+        let asked = match rx.recv_timeout(Duration::from_secs(wait)) {
+            Ok(Wake::Scan) => true,
+            Ok(Wake::Reschedule) => continue,
+            Err(RecvTimeoutError::Timeout) => false,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        if !asked {
+            let newer = state.load_scan().map(|r| r.scanned_at).unwrap_or(0);
+            if newer > scanned {
+                continue;
+            }
+            // The desktop app keeps the scan fresh: one timer for the whole machine.
+            let other = read_announced(&cfg.state_dir).is_some_and(|(_, id)| id != my_id);
+            if other && announced(&cfg.state_dir).is_some() {
+                tried = now_secs();
+                continue;
+            }
+        }
+        st.lock().unwrap().scanning = true;
+        let roots = state
+            .load_scan()
+            .ok()
+            .map(|r| r.roots)
+            .filter(|r| !r.is_empty())
+            .unwrap_or_else(Config::default_roots);
+        let result = scan(cfg, &roots);
+        tried = now_secs();
+        // Requests made during the scan were answered by it; a new interval is read above.
+        while rx.try_recv().is_ok() {}
+        let mut s = st.lock().unwrap();
+        s.scanning = false;
+        s.last_error = result.err();
+    }
 }
 
 fn handle(
     mut s: TcpStream,
     port: u16,
+    id: &str,
     status: &Mutex<Status>,
-    tx: &Sender<()>,
+    tx: &Sender<Wake>,
     state: &State,
 ) -> std::io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(2)))?;
@@ -124,6 +255,7 @@ fn handle(
     }
     match (method, path) {
         ("GET", "/") => respond(&mut s, "200 OK", "text/html; charset=utf-8", PAGE),
+        ("GET", "/api/id") => respond(&mut s, "200 OK", "text/plain", id),
         ("GET", "/api/state") => {
             let report: Value = state
                 .load_scan()
@@ -139,6 +271,7 @@ fn handle(
                 "next_scan_at": st.next_scan_at,
                 "every_secs": st.every_secs,
                 "free_bytes": free_bytes(&home()),
+                "mcp_command": mcp_command(),
                 "report": report,
             });
             drop(st);
@@ -147,8 +280,7 @@ fn handle(
         // The custom header forces a CORS preflight, which this server never grants,
         // so no other web page can trigger a scan.
         ("POST", "/api/rescan") if marked => {
-            let _ = tx.send(());
-            status.lock().unwrap().scanning = true;
+            ask_scan(status, tx);
             respond(&mut s, "202 Accepted", "application/json", "{}")
         }
         _ => respond(&mut s, "404 Not Found", "text/plain", "not found"),
@@ -164,4 +296,77 @@ fn respond(s: &mut TcpStream, code: &str, ctype: &str, body: &str) -> std::io::R
          script-src 'unsafe-inline'; connect-src 'self'\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A page whose state folder already holds a fresh scan, so its timer never fires.
+    fn page(dir: &Path) -> Page {
+        let cfg = Config::isolated(dir.to_path_buf());
+        let r = crate::ScanReport { scanned_at: now_secs(), ..Default::default() };
+        State::new(dir).save_scan(&r).unwrap();
+        start(&cfg, 0, Duration::from_secs(3600)).unwrap()
+    }
+
+    #[test]
+    fn announced_only_while_the_page_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = page(dir.path());
+        assert_eq!(announced(dir.path()), None);
+        p.announce().unwrap();
+        assert_eq!(announced(dir.path()).as_deref(), Some(p.url()));
+        p.withdraw();
+        assert_eq!(announced(dir.path()), None);
+    }
+
+    #[test]
+    fn a_leftover_announcement_is_not_trusted() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = page(dir.path());
+        // Right port, another page's id: what a file left by an earlier run looks like.
+        let stale = json!({"url": p.url(), "id": "1-1"}).to_string();
+        std::fs::write(dir.path().join(ANNOUNCED), stale).unwrap();
+        assert_eq!(announced(dir.path()), None);
+        // Not this page's file, so withdrawing leaves it alone.
+        p.withdraw();
+        assert!(dir.path().join(ANNOUNCED).exists());
+        // Never anything but this machine.
+        let away = json!({"url": "http://example.com:80/", "id": p.id}).to_string();
+        std::fs::write(dir.path().join(ANNOUNCED), away).unwrap();
+        assert_eq!(announced(dir.path()), None);
+    }
+
+    #[test]
+    fn a_shorter_interval_makes_an_old_scan_due() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = tempfile::tempdir().unwrap();
+        let cfg = Config::isolated(dir.path().to_path_buf());
+        let old = now_secs() - 600;
+        let r = crate::ScanReport {
+            scanned_at: old,
+            roots: vec![roots.path().to_path_buf()],
+            ..Default::default()
+        };
+        let state = State::new(dir.path());
+        state.save_scan(&r).unwrap();
+        let p = start(&cfg, 0, Duration::from_secs(3600)).unwrap();
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(state.load_scan().unwrap().scanned_at, old);
+        p.set_every(Duration::from_secs(300));
+        for _ in 0..100 {
+            if state.load_scan().unwrap().scanned_at > old {
+                return;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        panic!("no scan after the interval got shorter");
+    }
+
+    #[test]
+    fn paths_with_spaces_are_quoted() {
+        assert_eq!(shell_word("/Applications/sparekit.app/x"), "/Applications/sparekit.app/x");
+        assert_eq!(shell_word("/My Apps/it's"), "'/My Apps/it'\\''s'");
+    }
 }

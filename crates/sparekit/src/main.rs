@@ -118,13 +118,14 @@ fn main() -> ExitCode {
             }
         }
         Cmd::Serve { port, every, no_open } => {
-            let url = match sparekit_core::web::start(&cfg, port, Duration::from_secs(every.max(1) * 60)) {
-                Ok(u) => u,
+            let page = match sparekit_core::web::start(&cfg, port, Duration::from_secs(every.max(1) * 60)) {
+                Ok(p) => p,
                 Err(e) => return fail(&e),
             };
+            let url = page.url();
             println!("sparekit page: {url}  (Ctrl-C to stop)");
             if !no_open {
-                let _ = std::process::Command::new("open").arg(&url).status();
+                let _ = std::process::Command::new("open").arg(url).status();
             }
             loop {
                 std::thread::park();

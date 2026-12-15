@@ -918,6 +918,7 @@ async function load() {
     const key = d => JSON.stringify([d.report && d.report.scanned_at, d.scanning, d.last_error, d.next_scan_at]);
     const changed = !data || key(data) !== key(next);
     data = next;
+    if (data.mcp_command) $("mcpAdd").textContent = data.mcp_command;
     if (changed) render(); else $("free").textContent = human(data.free_bytes);
   } catch (e) {
     $("status").textContent = t("stopped");

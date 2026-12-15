@@ -21,7 +21,7 @@ struct Server {
     lines: Lines<StdinLock<'static>>,
     elicitation: bool,
     next_id: u64,
-    page: Option<String>,
+    page: Option<web::Page>,
 }
 
 fn main() {
@@ -141,10 +141,12 @@ impl Server {
             "restore" => self.restore(&args),
             _ => return text(format!("unknown tool {name}"), true),
         };
-        if name == "scan" && self.page.is_none() {
+        // The desktop app's page when it is open, looked up on every call; else our own.
+        let app = web::announced(&self.cfg.state_dir);
+        if name == "scan" && app.is_none() && self.page.is_none() {
             self.page = web::start(&self.cfg, web::DEFAULT_PORT, std::time::Duration::from_secs(300)).ok();
         }
-        if let Some(url) = &self.page {
+        if let Some(url) = app.or_else(|| self.page.as_ref().map(|p| p.url().to_string())) {
             let line = format!(
                 "\n\nLive page: {url}\nGive the user this link: it shows what was searched, what each worktree holds and what removing it costs, and it updates itself."
             );
