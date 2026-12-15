@@ -104,6 +104,11 @@ impl Config {
                     home.join("Library/Group Containers/HUAQ24HBR6.dev.orbstack/data"),
                 ),
                 ("podman".into(), home.join(".local/share/containers/podman/machine")),
+                ("parallels".into(), home.join("Parallels")),
+                (
+                    "utm".into(),
+                    home.join("Library/Containers/com.utmapp.UTM/Data/Documents"),
+                ),
             ],
             trash_dir: Some(home.join(".Trash")),
             save_limit_bytes: 100 * 1024 * 1024,

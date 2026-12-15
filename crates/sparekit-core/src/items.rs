@@ -6,7 +6,7 @@
 //! - Simulator runtimes (`simctl runtime delete`) and Android system images (to the Trash):
 //!   downloads. A runtime is kept while a simulator on it is running, has apps, or it was
 //!   used recently; an image is kept while an emulator uses it.
-//! - VMs (Colima, Lima, Docker Desktop, OrbStack, Podman): shown, never removed. Their disk
+//! - VMs (Colima, Lima, Docker Desktop, OrbStack, Podman, Parallels, UTM): shown, never removed. Their disk
 //!   holds every image, container and volume, and no outside look can tell what matters.
 
 use crate::config::Config;
@@ -567,10 +567,27 @@ fn vms(tool: &str, dir: &Path) -> Vec<(Item, Option<PathBuf>)> {
         "docker-desktop" => "Docker Desktop",
         "orbstack" => "OrbStack",
         "podman" => "Podman",
+        "parallels" => "Parallels",
+        "utm" => "UTM",
         other => other,
     };
+    // A whole computer, one bundle each, rather than a disk for containers.
+    let bundles: &[&str] = match tool {
+        "parallels" => &["pvm", "macvm"],
+        "utm" => &["utm"],
+        _ => &[],
+    };
     let mut targets: Vec<(String, PathBuf)> = Vec::new();
-    if matches!(tool, "colima" | "lima" | "podman") {
+    if !bundles.is_empty() {
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            let ours = p.extension().and_then(|x| x.to_str()).is_some_and(|x| bundles.contains(&x));
+            if ours && p.is_dir() {
+                targets.push((p.file_stem().unwrap_or_default().to_string_lossy().into_owned(), p));
+            }
+        }
+        targets.sort();
+    } else if matches!(tool, "colima" | "lima" | "podman") {
         for e in fs::read_dir(dir).into_iter().flatten().flatten() {
             let n = e.file_name().to_string_lossy().into_owned();
             if e.path().is_dir() && !n.starts_with('_') && !n.starts_with('.') {
@@ -588,8 +605,13 @@ fn vms(tool: &str, dir: &Path) -> Vec<(Item, Option<PathBuf>)> {
             it.name = if inst.is_empty() { label.to_string() } else { format!("{label} ({inst})") };
             it.path = Some(p.clone());
             it.method = "none".into();
-            it.blockers.push(Fact::new("vm_report_only", &[("tool", label.to_string())]));
-            it.loses.push(f("vm_everything"));
+            let (why, loses) = if bundles.is_empty() {
+                ("vm_report_only", "vm_everything")
+            } else {
+                ("vm_computer_report_only", "vm_computer")
+            };
+            it.blockers.push(Fact::new(why, &[("tool", label.to_string())]));
+            it.loses.push(f(loses));
             it.comes_back = f("cb_none");
             it.facts.push(Fact::new("vm_shrink", &[("tool", tool.to_string())]));
             (it, Some(p))
@@ -616,6 +638,7 @@ pub fn fact_en(x: &Fact) -> String {
         "devices_with_apps" => format!("simulators on it have apps installed: {}", a("names")),
         "not_deletable" => "simctl says it can't be deleted (it comes with Xcode)".into(),
         "no_trash" => "there is no Trash folder to move it to".into(),
+        "vm_computer_report_only" => format!("sparekit doesn't remove virtual machines: this {} one is a whole computer, with its system, apps and files", a("tool")),
         "vm_report_only" => format!(
             "sparekit doesn't remove virtual machines: the {} disk holds every image, container and volume",
             a("tool")
@@ -628,6 +651,7 @@ pub fn fact_en(x: &Fact) -> String {
             "the simulators on it stop working until it is back (none has apps): {}",
             a("names")
         ),
+        "vm_computer" => "the whole machine: its system, its apps and every file in it".into(),
         "vm_everything" => "every image, container and volume inside it".into(),
         "cb_device" => "Xcode can make a new simulator, but not this one's apps and data".into(),
         "cb_avd" => "Android Studio can make a new emulator, but not this one's data".into(),
@@ -674,6 +698,8 @@ pub fn fact_en(x: &Fact) -> String {
         "vm_shrink" => match a("tool").as_str() {
             "colima" => "to shrink it yourself: `docker system prune` frees space inside it; `colima delete` removes the VM and all in it".into(),
             "docker-desktop" => "to shrink it yourself: `docker system prune`, or Docker Desktop → Troubleshoot".into(),
+            "parallels" => "to shrink it yourself: Parallels Desktop → File → Free Up Disk Space; deleting old snapshots helps too".into(),
+            "utm" => "to shrink it yourself: shut it down, then UTM → the machine's settings → its drive → Reclaim Space".into(),
             _ => "to shrink it yourself: prune images and containers inside it with its own tool".into(),
         },
         other => other.to_string(),

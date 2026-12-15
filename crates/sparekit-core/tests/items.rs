@@ -379,6 +379,30 @@ fn vms_are_shown_and_never_removed() {
 }
 
 #[test]
+fn parallels_and_utm_machines_are_listed_one_by_one_and_never_removed() {
+    let mut fx = fx();
+    let (par, utm) = (fx.base.join("Parallels"), fx.base.join("UTM"));
+    for d in [par.join("Windows 11.pvm"), par.join("Sonoma.macvm"), par.join("notes"), utm.join("Linux.utm")] {
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("disk"), vec![3u8; 16 * 1024]).unwrap();
+    }
+    fs::write(utm.join("stray.utm"), "a file, not a machine").unwrap();
+    fx.cfg.vm_dirs = vec![("parallels".into(), par.clone()), ("utm".into(), utm)];
+    let r = fx.scan();
+    let mut names: Vec<_> = r.items.iter().filter(|i| i.kind == "vm").map(|i| i.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["Parallels (Sonoma)", "Parallels (Windows 11)", "UTM (Linux)"]);
+    let vm = fx.item(&r, "vm", "parallels:Windows 11");
+    assert!(!vm.removable);
+    assert_eq!(vm.method, "none");
+    assert_eq!(codes(&vm.blockers), ["vm_computer_report_only"]);
+    assert!(vm.size_bytes.unwrap() >= 16 * 1024);
+    let rep = remove(&fx.cfg, std::slice::from_ref(&vm.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused");
+    assert!(par.join("Windows 11.pvm/disk").exists());
+}
+
+#[test]
 fn dry_run_moves_nothing_and_logs_nothing() {
     let fx = fx();
     let r = fx.scan();

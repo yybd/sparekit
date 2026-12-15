@@ -265,7 +265,7 @@ const T = {
     tab_wt: "Worktrees", tab_dev: "Simulators & emulators", tab_vm: "Virtual machines",
     tabd_wt: "Copies of your repos that coding agents left behind",
     tabd_dev: "iOS simulators and runtimes, Android emulators and system images",
-    tabd_vm: "Docker, Colima, Lima and the like: measured, never removed",
+    tabd_vm: "Parallels, UTM, Docker, Colima and the like: measured, never removed",
     rules_dev_title: "When a simulator or emulator is safe to remove", rules_vm_title: "Virtual machines",
     tab_build: "Build output & caches",
     tabd_build: "Xcode DerivedData, build folders of idle repos, package caches",
@@ -333,6 +333,8 @@ const T = {
     f_devices_with_apps: "{n} simulator(s) on it have apps installed: {names}",
     f_not_deletable: "simctl says it can't be deleted (it comes with Xcode)",
     f_no_trash: "there is no Trash folder to move it to",
+    f_vm_computer_report_only: "sparekit doesn't remove virtual machines: this {tool} one is a whole computer, with its system, apps and files",
+    f_vm_computer: "the whole machine: its system, its apps and every file in it",
     f_vm_report_only: "sparekit doesn't remove virtual machines: the {tool} disk holds every image, container and volume",
     f_downloaded_only: "nothing of yours: only downloaded files",
     f_device_apps: "the simulator's {n} app(s) and everything they stored: {apps}",
@@ -353,6 +355,8 @@ const T = {
     f_trash_note: "goes to the Trash: the space comes back when you empty it",
     f_vm_shrink_colima: "to shrink it yourself: `docker system prune` frees space inside it; `colima delete` removes the VM and everything in it",
     "f_vm_shrink_docker-desktop": "to shrink it yourself: `docker system prune`, or Docker Desktop → Troubleshoot",
+    f_vm_shrink_parallels: "to shrink it yourself: Parallels Desktop → File → Free Up Disk Space; deleting old snapshots helps too",
+    f_vm_shrink_utm: "to shrink it yourself: shut it down, then UTM → the machine's settings → its drive → Reclaim Space",
     f_vm_shrink: "to shrink it yourself: prune images and containers inside it with its own tool",
     s_simctl_read: "iOS simulators and runtimes (`xcrun simctl`)", s_simctl_unavailable: "iOS simulators and runtimes (`xcrun simctl`): couldn't read",
     s_simctl_off: "iOS simulators: not on this machine",
@@ -459,7 +463,7 @@ const T = {
     tab_wt: "worktrees", tab_dev: "סימולטורים ואמולטורים", tab_vm: "מכונות וירטואליות",
     tabd_wt: "עותקים של הריפו שסוכני קוד השאירו אחריהם",
     tabd_dev: "סימולטורים ו-runtimes של iOS, אמולטורים ו-system images של אנדרואיד",
-    tabd_vm: "Docker, Colima, Lima ודומיהם: נמדדים, אף פעם לא מוסרים",
+    tabd_vm: "Parallels, UTM, Docker, Colima ודומיהם: נמדדים, אף פעם לא מוסרים",
     rules_dev_title: "מתי מותר להסיר סימולטור או אמולטור", rules_vm_title: "מכונות וירטואליות",
     tab_build: "תוצרי בנייה ו-caches",
     tabd_build: "DerivedData של Xcode, תיקיות בנייה של ריפו שלא נגעו בו, caches של חבילות",
@@ -527,6 +531,8 @@ const T = {
     f_devices_with_apps: "ב-{n} סימולטורים שמשתמשים בו מותקנות אפליקציות: {names}",
     f_not_deletable: "simctl אומר שאי אפשר למחוק אותו (הוא מגיע עם Xcode)",
     f_no_trash: "אין תיקיית פח להעביר אליה",
+    f_vm_computer_report_only: "sparekit לא מסיר מכונות וירטואליות: זו של {tool} היא מחשב שלם, עם המערכת, האפליקציות והקבצים שלו",
+    f_vm_computer: "המכונה כולה: המערכת, האפליקציות וכל קובץ שבה",
     f_vm_report_only: "sparekit לא מסיר מכונות וירטואליות: הדיסק של {tool} מחזיק כל image, container ו-volume",
     f_downloaded_only: "שום דבר שלך: רק קבצים שהורדו",
     f_device_apps: "{n} האפליקציות של הסימולטור וכל מה שהן שמרו: {apps}",
@@ -547,6 +553,8 @@ const T = {
     f_trash_note: "עובר לפח: המקום מתפנה כשמרוקנים אותו",
     f_vm_shrink_colima: "להקטנה בעצמך: `docker system prune` מפנה מקום בתוכה; `colima delete` מוחק את המכונה ואת כל מה שבה",
     "f_vm_shrink_docker-desktop": "להקטנה בעצמך: `docker system prune`, או Docker Desktop ← Troubleshoot",
+    f_vm_shrink_parallels: "להקטנה בעצמך: Parallels Desktop ← File ← Free Up Disk Space; גם מחיקת snapshots ישנים עוזרת",
+    f_vm_shrink_utm: "להקטנה בעצמך: לכבות אותה, ואז UTM ← הגדרות המכונה ← הכונן שלה ← Reclaim Space",
     f_vm_shrink: "להקטנה בעצמך: לנקות images ו-containers בתוכה עם הכלי שלה",
     s_simctl_read: "סימולטורים ו-runtimes של iOS ‏(`xcrun simctl`)", s_simctl_unavailable: "סימולטורים ו-runtimes של iOS ‏(`xcrun simctl`): לא הצלחתי לקרוא",
     s_simctl_off: "סימולטורים של iOS: לא קיימים במחשב הזה",
@@ -724,7 +732,7 @@ function itemStatus(i) {
   if (["booted", "emulator_running", "devices_booted", "procs_unknown", "procs_in_repo", "procs_unknown_repo"].includes(c)) return "inuse";
   if (c === "recent" || c === "repo_recent") return "recent";
   if (["used_by_avds", "devices_with_apps", "not_deletable", "newest_support", "not_ignored", "tracked_files"].includes(c)) return "needed";
-  if (c === "vm_report_only" || c === "cache_report_only") return "shown";
+  if (c === "vm_report_only" || c === "vm_computer_report_only" || c === "cache_report_only") return "shown";
   return "kept";
 }
 function howText(i) { return rich(t("how_" + i.method, { key: i.key })); }

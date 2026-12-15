@@ -59,7 +59,7 @@ with their tool's own clean command; general cleaners such as
   - **simulator runtimes**, kept while a simulator on them runs or has apps;
   - **Android emulators**, kept while running or recently used;
   - **Android system images**, kept while an emulator boots from them;
-  - **VMs** (Colima, Lima, Docker Desktop, OrbStack, Podman), shown and never removed;
+  - **VMs** (Colima, Lima, Docker Desktop, OrbStack, Podman, Parallels, UTM), shown and never removed;
   - **build folders** (`node_modules`, `target`, `.build`, `.venv`…) of repos nobody worked
     on in the last 30 days, if git ignores them and tracks nothing in them;
   - **Xcode DerivedData** per project, kept for 7 days after it was last built, and **device

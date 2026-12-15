@@ -25,7 +25,7 @@ State lives in `~/Library/Application Support/sparekit/`: `last-scan.json`, `log
 1. **Agent worktrees** (v0): `<repo>/.claude/worktrees/*`, `~/.cursor/worktrees`,
    `~/.codex/worktrees`, and any worktree that `git worktree list` reports under a scan root.
 2. **Simulators, emulators and VMs**: iOS simulators and runtimes, Android emulators and
-   system images, and VM disks (Colima, Lima, Docker Desktop, OrbStack, Podman). These are
+   system images, and VM disks (Colima, Lima, Docker Desktop, OrbStack, Podman, Parallels, UTM). These are
    the largest items that general cleaners only flag. See below.
 3. **Build output and caches**: Xcode's DerivedData and device support files, the build
    folders of repos nobody has worked on for a while, and package caches (shown with the
@@ -130,7 +130,7 @@ words them in English and the page in any language.
 | Simulator runtime | `xcrun simctl runtime list -j` | a simulator on it runs or has apps; used in the last N days; simctl says not deletable | `xcrun simctl runtime delete <id>` | nothing of yours: a download. Empty simulators on it stop working until it is back |
 | Android emulator | `~/.android/avd/*.ini` and `*.avd` | running (its `-avd` command line, or the pid in its lock file); used in the last N days | moved to the Trash with its `.ini` | its apps, their data, snapshots |
 | Android system image | `<sdk>/system-images/*/*/*` with a package file | an emulator boots from it | moved to the Trash | nothing of yours: a download |
-| VM | the tool's disk folder | always: shown only | never | every image, container and volume |
+| VM | the tool's disk folder; for Parallels and UTM each `*.pvm`, `*.macvm` or `*.utm` in their default folder | always: shown only | never | every image, container and volume; for Parallels and UTM the whole computer |
 
 - **Simulator sizes** are what simctl reports (`dataPathSize`); walking 100 GB of simulators
   on every scan would make the page's rescans too slow. Everything else is allocated blocks.
@@ -140,7 +140,8 @@ words them in English and the page in any language.
   installed (Android Studio doesn't install the command-line tools by default), and the
   Trash can be undone. The space comes back when the Trash is emptied, and the result says so.
 - **VMs are never removed.** Nothing outside a VM can tell which of its images, containers
-  and volumes matter. sparekit shows the size and the tool's own way to shrink it.
+  and volumes, or files, matter. sparekit shows the size and the tool's own way to shrink it.
+  A Parallels or UTM machine kept outside the default folder isn't listed.
 - **The recheck** looks again right before removal and refuses if the item changed state,
   was used, or is now kept. The command that removes it is built from that fresh look,
   never from the saved scan.
@@ -226,7 +227,7 @@ bundle, next to the app's own binary, at the same version as the engine.
 - The menu bar item opens on a click, but not through the accessibility press action (seen
   with System Events), so VoiceOver may not open it. The same commands should also be in
   the app's own menu.
-- macOS may ask once whether sparekit may read other apps' data (Docker's and OrbStack's
+- macOS may ask once whether sparekit may read other apps' data (Docker's, OrbStack's and UTM's
   folders): it asks per app, and an app isn't covered by what the terminal was allowed.
 - An app opened from Finder doesn't see the shell's variables, so a custom `ANDROID_HOME`
   isn't known to it; the default SDK folder is.
