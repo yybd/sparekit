@@ -147,6 +147,21 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
             ));
         }
     }
+    if w.held.is_none() {
+        if let Some(th) = ctx.hosts.codex_threads.iter().find(|t| t.cwd.starts_with(p)) {
+            covered = true;
+            w.source = "codex".into();
+            let days = th.updated_secs.map(days_ago);
+            let ago = days.map(|d| format!(", last active {d} day(s) ago")).unwrap_or_default();
+            let title = if th.title.is_empty() { "untitled".to_string() } else { th.title.clone() };
+            w.held = Some(Hold {
+                by: "codex".into(),
+                detail: format!("the open Codex thread \"{title}\" works in it{ago}"),
+                session: Some(title),
+                days,
+            });
+        }
+    }
     if !covered && ctx.cfg.recent_days > 0 {
         if let Some(t) = w.last_touched {
             let d = days_ago(t);

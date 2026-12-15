@@ -43,6 +43,14 @@ pub struct Lease {
     pub session: Option<SessionInfo>,
 }
 
+/// A Codex thread that isn't archived.
+#[derive(Clone, Debug)]
+pub struct CodexThread {
+    pub cwd: PathBuf,
+    pub title: String,
+    pub updated_secs: Option<u64>,
+}
+
 #[derive(Default)]
 pub struct HostData {
     /// Canonical worktree path → lease.
@@ -52,6 +60,8 @@ pub struct HostData {
     /// What was read, in plain words, for the scan's list of sources.
     pub sources: Vec<String>,
     pub desktop: crate::model::DesktopRegistry,
+    pub codex_threads: Vec<CodexThread>,
+    pub codex: crate::model::CodexRecord,
 }
 
 pub fn load(cfg: &Config) -> HostData {
@@ -59,6 +69,10 @@ pub fn load(cfg: &Config) -> HostData {
     h.desktop.state = "off".into();
     if let Some(dir) = &cfg.claude_desktop_dir {
         load_desktop(dir, &mut h);
+    }
+    h.codex.state = "off".into();
+    if let Some(dir) = &cfg.codex_dir {
+        load_codex(dir, &mut h);
     }
     if let Some(dir) = &cfg.claude_sessions_dir {
         h.claude_procs = load_claude_procs(dir);
@@ -246,4 +260,70 @@ pub fn cwd_processes() -> Result<Vec<CwdProc>, String> {
         }
     }
     Ok(list)
+}
+
+/// Codex keeps its threads in `state_<n>.sqlite` (private data, like the desktop registry).
+/// Read with the system's `sqlite3`, read-only; if the open fails (the folder can't take a
+/// lock file), read the file as it stands, without its write-ahead log. An open thread only
+/// adds a hold: a thread sparekit can't see leaves the worktree to the recency rule.
+fn load_codex(dir: &Path, h: &mut HostData) {
+    let Ok(rd) = fs::read_dir(dir) else {
+        h.codex.state = "absent".into();
+        return;
+    };
+    let newest = rd
+        .flatten()
+        .filter_map(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            let v: u32 = n.strip_prefix("state_")?.strip_suffix(".sqlite")?.parse().ok()?;
+            Some((v, e.path()))
+        })
+        .max_by_key(|(v, _)| *v);
+    let Some((_, db)) = newest else {
+        h.codex.state = "absent".into();
+        return;
+    };
+    h.codex.path = Some(db.clone());
+    let sql = "select cwd, title, updated_at, archived from threads";
+    let run = |uri: String| -> Option<Vec<serde_json::Value>> {
+        let out = Command::new("sqlite3").args(["-readonly", "-json", &uri, sql]).output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        if text.trim().is_empty() {
+            return Some(vec![]);
+        }
+        serde_json::from_str(&text).ok()
+    };
+    let p = db.to_string_lossy();
+    let rows = run(format!("file:{p}?mode=ro")).or_else(|| run(format!("file:{p}?immutable=1")));
+    let Some(rows) = rows else {
+        h.codex.state = "unreadable".into();
+        h.notes.push(format!(
+            "Couldn't read Codex's thread list ({}), so its worktrees go by the recency rule.",
+            crate::util::tilde(&db)
+        ));
+        return;
+    };
+    h.codex.state = "read".into();
+    h.codex.threads = rows.len();
+    for r in rows {
+        if r.get("archived").and_then(|v| v.as_i64()) != Some(0) {
+            continue;
+        }
+        let Some(cwd) = r.get("cwd").and_then(|v| v.as_str()) else { continue };
+        h.codex_threads.push(CodexThread {
+            cwd: canon(Path::new(cwd)),
+            title: r.get("title").and_then(|v| v.as_str()).unwrap_or("").chars().take(80).collect(),
+            updated_secs: r.get("updated_at").and_then(|v| v.as_u64()),
+        });
+    }
+    h.codex.open = h.codex_threads.len();
+    h.sources.push(format!(
+        "Codex's thread list ({}): {} thread(s), {} not archived",
+        crate::util::tilde(&db),
+        h.codex.threads,
+        h.codex.open
+    ));
 }

@@ -11,6 +11,9 @@ pub struct Config {
     pub claude_desktop_dir: Option<PathBuf>,
     /// `~/.claude/sessions`: one file per running Claude Code process, with its cwd.
     pub claude_sessions_dir: Option<PathBuf>,
+    /// Codex's data folder (`~/.codex`). Its `state_<n>.sqlite` lists each thread's folder
+    /// and whether it is archived.
+    pub codex_dir: Option<PathBuf>,
     /// Folders where agents keep worktrees outside the repo (Cursor, Codex).
     pub agent_dirs: Vec<(String, PathBuf)>,
     /// A worktree no host record covers counts as held if it was touched this recently.
@@ -51,6 +54,7 @@ impl Config {
             state_dir,
             claude_desktop_dir: Some(home.join("Library/Application Support/Claude")),
             claude_sessions_dir: Some(home.join(".claude/sessions")),
+            codex_dir: Some(home.join(".codex")),
             agent_dirs: vec![
                 ("cursor".into(), home.join(".cursor/worktrees")),
                 ("codex".into(), home.join(".codex/worktrees")),
@@ -100,6 +104,7 @@ impl Config {
             state_dir,
             claude_desktop_dir: None,
             claude_sessions_dir: None,
+            codex_dir: None,
             agent_dirs: vec![],
             recent_days: 0,
             measure_size: true,

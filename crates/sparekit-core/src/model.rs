@@ -18,7 +18,8 @@ pub struct Proc {
 /// Why a worktree counts as held by an agent session even though no process is in it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Hold {
-    /// `claude-desktop` (a lease in the app's own registry) or `recent` (the fallback rule).
+    /// `claude-desktop` (a lease in the app's own registry), `codex` (an open Codex thread
+    /// works in it) or `recent` (the fallback rule).
     pub by: String,
     pub detail: String,
     /// The session's title (claude-desktop).
@@ -154,11 +155,23 @@ pub struct DesktopRegistry {
     pub open: usize,
 }
 
+/// Codex's thread list: which folder each thread works in, and whether it is archived.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct CodexRecord {
+    /// read, absent, unreadable or off.
+    pub state: String,
+    pub path: Option<PathBuf>,
+    pub threads: usize,
+    pub open: usize,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Scope {
     pub roots: Vec<PathBuf>,
     pub agent_dirs: Vec<AgentDir>,
     pub desktop: DesktopRegistry,
+    #[serde(default)]
+    pub codex: CodexRecord,
     /// `~/.claude/sessions` and how many sessions are running, when it was read.
     pub claude_sessions_dir: Option<PathBuf>,
     pub claude_sessions_running: usize,

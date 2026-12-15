@@ -100,7 +100,15 @@ open but idle has no running process, and removing its worktree breaks it.
 - This is the app's private data, not a published API. sparekit reads it only at schema
   version 2. Another version, or a file it can't parse, is reported in the scan, and its
   worktrees fall back to the recency rule.
-- **Everything else** (Claude Code CLI worktrees, Cursor, Codex): no host record was found.
+- **Codex:** its data folder holds `state_<n>.sqlite`, whose `threads` table gives each
+  thread's `cwd`, `title`, `updated_at` and `archived`. A thread that isn't archived and
+  works inside a worktree **holds** it, however old. sparekit reads the newest
+  `state_<n>.sqlite` with the system's `sqlite3`, read-only; when that open fails it reads
+  the file as it stands (`immutable=1`), which can miss the last writes still in the
+  write-ahead log. So the record only ever adds holds: a thread it can't see, or a file it
+  can't read (reported in the scan), leaves the worktree to the recency rule. Private data
+  like the desktop registry: read only while the columns above exist.
+- **Everything else** (Claude Code CLI worktrees, Cursor): no host record was found.
   A worktree touched in the last N days (default 7, `--recent-days`) counts as held, and
   the scan says why. "Touched" is the newest of the worktree folder, its index, its HEAD
   and its HEAD reflog.
@@ -135,8 +143,9 @@ words them in English and the page in any language.
 ## Open questions
 - Default scan roots: v0 uses `~/Developer`, `~/Projects`, `~/code` and `~/src`, if they
   exist. Is that right, or only what the user passes?
-- Cursor and Codex: do they keep a record of which worktree an open chat uses? Until one is
-  found, their worktrees go by the recency rule.
+- Cursor: does it keep a record of which worktree an open chat uses? It wasn't installed
+  on the test Mac, so nothing was checked. Until one is found, its worktrees go by the
+  recency rule.
 - Freed space is measured over the whole volume, so anything else writing at the same
   moment skews it, and APFS can release blocks a little later.
 - Simulators: Xcode recreates its default simulators on some updates. Should empty ones

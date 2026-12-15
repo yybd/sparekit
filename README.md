@@ -12,7 +12,8 @@ sparekit shows you what it searched, what it would delete, and what deleting it 
 before it deletes anything:
 
 - **What it searched:** every scan lists the folders it walked, the agent folders, and the
-  records it read to tell which worktrees an open session holds.
+  records it read to tell which worktrees an open session holds (the Claude desktop app's
+  worktree registry, running Claude Code sessions, Codex's thread list).
 - **What it deletes:** each worktree is broken down into its parts (`node_modules`,
   `target`, `.venv`, the checked-out files…) with the size of each.
 - **What it costs:** how each part comes back (a download, a rebuild) and what stays (the

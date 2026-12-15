@@ -205,6 +205,11 @@ const T = {
     s_agentFound: "{name} worktrees ({path}): searched", s_agentMissing: "{name} worktrees ({path}): not on this machine",
     s_desktop_read: "The Claude desktop app's worktree registry ({path}): {leased} worktree(s) leased, {open} by open sessions",
     s_desktop_absent: "The Claude desktop app's worktree registry: not on this machine",
+    s_codex_read: "Codex's thread list ({path}): {n} thread(s), {open} not archived",
+    s_codex_absent: "Codex's thread list: not on this machine",
+    s_codex_unreadable: "Codex's thread list: couldn't read it, so its worktrees go by the recency rule",
+    b_heldCodex: "The open Codex thread “{s}” works in it, last active {d} day(s) ago",
+    b_heldCodexNoDays: "The open Codex thread “{s}” works in it",
     s_desktop_unreadable: "The Claude desktop app's worktree registry: couldn't read it",
     "s_desktop_unknown-version": "The Claude desktop app's worktree registry: unknown version, not used",
     s_sessions: "Running Claude Code sessions ({path}): {n}",
@@ -355,6 +360,11 @@ const T = {
     s_agentFound: "worktrees של {name} ‏({path}): נסרקו", s_agentMissing: "worktrees של {name} ‏({path}): לא קיימים במחשב הזה",
     s_desktop_read: "רישום ה-worktrees של אפליקציית Claude לדסקטופ ‏({path}): {leased} worktrees רשומים, {open} מהם אצל סשנים פתוחים",
     s_desktop_absent: "רישום ה-worktrees של אפליקציית Claude לדסקטופ: לא קיים במחשב הזה",
+    s_codex_read: "רשימת השיחות של Codex ‏({path}): {n} שיחות, {open} לא בארכיון",
+    s_codex_absent: "רשימת השיחות של Codex: לא קיימת במחשב הזה",
+    s_codex_unreadable: "רשימת השיחות של Codex: לא הצלחתי לקרוא אותה, לכן ה-worktrees שלה נבדקים לפי כלל הזמן",
+    b_heldCodex: "השיחה הפתוחה של Codex ‏“{s}” עובדת בו, פעילה לאחרונה לפני {d} ימים",
+    b_heldCodexNoDays: "השיחה הפתוחה של Codex ‏“{s}” עובדת בו",
     s_desktop_unreadable: "רישום ה-worktrees של אפליקציית Claude לדסקטופ: לא הצלחתי לקרוא אותו",
     "s_desktop_unknown-version": "רישום ה-worktrees של אפליקציית Claude לדסקטופ: גרסה לא מוכרת, לא נעשה בו שימוש",
     s_sessions: "סשנים של Claude Code שרצים ‏({path}): {n}",
@@ -504,6 +514,7 @@ function procText(p) {
 function heldText(w) {
   if (!w.held) return null;
   if (w.held.by === "recent") return t("b_heldRecent", { d: w.held.days ?? "?", limit: data.report.recent_days });
+  if (w.held.by === "codex") return t(w.held.days != null ? "b_heldCodex" : "b_heldCodexNoDays", { s: w.held.session, d: w.held.days });
   if (w.held.session) return t(w.held.days != null ? "b_heldDesktop" : "b_heldDesktopNoDays", { s: w.held.session, d: w.held.days });
   return w.held.detail;
 }
@@ -538,6 +549,7 @@ function sources(r) {
   const out = [t("s_roots", { roots: s.roots.map(tilde).join(", ") })];
   for (const a of s.agent_dirs) out.push(t(a.found ? "s_agentFound" : "s_agentMissing", { name: a.name, path: tilde(a.path) }));
   if (s.desktop && s.desktop.state && s.desktop.state !== "off") out.push(t("s_desktop_" + s.desktop.state, { path: tilde(s.desktop.path || ""), leased: s.desktop.leased, open: s.desktop.open }));
+  if (s.codex && s.codex.state && s.codex.state !== "off") out.push(t("s_codex_" + s.codex.state, { path: tilde(s.codex.path || ""), n: s.codex.threads, open: s.codex.open }));
   if (s.claude_sessions_dir) out.push(t("s_sessions", { path: tilde(s.claude_sessions_dir), n: s.claude_sessions_running }));
   out.push(s.processes_checked == null ? t("s_lsofFail") : t("s_lsof", { n: s.processes_checked }));
   if (s.recent_days > 0) out.push(t("s_recent", { d: s.recent_days }));

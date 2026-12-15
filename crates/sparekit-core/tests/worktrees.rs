@@ -508,3 +508,53 @@ fn the_scan_says_what_it_looked_at() {
     assert!(r.sources.iter().any(|s| s.contains("Git repos under")), "{:?}", r.sources);
     assert!(r.sources.iter().any(|s| s.contains("lsof")), "{:?}", r.sources);
 }
+
+fn codex_db(dir: &Path, rows: &[(&Path, &str, i64)]) {
+    fs::create_dir_all(dir).unwrap();
+    let mut sql = String::from(
+        "create table threads (id text primary key, cwd text not null, title text not null, \
+         updated_at integer not null, archived integer not null default 0);",
+    );
+    for (i, (cwd, title, archived)) in rows.iter().enumerate() {
+        sql.push_str(&format!(
+            "insert into threads values ('t{i}', '{}', '{title}', strftime('%s','now'), {archived});",
+            cwd.display()
+        ));
+    }
+    let out = Command::new("sqlite3").arg(dir.join("state_5.sqlite")).arg(sql).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn an_open_codex_thread_holds_its_worktree_and_an_archived_one_does_not() {
+    let mut f = fx();
+    let open = f.add("codex-open");
+    let archived = f.add("codex-done");
+    let codex = f.tmp.path().join("codex");
+    codex_db(&codex, &[(&open, "Fix the parser", 0), (&archived, "Old task", 1)]);
+    f.cfg.codex_dir = Some(codex);
+
+    let r = f.scan();
+    assert_eq!(r.scope.codex.state, "read");
+    assert_eq!((r.scope.codex.threads, r.scope.codex.open), (2, 1));
+    let w = find(&r, &open);
+    assert!(!w.removable);
+    assert_eq!(w.source, "codex");
+    assert!(w.blockers.iter().any(|b| b.contains("Fix the parser")), "{:?}", w.blockers);
+    let w = find(&r, &archived);
+    assert!(w.removable, "{:?}", w.blockers);
+}
+
+#[test]
+fn an_unreadable_codex_record_is_reported_and_holds_nothing() {
+    let mut f = fx();
+    let wt = f.add("codex-x");
+    let codex = f.tmp.path().join("codex");
+    fs::create_dir_all(&codex).unwrap();
+    fs::write(codex.join("state_5.sqlite"), "not a database").unwrap();
+    f.cfg.codex_dir = Some(codex);
+    let r = f.scan();
+    assert_eq!(r.scope.codex.state, "unreadable");
+    assert!(r.notes.iter().chain(&r.other_notes).any(|n| n.contains("Codex")), "{:?} {:?}", r.notes, r.other_notes);
+    assert!(find(&r, &wt).removable);
+}
