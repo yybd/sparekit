@@ -44,6 +44,7 @@
   .meter { display: flex; height: 20px; margin: 16px 0 44px; background: var(--tint); }
   .meter span { display: block; height: 100%; }
   .meter .m-free { background: var(--tint); } .meter .m-safe { background: var(--ok); } .meter .m-keep { background: var(--bar); }
+  .meter .m-other { background: color-mix(in srgb, var(--bar) 50%, var(--tint)); }
 
   .layout { display: grid; grid-template-columns: 230px 1fr; gap: 56px; align-items: start; }
   .content { min-width: 0; }
@@ -135,9 +136,10 @@
     <div class="disk-nums">
       <div class="safe"><span class="v" id="rem">–</span> <span class="k" data-t="safe"></span> <span class="s" id="remS"></span></div>
       <div class="keep"><span class="k" data-t="kept"></span> <span class="v" id="kept">–</span> <span class="s" id="keptS" hidden></span></div>
-      <div class="free"><span class="k" data-t="free"></span> <span class="v" id="free">–</span></div>
+      <div class="other"><span class="k" data-t="restOfDisk"></span> <span class="v" id="other">–</span></div>
+      <div class="free"><span class="k" data-t="free"></span> <span class="v" id="free">–</span> <span class="s" id="diskTotal"></span></div>
     </div>
-    <div class="meter" aria-hidden="true"><span class="m-safe" id="mSafe"></span><span class="m-keep" id="mKeep"></span><span class="m-free" id="mFree"></span></div>
+    <div class="meter" aria-hidden="true"><span class="m-safe" id="mSafe"></span><span class="m-keep" id="mKeep"></span><span class="m-other" id="mOther"></span><span class="m-free" id="mFree"></span></div>
   </section>
   <div class="layout">
   <nav class="tabs" id="tabs" role="tablist"></nav>
@@ -186,7 +188,7 @@ const T = {
     scanNow: "Scan now", copy: "Copy", copied: "Copied",
     scanning: "Scanning…", scanned: "Scanned {ago}", next: "next in {n} min", noScan: "No scan yet",
     justNow: "just now", minAgo: "{n} min ago", hAgo: "{n} h ago", dAgo: "{n} days ago",
-    free: "Free on this disk", measuredNow: "measured now", safe: "Safe to remove", kept: "Kept", onDisk: "{size} on disk",
+    diskOf: "of {size}", restOfDisk: "Everything else", free: "Free on this disk", measuredNow: "measured now", safe: "Safe to remove", kept: "Kept", onDisk: "{size} on disk",
     looked: "What sparekit looked at", rules_wt_title: "When a worktree is safe to remove",
     rules_wt: [
       "No uncommitted or untracked changes.",
@@ -368,7 +370,7 @@ const T = {
     scanNow: "סרוק עכשיו", copy: "העתק", copied: "הועתק",
     scanning: "סורק…", scanned: "נסרק {ago}", next: "הסריקה הבאה בעוד {n} דק׳", noScan: "עוד לא הייתה סריקה",
     justNow: "עכשיו", minAgo: "לפני {n} דק׳", hAgo: "לפני {n} שע׳", dAgo: "לפני {n} ימים",
-    free: "מקום פנוי בדיסק", measuredNow: "נמדד עכשיו", safe: "אפשר להסיר בבטחה", kept: "נשמרים", onDisk: "{size} בדיסק",
+    diskOf: "מתוך {size}", restOfDisk: "כל השאר", free: "מקום פנוי בדיסק", measuredNow: "נמדד עכשיו", safe: "אפשר להסיר בבטחה", kept: "נשמרים", onDisk: "{size} בדיסק",
     looked: "מה sparekit בדק", rules_wt_title: "מתי מותר להסיר worktree",
     rules_wt: [
       "אין בו שינויים שלא נשמרו בקומיט, וגם לא קבצים שלא נוספו ל-git.",
@@ -747,6 +749,11 @@ function renderTabs(r) {
   }));
 }
 
+function showFree() {
+  $("free").textContent = human(data.free_bytes);
+  $("diskTotal").textContent = data.disk_bytes ? t("diskOf", { size: human(data.disk_bytes) }) : "";
+}
+
 function render() {
   const r = data.report;
   const st = [];
@@ -756,7 +763,7 @@ function render() {
   $("status").textContent = st.join(" · ") || t("noScan");
   if (data.last_error) $("status").append(" · ", el("span", { class: "err" }, data.last_error));
   $("rescan").disabled = data.scanning;
-  $("free").textContent = human(data.free_bytes);
+  showFree();
   if (!r) { $("rows").replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "empty" }, t("firstScan")))); return; }
 
   const tt = r.totals;
@@ -764,7 +771,13 @@ function render() {
   $("remS").textContent = t("nItems", { n: tt.removable_count });
   $("kept").textContent = human(tt.blocked_bytes);
   $("keptS").textContent = t("nItems", { n: tt.blocked_count });
-  const sum = (data.free_bytes || 0) + tt.removable_bytes + tt.blocked_bytes || 1;
+  // The bar is the whole disk. Shared blocks are counted more than once, so the parts can
+  // add up to more than the disk; then nothing is left for "everything else".
+  const known = (data.free_bytes || 0) + tt.removable_bytes + tt.blocked_bytes;
+  const other = Math.max(0, (data.disk_bytes || 0) - known), sum = known + other || 1;
+  $("other").textContent = human(other);
+  document.querySelector(".disk .other").hidden = !other;
+  $("mOther").style.width = (100 * other / sum) + "%";
   $("mFree").style.width = (100 * (data.free_bytes || 0) / sum) + "%";
   $("mSafe").style.width = (100 * tt.removable_bytes / sum) + "%";
   $("mKeep").style.width = (100 * tt.blocked_bytes / sum) + "%";
@@ -927,7 +940,7 @@ async function load() {
     const changed = !data || key(data) !== key(next);
     data = next;
     if (data.mcp_command) $("mcpAdd").textContent = data.mcp_command;
-    if (changed) render(); else $("free").textContent = human(data.free_bytes);
+    if (changed) render(); else showFree();
   } catch (e) {
     $("status").textContent = t("stopped");
   }

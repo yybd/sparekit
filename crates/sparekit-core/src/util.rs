@@ -91,6 +91,11 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 
 /// Free space available to the user on the volume holding `path`.
 pub fn free_bytes(path: &Path) -> Option<u64> {
+    disk_bytes(path).map(|(free, _)| free)
+}
+
+/// (free, full size) of the volume `path` is on.
+pub fn disk_bytes(path: &Path) -> Option<(u64, u64)> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     let c = CString::new(path.as_os_str().as_bytes()).ok()?;
@@ -99,7 +104,7 @@ pub fn free_bytes(path: &Path) -> Option<u64> {
         return None;
     }
     #[allow(clippy::unnecessary_cast)]
-    Some(s.f_bavail as u64 * s.f_bsize as u64)
+    Some((s.f_bavail as u64 * s.f_bsize as u64, s.f_blocks as u64 * s.f_bsize as u64))
 }
 
 pub fn pid_alive(pid: i32) -> bool {

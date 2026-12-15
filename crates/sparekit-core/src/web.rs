@@ -7,7 +7,7 @@
 use crate::config::{home, Config};
 use crate::scan::scan;
 use crate::state::State;
-use crate::util::{free_bytes, now_secs};
+use crate::util::{disk_bytes, now_secs};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -263,6 +263,7 @@ fn handle(
                 .and_then(|r| serde_json::to_value(r).ok())
                 .unwrap_or(Value::Null);
             let st = status.lock().unwrap();
+            let disk = disk_bytes(&home());
             let body = json!({
                 "now": now_secs(),
                 "home": home(),
@@ -270,7 +271,8 @@ fn handle(
                 "last_error": st.last_error,
                 "next_scan_at": st.next_scan_at,
                 "every_secs": st.every_secs,
-                "free_bytes": free_bytes(&home()),
+                "free_bytes": disk.map(|d| d.0),
+                "disk_bytes": disk.map(|d| d.1),
                 "mcp_command": mcp_command(),
                 "report": report,
             });
