@@ -7,11 +7,18 @@ classify it, how to explain it, and how to remove it safely. A shared core keeps
 deletion log, the last scan and a lock, and every surface sits on top of that core.
 
 ```
- sparekit (CLI, --json)    sparekit-mcp (MCP, stdio)    [later: macOS app over a C interface]
+ sparekit (CLI, --json)    sparekit-mcp (MCP, stdio)    [later: desktop app]
             \                       |                       /
              +----------- sparekit-core (Rust) -----------+
                        modules · scan · log · lock
 ```
+
+**The desktop app (planned).** One app runs everything: the engine, the scheduled scans
+and the MCP server that agents connect to. Its window *is* the live page (`page.html`),
+the same file `sparekit serve` shows, in a native window instead of a browser tab, so
+there is one interface to keep. Removal and restore stay where they are today, in the
+core, behind the same confirmation rules; the page gains buttons only through the core's
+`remove`/`restore` with the user confirming in the app itself. Not started.
 
 State lives in `~/Library/Application Support/sparekit/`: `last-scan.json`, `log.jsonl`,
 `lock`, and `saved/<id>-<time>/`, the copied-out ignored files of removed worktrees.
