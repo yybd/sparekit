@@ -22,21 +22,37 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
     font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
-  main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 64px; }
-  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
-  h1 small { font-weight: 400; color: var(--muted); font-size: 14px; margin-inline-start: 8px; }
+  main { max-width: 1280px; margin: 0 auto; padding: 0 24px 64px; }
+  header.top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; flex-wrap: wrap; padding: 14px 0; background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+  .brand { display: flex; align-items: baseline; gap: 10px; }
+  .brand b { font-size: 19px; letter-spacing: -0.02em; }
+  .brand b i { font-style: normal; color: var(--ok); }
+  .brand span { color: var(--muted); }
   h2 { font-size: 15px; margin: 0 0 10px; }
   .status { color: var(--muted); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
   button, select { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
     border-radius: 6px; padding: 5px 12px; cursor: pointer; }
   button:hover, select:hover { border-color: var(--muted); }
   button:disabled { opacity: .5; cursor: default; }
-  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 20px 0; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
-  .card .k { color: var(--muted); font-size: 13px; }
-  .card .v { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .card .s { color: var(--muted); font-size: 13px; }
+  .disk { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin-bottom: 20px; }
+  .disk-nums { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 16px; }
+  .disk .k { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 7px; }
+  .disk .k::before { content: ""; width: 9px; height: 9px; border-radius: 3px; background: var(--dot, var(--bar)); }
+  .disk .v { display: block; font-size: 30px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .disk .s { color: var(--muted); font-size: 13px; }
+  .disk .safe { --dot: var(--ok); } .disk .safe .v { color: var(--ok); font-size: 36px; }
+  .disk .keep { --dot: var(--bar); } .disk .free { --dot: var(--ink); }
+  .meter { display: flex; height: 10px; border-radius: 6px; overflow: hidden; margin-top: 16px; background: var(--dim-bg); gap: 2px; }
+  .meter span { display: block; height: 100%; min-width: 2px; transition: width .4s; }
+  .meter .m-free { background: var(--ink); } .meter .m-safe { background: var(--ok); } .meter .m-keep { background: var(--bar); }
+  .layout { display: grid; grid-template-columns: 270px 1fr; gap: 20px; align-items: start; }
+  .content { min-width: 0; }
+  .tablewrap { overflow-x: auto; }
+  .cathead { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 2px 0 12px; }
+  .cathead h2 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+  .cathead p { margin: 2px 0 0; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   ul.plain { margin: 0; padding-inline-start: 18px; }
@@ -74,29 +90,44 @@
   .how { margin: 14px 0 6px; font-size: 14px; }
   .how + .sub { margin: 0 0 8px; }
   .err { color: var(--bad); }
-  .tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 4px 0 16px; }
-  .tabs button { display: flex; flex-direction: column; align-items: stretch; gap: 4px; text-align: start;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
-    box-shadow: inset 0 3px 0 transparent; }
-  .tabs button:hover { border-color: var(--muted); }
-  .tabs button.on { border-color: var(--ink); box-shadow: inset 0 3px 0 var(--ink); }
-  .tabs .tt { font-weight: 600; font-size: 15px; }
-  .tabs .td { color: var(--muted); font-size: 12px; line-height: 1.35; min-height: 2.7em; }
-  .tabs .big { font-size: 20px; font-weight: 600; color: var(--muted); margin-top: 4px; }
+  .tabs { position: sticky; top: 76px; display: flex; flex-direction: column; gap: 6px; }
+  .tabs .cap { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin: 0 4px 2px; }
+  .tabs button { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; text-align: start; width: 100%;
+    background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 10px 12px; }
+  .tabs button:hover { background: var(--panel); border-color: var(--line); }
+  .tabs button.on { background: var(--panel); border-color: var(--line); box-shadow: inset 3px 0 0 var(--ok); }
+  [dir="rtl"] .tabs button.on { box-shadow: inset -3px 0 0 var(--ok); }
+  .tabs .tt { font-weight: 600; }
+  .tabs .big { font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; text-align: end; }
   .tabs .big.ok { color: var(--ok); }
-  .tabs .big small { font-size: 12px; font-weight: 400; margin-inline-start: 4px; }
-  .tabs .n { color: var(--muted); font-size: 12px; }
+  .tabs .n { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+  details.decided { padding: 0; }
+  details.decided > summary { cursor: pointer; padding: 14px 16px; font-weight: 600; list-style: none; display: flex; justify-content: space-between; }
+  details.decided > summary::after { content: "+"; color: var(--muted); font-weight: 400; }
+  details.decided[open] > summary::after { content: "–"; }
+  details.decided > .two { padding: 0 16px 16px; }
+  details.decided h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 0 0 6px; }
   .needed { color: var(--held); background: var(--held-bg); }
   .shown { color: var(--dim); background: var(--dim-bg); }
   .facts { margin: 4px 0 10px; }
   .empty { color: var(--muted); padding: 28px 8px; text-align: center; }
-  @media (max-width: 800px) { .cards, .two { grid-template-columns: 1fr; } .reason { max-width: none; } }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    .tabs { position: static; flex-direction: row; overflow-x: auto; }
+    .tabs .cap { display: none; }
+    .tabs button { min-width: 190px; }
+    .two { grid-template-columns: 1fr; }
+    .disk-nums { gap: 10px; }
+    .disk .v { font-size: 19px; } .disk .safe .v { font-size: 22px; }
+    .tablewrap table { min-width: 720px; }
+    .reason { max-width: none; }
+  }
 </style>
 </head>
 <body>
 <main>
-  <header>
-    <h1>sparekit <small data-t="tagline"></small></h1>
+  <header class="top">
+    <div class="brand"><b>spare<i>kit</i></b><span data-t="tagline"></span></div>
     <div class="status">
       <span id="status"></span>
       <button id="rescan" data-t="scanNow"></button>
@@ -106,28 +137,25 @@
       </select>
     </div>
   </header>
-
-  <section class="cards">
-    <div class="card"><div class="k" data-t="free"></div><div class="v" id="free">–</div><div class="s" data-t="measuredNow"></div></div>
-    <div class="card"><div class="k" data-t="safe"></div><div class="v" id="rem">–</div><div class="s" id="remS"></div></div>
-    <div class="card"><div class="k" data-t="kept"></div><div class="v" id="kept">–</div><div class="s" id="keptS"></div></div>
+  <section class="disk">
+    <div class="disk-nums">
+      <div class="safe"><span class="k" data-t="safe"></span><span class="v" id="rem">–</span><span class="s" id="remS"></span></div>
+      <div class="keep"><span class="k" data-t="kept"></span><span class="v" id="kept">–</span><span class="s" id="keptS"></span></div>
+      <div class="free"><span class="k" data-t="free"></span><span class="v" id="free">–</span><span class="s" data-t="measuredNow"></span></div>
+    </div>
+    <div class="meter" aria-hidden="true"><span class="m-free" id="mFree"></span><span class="m-safe" id="mSafe"></span><span class="m-keep" id="mKeep"></span></div>
   </section>
-
+  <div class="layout">
   <nav class="tabs" id="tabs" role="tablist"></nav>
-
-  <section class="two">
-    <div class="panel"><h2 data-t="looked"></h2><ul class="plain" id="sources"></ul></div>
-    <div class="panel"><h2 id="rulesTitle"></h2><ul class="plain" id="rules"></ul></div>
-  </section>
-
+  <div class="content">
+  <div class="cathead"><div><h2 id="catTitle"></h2><p class="sub" id="catDesc"></p></div></div>
   <section class="panel">
     <div class="filters" id="filters"></div>
-    <table>
+    <div class="tablewrap"><table>
       <thead id="head"></thead>
       <tbody id="rows"></tbody>
-    </table>
+    </table></div>
   </section>
-
   <section class="panel" id="removeBox" hidden>
     <h2 data-t="removeTitle"></h2>
     <p class="sub" style="margin-top:0" id="removeText"></p>
@@ -141,10 +169,19 @@
     <div class="cmd" dir="ltr"><code id="mcpAdd">claude mcp add --scope user sparekit -- ~/.cargo/bin/sparekit-mcp</code><button data-copy="mcpAdd" data-t="copy"></button></div>
   </section>
 
+  <details class="panel decided" id="decided">
+    <summary data-t="decided"></summary>
+    <div class="two">
+      <div><h3 data-t="looked"></h3><ul class="plain" id="sources"></ul></div>
+      <div><h3 id="rulesTitle"></h3><ul class="plain" id="rules"></ul></div>
+    </div>
+  </details>
   <section class="panel" id="notesBox" hidden>
     <h2 data-t="notes"></h2>
     <ul class="plain" id="notes"></ul>
   </section>
+  </div>
+  </div>
 </main>
 <script>
 "use strict";
@@ -228,6 +265,7 @@ const T = {
     prompt_wt: "Use sparekit to remove the {n} worktree(s) it found safe to remove: {ids}. Before removing, show me what each one holds and what removing it costs, and remove only what I confirm.",
     prompt_dev: "Use sparekit to remove the {n} item(s) it found safe to remove: {ids}. Before removing, show me what each one holds, what removing it costs and how it comes back, and remove only what I confirm.",
     nothing: "Nothing here.", firstScan: "No scan yet. One is starting.", stopped: "The sparekit page server stopped.",
+    categories: "Categories", decided: "How sparekit decided", nItems: "{n} item(s)",
     tabSafe: "safe to remove", tabNone: "nothing to remove", tabShown: "shown only", tabTotal: "{n} · {size} in all",
     tab_wt: "Worktrees", tab_dev: "Simulators & emulators", tab_vm: "Virtual machines",
     tabd_wt: "Copies of your repos that coding agents left behind",
@@ -421,6 +459,7 @@ const T = {
     prompt_wt: "השתמש ב-sparekit כדי להסיר את {n} ה-worktrees שהוא מצא שבטוח להסיר: {ids}. לפני ההסרה הראה לי מה יש בכל אחד ומה עולה להסיר אותו, והסר רק מה שאאשר.",
     prompt_dev: "השתמש ב-sparekit כדי להסיר את {n} הפריטים שהוא מצא שבטוח להסיר: {ids}. לפני ההסרה הראה לי מה יש בכל אחד, מה עולה להסיר אותו ואיך הוא חוזר, והסר רק מה שאאשר.",
     nothing: "אין כאן כלום.", firstScan: "עוד אין סריקה. סריקה מתחילה עכשיו.", stopped: "שרת הדף של sparekit נעצר.",
+    categories: "קטגוריות", decided: "איך sparekit החליט", nItems: "{n} פריטים",
     tabSafe: "אפשר להסיר", tabNone: "אין מה להסיר", tabShown: "מוצג בלבד", tabTotal: "{n} · {size} בסך הכול",
     tab_wt: "worktrees", tab_dev: "סימולטורים ואמולטורים", tab_vm: "מכונות וירטואליות",
     tabd_wt: "עותקים של הריפו שסוכני קוד השאירו אחריהם",
@@ -702,19 +741,16 @@ function renderTabs(r) {
     build: itemsOf(r, "build").map(i => [i.removable, i.size_bytes]),
     vm: itemsOf(r, "vm").map(i => [i.removable, i.size_bytes]),
   };
-  $("tabs").replaceChildren(...TABS.map(k => {
+  $("tabs").replaceChildren(el("div", { class: "cap" }, t("categories")), ...TABS.map(k => {
     const all = parts[k], rem = all.filter(x => x[0]);
     const size = all.reduce((a, x) => a + (x[1] || 0), 0);
     const remSize = rem.reduce((a, x) => a + (x[1] || 0), 0);
     return el("button", { class: tab === k ? "on" : "", "data-tab": k, role: "tab", "aria-selected": String(tab === k) },
       el("span", { class: "tt" }, t("tab_" + k)),
-      el("span", { class: "td" }, t("tabd_" + k)),
-      k === "vm"
-        ? el("span", { class: "big" }, human(size), el("small", {}, t("tabShown")))
-        : rem.length
-          ? el("span", { class: "big ok" }, human(remSize), el("small", {}, t("tabSafe")))
-          : el("span", { class: "big" }, "0", el("small", {}, t("tabNone"))),
-      el("span", { class: "n" }, t("tabTotal", { n: all.length, size: human(size) })));
+      k === "vm" || !rem.length
+        ? el("span", { class: "big" }, "—")
+        : el("span", { class: "big ok" }, human(remSize)),
+      el("span", { class: "n" }, (k === "vm" ? t("tabShown") : rem.length ? t("tabSafe") : t("tabNone")) + " · " + t("tabTotal", { n: all.length, size: human(size) })));
   }));
 }
 
@@ -731,11 +767,17 @@ function render() {
   if (!r) { $("rows").replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "empty" }, t("firstScan")))); return; }
 
   const tt = r.totals;
-  $("rem").textContent = tt.removable_count;
-  $("remS").textContent = t("onDisk", { size: human(tt.removable_bytes) });
-  $("kept").textContent = tt.blocked_count;
-  $("keptS").textContent = t("onDisk", { size: human(tt.blocked_bytes) });
+  $("rem").textContent = human(tt.removable_bytes);
+  $("remS").textContent = t("nItems", { n: tt.removable_count });
+  $("kept").textContent = human(tt.blocked_bytes);
+  $("keptS").textContent = t("nItems", { n: tt.blocked_count });
+  const sum = (data.free_bytes || 0) + tt.removable_bytes + tt.blocked_bytes || 1;
+  $("mFree").style.width = (100 * (data.free_bytes || 0) / sum) + "%";
+  $("mSafe").style.width = (100 * tt.removable_bytes / sum) + "%";
+  $("mKeep").style.width = (100 * tt.blocked_bytes / sum) + "%";
   renderTabs(r);
+  $("catTitle").textContent = t("tab_" + tab);
+  $("catDesc").textContent = t("tabd_" + tab);
 
   $("rulesTitle").textContent = t("rules_" + tab + "_title");
   const bd = (devScope(r) && devScope(r).caches && devScope(r).caches.build_stale_days) || 30;
