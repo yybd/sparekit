@@ -10,6 +10,7 @@
 
 use crate::config::Config;
 use crate::items::fact_en;
+use crate::memory::memory_now;
 use crate::model::{Fact, Item, ProcScope};
 use crate::state::State;
 use crate::util::{human_mem, id_for, iso, now_secs, parse_iso};
@@ -460,7 +461,8 @@ pub fn discover(cfg: &Config, scope: &mut ProcScope) -> Vec<Item> {
     scope.network_checked = s.tcp.is_ok();
     scope.services_checked = s.launchd.is_ok();
     scope.min_hours = cfg.min_process_hours;
-    (scope.memory_bytes, scope.swap_used_bytes) = machine_memory();
+    let now = memory_now().unwrap_or_default();
+    (scope.memory_bytes, scope.swap_used_bytes) = (now.total_bytes, now.swap_used_bytes);
 
     let mut out = judge(&s, cfg.min_process_hours);
     if cfg.measure_size {
@@ -486,19 +488,6 @@ pub fn discover(cfg: &Config, scope: &mut ProcScope) -> Vec<Item> {
     }
     out.sort_by(|a, b| b.mem_bytes.cmp(&a.mem_bytes).then(a.name.cmp(&b.name)));
     out
-}
-
-fn machine_memory() -> (u64, u64) {
-    let out = run("sysctl", &["-n", "hw.memsize", "vm.swapusage"]).unwrap_or_default();
-    let mut l = out.lines();
-    let total = l.next().and_then(|x| x.trim().parse().ok()).unwrap_or(0);
-    (total, l.next().and_then(swap_used).unwrap_or(0))
-}
-
-/// `total = 3072.00M  used = 1853.50M  free = …`.
-fn swap_used(l: &str) -> Option<u64> {
-    let mb: f64 = l.split("used = ").nth(1)?.split('M').next()?.parse().ok()?;
-    Some((mb * 1_048_576.0) as u64)
 }
 
 // ---------- stopping ----------
@@ -793,7 +782,6 @@ mod tests {
         assert_eq!(x.args, ["x.js", "--y"]);
         assert!(parse_ps(&l.replace("Ss", "Z "), &names).is_none());
         assert_eq!(parse_tcp("p7\nf3\nn*:80\nTST=LISTEN\nTQR=0\nf4\nna->b\nTST=ESTABLISHED\n").len(), 2);
-        assert_eq!(swap_used("total = 3072.00M  used = 2.00M  free = 1.00M"), Some(2_097_152));
     }
 
     /// The only process ever signalled here is one this test started.

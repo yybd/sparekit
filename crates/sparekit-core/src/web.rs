@@ -5,6 +5,7 @@
 //! CLI and the MCP server, where the user confirms it.
 
 use crate::config::{home, Config};
+use crate::memory::memory_now;
 use crate::scan::scan;
 use crate::state::State;
 use crate::util::{disk_bytes, now_secs};
@@ -273,6 +274,7 @@ fn handle(
                 "every_secs": st.every_secs,
                 "free_bytes": disk.map(|d| d.0),
                 "disk_bytes": disk.map(|d| d.1),
+                "memory": memory_now(),
                 "mcp_command": mcp_command(),
                 "report": report,
             });

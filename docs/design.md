@@ -70,6 +70,11 @@ it would delete, and what that costs, before anything is deleted.
   latest scan and rescans every 5 minutes. It is read-only, listens on 127.0.0.1 only,
   answers only `Host: 127.0.0.1` or `localhost` (no DNS rebinding), and a rescan needs a
   custom header that no other web page can send.
+- **The disk and the memory on top of the page are live**, read at every refresh (10 seconds),
+  not at the scan. Memory is split as Activity Monitor does: in use (wired, programs' own and
+  compressed), and available (free, and cached files, which macOS gives up when asked). Swap
+  and the pressure level are macOS's own numbers. It is information only: sparekit offers no
+  button that "frees RAM" (see "Forgotten processes").
 - The page builds every sentence from the scan's data (`scope`, `held.session`,
   `in_use[].kind`, `lease`, `parts`), so a language is one dictionary in `page.html`.
   English and Hebrew today; Hebrew turns the page right-to-left, and paths and branch

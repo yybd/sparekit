@@ -96,7 +96,8 @@ with their tool's own clean command; general cleaners such as
   Trash while they're still in it. Simulators and runtimes deleted with simctl can't.
 - `sparekit serve` opens a live page of the latest scan on 127.0.0.1, rescanned every
   5 minutes, with a tab for worktrees, simulators and emulators, build output and caches, AI models, VMs, and forgotten processes, in
-  English or Hebrew (switch on the page). It only shows; it never deletes.
+  English or Hebrew (switch on the page). Above them it shows the disk and the Mac's memory
+  right now: RAM in use, swap and memory pressure. It only shows; it never deletes.
 - `sparekit-mcp` offers the same `scan`, `explain`, `remove`, `stop` and `restore` to coding agents over MCP.
   Its first scan starts the live page, and the agent is told to give you the link.
 

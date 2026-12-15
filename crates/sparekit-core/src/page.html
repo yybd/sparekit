@@ -41,10 +41,18 @@
   .disk .safe .v { font-size: 46px; line-height: 1.05; letter-spacing: -0.03em; color: var(--ok); margin-inline-end: 10px; }
   .disk .safe .k { color: var(--ink); font-size: 16px; }
   .disk .safe .s::before { content: "· "; }
-  .meter { display: flex; height: 20px; margin: 16px 0 44px; background: var(--tint); }
+  .meter { display: flex; height: 20px; margin: 16px 0 32px; background: var(--tint); }
   .meter span { display: block; height: 100%; }
   .meter .m-free { background: var(--tint); } .meter .m-safe { background: var(--ok); } .meter .m-keep { background: var(--bar); }
   .meter .m-other { background: color-mix(in srgb, var(--bar) 50%, var(--tint)); }
+
+  .ram .lead { margin-inline-end: auto; }
+  .ram .lead .v { font-size: 20px; letter-spacing: -0.01em; }
+  .ram .lead .k { color: var(--ink); }
+  .ram .warning { color: var(--warn); } .ram .critical { color: var(--bad); }
+  .ram .meter { height: 10px; margin: 10px 0 44px; }
+  .meter .m-used { background: var(--bar); }
+  .meter .m-comp { background: color-mix(in srgb, var(--bar) 75%, var(--ink)); }
 
   .layout { display: grid; grid-template-columns: 230px 1fr; gap: 56px; align-items: start; }
   .content { min-width: 0; }
@@ -147,6 +155,16 @@
     </div>
     <div class="meter" aria-hidden="true"><span class="m-safe" id="mSafe"></span><span class="m-keep" id="mKeep"></span><span class="m-other" id="mOther"></span><span class="m-free" id="mFree"></span></div>
   </section>
+  <section class="disk ram" id="ram" hidden>
+    <div class="disk-nums">
+      <div class="lead"><span class="k" data-t="ramUsed"></span> <span class="v" id="ramUsed"></span> <span class="s" id="ramTotal"></span></div>
+      <div><span class="k" data-t="ramComp"></span> <span class="v" id="ramComp"></span></div>
+      <div><span class="k" data-t="ramFree"></span> <span class="v" id="ramFree"></span></div>
+      <div><span class="k" data-t="ramSwap"></span> <span class="v" id="ramSwap"></span></div>
+      <div id="ramPressureBox"><span class="k" data-t="ramPressure"></span> <span class="v" id="ramPressure"></span></div>
+    </div>
+    <div class="meter" aria-hidden="true"><span class="m-used" id="mRamUsed"></span><span class="m-comp" id="mRamComp"></span></div>
+  </section>
   <div class="layout">
   <nav class="tabs" id="tabs" role="tablist"></nav>
   <div class="content">
@@ -223,7 +241,6 @@ const T = {
     stopTitle: "How to stop these {n} ({size} of memory)",
     stopText: "This page never stops anything. Either way below, each process is checked again right before, and nothing stops until you confirm.",
     prompt_procs: "Use sparekit to stop the {n} forgotten process(es) it says can be stopped: {ids}. Before stopping, show me what each one is, and stop only what I confirm.",
-    memNow: "This Mac has {ram} of memory, and {swap} more is swapped out to disk.",
     removeTextAi: "This page never deletes anything. Either way below, each model is rechecked right before removal, you see what it costs, and nothing goes until you confirm. Models go to the Trash: the space comes back when you empty it.",
     f_model_open: "{command} (pid {pid}) has it open",
     f_open_unknown: "couldn't check whether a process has it open",
@@ -295,6 +312,8 @@ const T = {
     scanNow: "Scan now", copy: "Copy", copied: "Copied",
     scanning: "Scanning…", scanned: "Scanned {ago}", next: "next in {n} min", noScan: "No scan yet",
     justNow: "just now", minAgo: "{n} min ago", hAgo: "{n} h ago", dAgo: "{n} days ago",
+    ramUsed: "RAM in use", ramComp: "Of it, compressed", ramFree: "Available", ramSwap: "Moved to disk (swap)", ramPressure: "Memory pressure",
+    ram_normal: "normal", ram_warning: "high", ram_critical: "critical",
     diskOf: "of {size}", restOfDisk: "Other files, not checked", free: "Free on this disk", measuredNow: "measured now", safe: "Safe to remove", kept: "Found, won't be removed", onDisk: "{size} on disk",
     looked: "What sparekit looked at", rules_wt_title: "When a worktree is safe to remove",
     rules_wt: [
@@ -526,7 +545,6 @@ const T = {
     stopTitle: "איך לעצור את {n} התהליכים האלה ({size} זיכרון)",
     stopText: "הדף הזה אף פעם לא עוצר כלום. בכל אחת משתי הדרכים שלמטה, כל תהליך נבדק שוב רגע לפני, ושום דבר לא נעצר עד שמאשרים.",
     prompt_procs: "השתמש ב-sparekit כדי לעצור את {n} התהליכים שנשכחו ושלפיו אפשר לעצור: {ids}. לפני העצירה הראה לי מה כל אחד, ועצור רק מה שאאשר.",
-    memNow: "במק הזה יש {ram} זיכרון, ועוד {swap} הועברו לדיסק (swap).",
     removeTextAi: "הדף הזה אף פעם לא מוחק. בכל אחת משתי הדרכים שלמטה, כל מודל נבדק שוב רגע לפני ההסרה, רואים מה הוא עולה, ושום דבר לא נמחק עד שמאשרים. מודלים עוברים לפח: המקום מתפנה כשמרוקנים אותו.",
     f_model_open: "{command} (pid {pid}) מחזיק אותו פתוח",
     f_open_unknown: "אי אפשר לבדוק אם תהליך מחזיק אותו פתוח",
@@ -598,6 +616,8 @@ const T = {
     scanNow: "סרוק עכשיו", copy: "העתק", copied: "הועתק",
     scanning: "סורק…", scanned: "נסרק {ago}", next: "הסריקה הבאה בעוד {n} דק׳", noScan: "עוד לא הייתה סריקה",
     justNow: "עכשיו", minAgo: "לפני {n} דק׳", hAgo: "לפני {n} שע׳", dAgo: "לפני {n} ימים",
+    ramUsed: "זיכרון RAM בשימוש", ramComp: "מתוכו דחוס", ramFree: "זמין", ramSwap: "הועבר לדיסק (swap)", ramPressure: "עומס על הזיכרון",
+    ram_normal: "רגיל", ram_warning: "גבוה", ram_critical: "קריטי",
     diskOf: "מתוך {size}", restOfDisk: "קבצים אחרים, לא נבדקו", free: "מקום פנוי בדיסק", measuredNow: "נמדד עכשיו", safe: "אפשר להסיר בבטחה", kept: "נמצאו ולא יוסרו", onDisk: "{size} בדיסק",
     looked: "מה sparekit בדק", rules_wt_title: "מתי מותר להסיר worktree",
     rules_wt: [
@@ -1014,6 +1034,24 @@ function renderTabs(r) {
 function showFree() {
   $("free").textContent = human(data.free_bytes);
   $("diskTotal").textContent = data.disk_bytes ? t("diskOf", { size: human(data.disk_bytes) }) : "";
+  showMemory(data.memory);
+}
+
+// Measured at each refresh, not at the scan. What macOS keeps only as a file cache counts
+// as available: it gives that up as soon as a program needs it.
+function showMemory(m) {
+  $("ram").hidden = !m;
+  if (!m) return;
+  $("ramUsed").textContent = mem(m.used_bytes);
+  $("ramTotal").textContent = t("diskOf", { size: mem(m.total_bytes) });
+  $("ramComp").textContent = mem(m.compressed_bytes);
+  $("ramFree").textContent = mem(m.free_bytes + m.cached_bytes);
+  $("ramSwap").textContent = mem(m.swap_used_bytes);
+  $("ramPressureBox").hidden = !m.pressure;
+  $("ramPressure").textContent = m.pressure ? t("ram_" + m.pressure) : "";
+  $("ramPressure").className = "v " + m.pressure;
+  $("mRamUsed").style.width = (100 * (m.used_bytes - m.compressed_bytes) / m.total_bytes) + "%";
+  $("mRamComp").style.width = (100 * m.compressed_bytes / m.total_bytes) + "%";
 }
 
 function render() {
@@ -1045,8 +1083,7 @@ function render() {
   $("mKeep").style.width = (100 * tt.blocked_bytes / sum) + "%";
   renderTabs(r);
   $("catTitle").textContent = t("tab_" + tab);
-  const ps = procScope(r);
-  $("catDesc").textContent = t("tabd_" + tab) + (tab === "procs" && ps && ps.memory_bytes ? ". " + t("memNow", { ram: mem(ps.memory_bytes), swap: mem(ps.swap_used_bytes) }) : "");
+  $("catDesc").textContent = t("tabd_" + tab);
 
   $("rulesTitle").textContent = t("rules_" + tab + "_title");
   const bd = (devScope(r) && devScope(r).caches && devScope(r).caches.build_stale_days) || 30;

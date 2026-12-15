@@ -13,6 +13,7 @@ mod discover;
 mod git;
 mod hosts;
 mod items;
+mod memory;
 mod model;
 mod procs;
 mod remove;
@@ -28,6 +29,7 @@ mod worktree_builds;
 
 pub use config::Config;
 pub use items::{fact_en, kind_en, method_en};
+pub use memory::{memory_now, Memory};
 pub use model::{DeviceScope, Fact, Hold, Item, Part, Proc, ScanReport, Totals, Worktree};
 pub use procs::{stop, StopResult};
 pub use remove::{remove, ItemResult, RemoveReport};
