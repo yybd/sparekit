@@ -2,9 +2,10 @@
 
 Free disk space on a developer machine without losing work.
 
-**Status: pre-alpha.** `scan`, `explain` and `remove` work for agent worktrees, iOS
-simulators and runtimes, and Android emulators and system images, on macOS. VMs are
-measured and shown, never removed. Run `scan` and `remove --dry-run` before you trust it with a real `remove`.
+**Status: pre-alpha, macOS only.** `scan`, `explain`, `remove` and `restore` work for agent
+worktrees, iOS simulators and runtimes, Android emulators and system images, Xcode's
+DerivedData and device support, and build folders of idle repos. VMs and package caches
+are measured and shown, never removed. Run `scan` and `remove --dry-run` before you trust it with a real `remove`.
 
 ## The motto: nothing hidden
 
@@ -46,8 +47,9 @@ free space before and after, and reports that.
 
 ## What it does
 
-Agent worktrees, simulators and emulators, and VMs. Caches are already handled well by
-[Mole](https://github.com/tw93/Mole), so sparekit doesn't redo them.
+Agent worktrees, simulators and emulators, build output, and VMs. Package caches are shown
+with their tool's own clean command; general cleaners such as
+[Mole](https://github.com/tw93/Mole) handle the rest of `~/Library/Caches`.
 
 - `sparekit scan [roots…]` lists worktrees under the given roots, with size, branch, merged
   or not (squash merges included), uncommitted changes, whether a process is working in
@@ -57,22 +59,29 @@ Agent worktrees, simulators and emulators, and VMs. Caches are already handled w
   - **simulator runtimes**, kept while a simulator on them runs or has apps;
   - **Android emulators**, kept while running or recently used;
   - **Android system images**, kept while an emulator boots from them;
-  - **VMs** (Colima, Lima, Docker Desktop, OrbStack, Podman), shown and never removed.
+  - **VMs** (Colima, Lima, Docker Desktop, OrbStack, Podman), shown and never removed;
+  - **build folders** (`node_modules`, `target`, `.build`, `.venv`…) of repos nobody worked
+    on in the last 30 days, if git ignores them and tracks nothing in them;
+  - **Xcode DerivedData** per project, kept for 7 days after it was last built, and **device
+    support** files, the newest of each platform kept;
+  - **package caches** (Homebrew, npm, pnpm, Yarn, CocoaPods, pip, uv, Go, Gradle, Cargo),
+    shown with the tool's own clean command, never removed.
 
-  Output is a table or `--json` (`--no-devices` for worktrees only). It removes nothing.
+  Output is a table or `--json` (`--no-devices`, `--no-caches` to skip those). It removes nothing.
 - `sparekit explain <id>` says in plain words why a worktree is or isn't safe to remove,
   and what removing it would delete, keep and cost.
 - `sparekit remove <id>… [--dry-run] [--yes]` removes only ids from the last scan. It
   rechecks each one, shows what it would delete and cost, and asks. Then it uses the
   owner's own way: `git worktree remove` (never `rm`, never `--force`), `xcrun simctl delete`
-  for simulators and runtimes, and the Trash for Android emulators and images. It logs what
+  for simulators and runtimes, and the Trash for Android emulators and images, build folders,
+  DerivedData and device support. It logs what
   it did, and reports the free space it measured. Without a terminal it refuses unless you pass `--yes`.
 - `sparekit restore [id…]` puts back what sparekit removed; with no id it lists what can
   come back. A worktree comes back from its branch with the git-ignored files sparekit
   copied out (its build folders don't); Android emulators and images come back from the
   Trash while they're still in it. Simulators and runtimes deleted with simctl can't.
 - `sparekit serve` opens a live page of the latest scan on 127.0.0.1, rescanned every
-  5 minutes, with a tab for worktrees, one for simulators and emulators and one for VMs, in
+  5 minutes, with a tab for worktrees, simulators and emulators, build output and caches, and VMs, in
   English or Hebrew (switch on the page). It only shows; it never deletes.
 - `sparekit-mcp` offers the same `scan`, `explain`, `remove` and `restore` to coding agents over MCP.
   Its first scan starts the live page, and the agent is told to give you the link.

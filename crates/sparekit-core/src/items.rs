@@ -65,8 +65,27 @@ pub fn discover(cfg: &Config) -> Found {
         ..Default::default()
     };
     let mut notes = Vec::new();
+    scope.caches.state = "off".into();
+    // (item, folder to measure)
+    let mut found: Vec<(Item, Option<PathBuf>)> = Vec::new();
+    if cfg.caches {
+        let cctx = crate::caches::Ctx {
+            cfg,
+            now: now_secs(),
+            cwd: if cfg.check_processes && !cfg.build_roots.is_empty() {
+                crate::hosts::cwd_processes()
+            } else {
+                Ok(vec![])
+            },
+        };
+        scope.caches.processes_checked = cctx.cwd.as_ref().ok().map(Vec::len);
+        if let Err(e) = &cctx.cwd {
+            notes.push(format!("Couldn't list running processes ({e}), so no build folder is marked removable."));
+        }
+        found.extend(crate::caches::discover(&cctx, &mut scope.caches));
+    }
     if !cfg.devices {
-        return Found { items: vec![], scope, notes };
+        return finish(cfg, found, scope, notes, &Ok(vec![]));
     }
     let ctx = Ctx {
         cfg,
@@ -74,9 +93,6 @@ pub fn discover(cfg: &Config) -> Found {
         procs: if cfg.check_processes { processes() } else { Ok(vec![]) },
     };
     scope.ps_checked = ctx.procs.as_ref().ok().map(Vec::len);
-
-    // (item, folder to measure)
-    let mut found: Vec<(Item, Option<PathBuf>)> = Vec::new();
 
     match &cfg.simctl {
         None => {}
@@ -118,6 +134,17 @@ pub fn discover(cfg: &Config) -> Found {
         }
     }
 
+    let procs = ctx.procs.clone();
+    finish(cfg, found, scope, notes, &procs)
+}
+
+fn finish(
+    cfg: &Config,
+    mut found: Vec<(Item, Option<PathBuf>)>,
+    scope: DeviceScope,
+    mut notes: Vec<String>,
+    procs: &Result<Vec<(i32, String)>, String>,
+) -> Found {
     if cfg.measure_size {
         let paths: Vec<PathBuf> = found
             .iter()
@@ -132,12 +159,16 @@ pub fn discover(cfg: &Config) -> Found {
             }
         }
     }
-    let mut items: Vec<Item> = found.into_iter().map(|(i, _)| i).collect();
+    let mut items: Vec<Item> = found
+        .into_iter()
+        .map(|(i, _)| i)
+        .filter(|i| !(cfg.measure_size && i.kind == "build-dir" && i.size_bytes.unwrap_or(0) < cfg.min_build_bytes))
+        .collect();
     for it in &mut items {
         it.removable = it.blockers.is_empty() && it.method != "none";
     }
     items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.name.cmp(&b.name)));
-    if let Err(e) = &ctx.procs {
+    if let Err(e) = procs {
         notes.push(format!(
             "Couldn't list running processes ({e}), so no Android emulator is marked removable."
         ));
@@ -146,12 +177,23 @@ pub fn discover(cfg: &Config) -> Found {
 }
 
 /// The item with this id as it is now, without measuring sizes. For the recheck.
-pub fn find(cfg: &Config, id: &str) -> Option<Item> {
+pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
     let cfg = Config {
         measure_size: false,
         ..cfg.clone()
     };
-    discover(&cfg).items.into_iter().find(|i| i.id == id)
+    if matches!(old.kind.as_str(), "build-dir" | "xcode-derived" | "xcode-device-support") {
+        let ctx = crate::caches::Ctx {
+            cfg: &cfg,
+            now: now_secs(),
+            cwd: if cfg.check_processes { crate::hosts::cwd_processes() } else { Ok(vec![]) },
+        };
+        let mut it = crate::caches::find(&ctx, old)?;
+        it.removable = it.blockers.is_empty() && it.method != "none";
+        return Some(it);
+    }
+    let cfg = Config { caches: false, ..cfg };
+    discover(&cfg).items.into_iter().find(|i| i.id == old.id)
 }
 
 // ---------- iOS simulators ----------
@@ -605,6 +647,30 @@ pub fn fact_en(x: &Fact) -> String {
         "avd_image" => format!("boots from {}", a("image")),
         "image_x86" => "an x86 image: it can't run on this Apple-silicon Mac".into(),
         "trash_note" => "goes to the Trash: the space comes back when you empty it".into(),
+        "repo_recent" => format!(
+            "its repo was worked on {} day(s) ago; build folders of repos worked on in the last {} days are kept",
+            a("days"),
+            a("limit")
+        ),
+        "procs_in_repo" => format!("{} (pid {}) is working in its repo", a("command"), a("pid")),
+        "procs_unknown_repo" => "couldn't check which processes work in its repo".into(),
+        "not_ignored" => "git doesn't ignore it, so it may not be build output".into(),
+        "tracked_files" => "git tracks files in it, so it isn't only build output".into(),
+        "newest_support" => format!("the newest {} device support: the device you use needs it", a("platform")),
+        "cache_report_only" => format!("sparekit doesn't remove package caches: {}'s own command does it safely", a("tool")),
+        "build_output" => format!("build output only ({}); your files stay", a("name")),
+        "derived_data" => "Xcode's build products, logs and index for this project".into(),
+        "cache_downloads" => "downloaded packages, fetched again when needed".into(),
+        "cb_build" => a("how"),
+        "cb_derived" => "the next Xcode build (a full build and re-index)".into(),
+        "cb_device_support" => "Xcode copies it again from the device when you connect it (a few minutes)".into(),
+        "cb_cache" => "the next install downloads what it needs".into(),
+        "derived_workspace" => format!("for {}", a("path")),
+        "derived_orphan" => format!("for {}, which is no longer there", a("path")),
+        "derived_shared" => "shared by every project".into(),
+        "build_repo" => format!("in {}", a("repo")),
+        "cache_cmd" => format!("to clean it yourself: `{}`", a("cmd")),
+        "cache_nocmd" => "its tool has no safe clean command; it refills when deleted".into(),
         "vm_shrink" => match a("tool").as_str() {
             "colima" => "to shrink it yourself: `docker system prune` frees space inside it; `colima delete` removes the VM and all in it".into(),
             "docker-desktop" => "to shrink it yourself: `docker system prune`, or Docker Desktop → Troubleshoot".into(),
@@ -623,6 +689,10 @@ pub fn kind_en(kind: &str) -> &'static str {
         "android-image" => "Android system image",
         "vm" => "virtual machine",
         "worktree" => "worktree",
+        "xcode-derived" => "Xcode DerivedData",
+        "xcode-device-support" => "Xcode device support",
+        "build-dir" => "build folder",
+        "cache" => "package cache",
         _ => "item",
     }
 }

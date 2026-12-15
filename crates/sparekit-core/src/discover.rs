@@ -19,7 +19,7 @@ const SKIP: &[&str] = &[
     "vendor",
     "Library",
 ];
-const ROOT_DEPTH: u32 = 6;
+pub(crate) const ROOT_DEPTH: u32 = 6;
 const AGENT_DEPTH: u32 = 3;
 
 #[derive(Clone, Debug)]
@@ -111,7 +111,7 @@ pub fn discover(cfg: &Config, roots: &[PathBuf]) -> (Vec<Found>, Vec<String>, us
     (found, notes, prunable)
 }
 
-fn walk(dir: &Path, depth: u32, repos: &mut Vec<PathBuf>, linked: &mut Vec<PathBuf>) {
+pub(crate) fn walk(dir: &Path, depth: u32, repos: &mut Vec<PathBuf>, linked: &mut Vec<PathBuf>) {
     if let Ok(m) = fs::symlink_metadata(dir.join(".git")) {
         if m.is_dir() {
             repos.push(dir.to_path_buf());

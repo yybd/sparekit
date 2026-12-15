@@ -251,4 +251,27 @@ pub struct DeviceScope {
     pub vm_dirs: Vec<AgentDir>,
     /// Processes listed with ps to tell whether an emulator is running; None if ps failed.
     pub ps_checked: Option<usize>,
+    /// Build output and caches.
+    #[serde(default)]
+    pub caches: CacheScope,
+}
+
+/// Where build output and caches were looked for.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct CacheScope {
+    /// read or off.
+    pub state: String,
+    pub xcode_dir: Option<PathBuf>,
+    pub xcode_found: bool,
+    pub build_roots: Vec<PathBuf>,
+    pub repos_checked: usize,
+    /// Repos worked on within `build_stale_days`: their build folders are kept and not listed.
+    #[serde(default)]
+    pub repos_recent: usize,
+    pub build_stale_days: u32,
+    pub min_build_bytes: u64,
+    pub cache_dirs: Vec<AgentDir>,
+    /// Processes checked with lsof for build folders; None when lsof couldn't run.
+    #[serde(default)]
+    pub processes_checked: Option<usize>,
 }

@@ -81,7 +81,8 @@ fn tools() -> Value {
         "inputSchema":{"type":"object","properties":{
           "roots":{"type":"array","items":{"type":"string"},"description":"Folders to look in. Default: ~/Developer, ~/Projects, ~/code, ~/src (those that exist)."},
           "recent_days":{"type":"integer","minimum":1,"description":"Kept if used within this many days: a worktree no host record covers, a simulator, an emulator or a runtime. Default 7."},
-          "devices":{"type":"boolean","description":"Also look at simulators, emulators and VMs. Default true."}
+          "devices":{"type":"boolean","description":"Also look at simulators, emulators and VMs. Default true."},
+          "caches":{"type":"boolean","description":"Also look at build output and caches: Xcode DerivedData and device support, build folders of repos untouched for 30 days, package caches (shown only). Default true."}
         }},
         "annotations":{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
       },
@@ -163,6 +164,9 @@ impl Server {
         }
         if let Some(d) = a.get("devices").and_then(Value::as_bool) {
             cfg.devices = d;
+        }
+        if let Some(c) = a.get("caches").and_then(Value::as_bool) {
+            cfg.caches = c;
         }
         let roots: Vec<PathBuf> = match a.get("roots").and_then(Value::as_array) {
             Some(list) if !list.is_empty() => list
@@ -461,5 +465,16 @@ mod tests {
         assert!(!super::dialog_said_remove(true, "button returned:, gave up:true\n"));
         assert!(!super::dialog_said_remove(false, ""));
         assert!(!super::dialog_said_remove(true, "button returned:Cancel, gave up:false\n"));
+    }
+
+    /// Opens the real system dialog with a sample message; nothing is removed whatever the
+    /// answer. Run by hand: `cargo test -p sparekit-mcp -- --ignored --nocapture system_dialog`.
+    #[test]
+    #[ignore = "opens a dialog and waits for a person"]
+    fn system_dialog_by_hand() {
+        let msg = "Remove 1 item(s)?\n\nTEST ONLY: nothing will be removed.\n\n~/code/demo/.claude/worktrees/example\nDeletes 1.2 GB:\n  - node_modules 1.1 GB: reinstalled by npm install\nKeeps: branch example with all its commits.";
+        let r = super::system_dialog(msg);
+        println!("dialog answer: {r:?}");
+        assert!(r.is_ok(), "{r:?}");
     }
 }

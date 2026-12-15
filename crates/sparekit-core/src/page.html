@@ -234,6 +234,44 @@ const T = {
     tabd_dev: "iOS simulators and runtimes, Android emulators and system images",
     tabd_vm: "Docker, Colima, Lima and the like: measured, never removed",
     rules_dev_title: "When a simulator or emulator is safe to remove", rules_vm_title: "Virtual machines",
+    tab_build: "Build output & caches",
+    tabd_build: "Xcode DerivedData, build folders of idle repos, package caches",
+    rules_build_title: "When build output is safe to remove",
+    rules_build: [
+      "A repo's build folders (node_modules, target, .build…) are kept while the repo was worked on in the last {bd} days, or a process works in it.",
+      "Only folders git ignores and tracks nothing in count as build output.",
+      "Xcode's DerivedData is kept for {d} days after the project was last built or opened. The newest device support of each platform is kept: the device you use needs it.",
+      "All of these go to the Trash, so their space comes back when you empty it, and `sparekit restore` can move them back.",
+      "Package caches (npm, Homebrew, pnpm…) are shown, never removed: each row gives the tool's own command."
+    ],
+    "kind_xcode-derived": "Xcode DerivedData", "kind_xcode-device-support": "Xcode device support",
+    "kind_build-dir": "Build folder", kind_cache: "Package cache",
+    f_repo_recent: "its repo was worked on {days} day(s) ago; build folders of repos worked on in the last {limit} days are kept",
+    f_procs_in_repo: "{command} (pid {pid}) is working in its repo",
+    f_procs_unknown_repo: "couldn't check which processes work in its repo",
+    f_not_ignored: "git doesn't ignore it, so it may not be build output",
+    f_tracked_files: "git tracks files in it, so it isn't only build output",
+    f_newest_support: "the newest {platform} device support: the device you use needs it",
+    f_cache_report_only: "sparekit doesn't remove package caches: {tool}'s own command does it safely",
+    f_build_output: "build output only ({name}); your files stay",
+    f_derived_data: "Xcode's build products, logs and index for this project",
+    f_cache_downloads: "downloaded packages, fetched again when needed",
+    f_cb_derived: "the next Xcode build (a full build and re-index)",
+    f_cb_device_support: "Xcode copies it again from the device when you connect it (a few minutes)",
+    f_cb_cache: "the next install downloads what it needs",
+    f_derived_workspace: "for `{path}`",
+    f_derived_orphan: "for `{path}`, which is no longer there",
+    f_derived_shared: "shared by every project",
+    f_build_repo: "in `{repo}`",
+    f_cache_cmd: "to clean it yourself: `{cmd}`",
+    f_cache_nocmd: "its tool has no safe clean command; it refills when deleted",
+    s_buildOff: "Build output and caches: not looked at in this scan",
+    s_xcode: "Xcode's DerivedData and device support files (`{path}`)",
+    s_xcodeMissing: "Xcode (`{path}`): not on this machine",
+    s_build: "Build folders of {mb} MB or more in {n} repo(s) under the scanned folders. The {r} worked on in the last {d} days keep theirs and aren't listed",
+    s_lsofBuild: "Processes working inside a repo (lsof): {n} checked",
+    s_cache: "{name} cache (`{path}`): measured, never removed", s_cacheMissing: "{name} cache (`{path}`): not on this machine",
+    removeTextBuild: "This page never deletes anything. Either way below, each folder is rechecked right before removal, you see what it costs, and nothing goes until you confirm. Everything here goes to the Trash: the space comes back when you empty it.",
     rules_dev: [
       "A simulator or emulator is kept while it is running, and for {d} days after it was last used.",
       "A simulator runtime is kept while a simulator on it is running or has apps installed. An Android system image is kept while an emulator boots from it.",
@@ -389,6 +427,44 @@ const T = {
     tabd_dev: "סימולטורים ו-runtimes של iOS, אמולטורים ו-system images של אנדרואיד",
     tabd_vm: "Docker, Colima, Lima ודומיהם: נמדדים, אף פעם לא מוסרים",
     rules_dev_title: "מתי מותר להסיר סימולטור או אמולטור", rules_vm_title: "מכונות וירטואליות",
+    tab_build: "תוצרי בנייה ו-caches",
+    tabd_build: "DerivedData של Xcode, תיקיות בנייה של ריפו שלא נגעו בו, caches של חבילות",
+    rules_build_title: "מתי מותר להסיר תוצרי בנייה",
+    rules_build: [
+      "תיקיות הבנייה של ריפו (node_modules, target, .build…) נשמרות אם עבדו בריפו ב-{bd} הימים האחרונים, או שתהליך עובד בו.",
+      "רק תיקייה ש-git מתעלם ממנה ולא עוקב בה אחרי אף קובץ נחשבת תוצר בנייה.",
+      "DerivedData של Xcode נשמר {d} ימים אחרי שהפרויקט נבנה או נפתח לאחרונה. ה-device support החדש ביותר של כל פלטפורמה נשמר: המכשיר שלך צריך אותו.",
+      "כל אלה עוברים לפח, כך שהמקום מתפנה כשמרוקנים אותו, ו-`sparekit restore` יכול להחזיר אותם.",
+      "caches של חבילות (npm, Homebrew, pnpm…) מוצגים ואף פעם לא מוסרים: בכל שורה מופיעה הפקודה של הכלי עצמו."
+    ],
+    "kind_xcode-derived": "DerivedData של Xcode", "kind_xcode-device-support": "device support של Xcode",
+    "kind_build-dir": "תיקיית בנייה", kind_cache: "cache של חבילות",
+    f_repo_recent: "עבדו בריפו שלה לפני {days} ימים; תיקיות בנייה של ריפו שעבדו בו ב-{limit} הימים האחרונים נשמרות",
+    f_procs_in_repo: "{command} ‏(pid {pid}) עובד בריפו שלה",
+    f_procs_unknown_repo: "לא הצלחתי לבדוק אילו תהליכים עובדים בריפו שלה",
+    f_not_ignored: "git לא מתעלם ממנה, אז ייתכן שהיא לא תוצר בנייה",
+    f_tracked_files: "git עוקב אחרי קבצים בתוכה, אז היא לא רק תוצר בנייה",
+    f_newest_support: "ה-device support החדש ביותר של {platform}: המכשיר שלך צריך אותו",
+    f_cache_report_only: "sparekit לא מסיר caches של חבילות: הפקודה של {tool} עצמו עושה את זה בבטחה",
+    f_build_output: "רק תוצר בנייה ({name}); הקבצים שלך נשארים",
+    f_derived_data: "תוצרי הבנייה, הלוגים והאינדקס של Xcode לפרויקט הזה",
+    f_cache_downloads: "חבילות שהורדו, ויורדו שוב כשיהיה בהן צורך",
+    f_cb_derived: "הבנייה הבאה ב-Xcode (בנייה מלאה ואינדוקס מחדש)",
+    f_cb_device_support: "Xcode מעתיק אותו שוב מהמכשיר כשמחברים אותו (כמה דקות)",
+    f_cb_cache: "ההתקנה הבאה מורידה מה שצריך",
+    f_derived_workspace: "של `{path}`",
+    f_derived_orphan: "של `{path}`, שכבר לא קיים",
+    f_derived_shared: "משותף לכל הפרויקטים",
+    f_build_repo: "בתוך `{repo}`",
+    f_cache_cmd: "לניקוי בעצמך: `{cmd}`",
+    f_cache_nocmd: "לכלי אין פקודת ניקוי בטוחה; הוא מתמלא מחדש כשמוחקים",
+    s_buildOff: "תוצרי בנייה ו-caches: לא נבדקו בסריקה הזו",
+    s_xcode: "DerivedData וקבצי device support של Xcode ‏(`{path}`)",
+    s_xcodeMissing: "Xcode ‏(`{path}`): לא קיים במחשב הזה",
+    s_build: "תיקיות בנייה של {mb} MB ומעלה ב-{n} ריפו בתיקיות שנסרקו. {r} הריפו שעבדו בהם ב-{d} הימים האחרונים שומרים את שלהם ולא מופיעים",
+    s_lsofBuild: "תהליכים שעובדים בתוך ריפו (lsof): {n} נבדקו",
+    s_cache: "cache של {name} ‏(`{path}`): נמדד, אף פעם לא מוסר", s_cacheMissing: "cache של {name} ‏(`{path}`): לא קיים במחשב הזה",
+    removeTextBuild: "הדף הזה אף פעם לא מוחק. בכל אחת משתי הדרכים שלמטה, כל תיקייה נבדקת שוב רגע לפני ההסרה, רואים מה היא עולה, ושום דבר לא נמחק בלי אישור שלך. כל מה שכאן עובר לפח: המקום מתפנה כשמרוקנים אותו.",
     rules_dev: [
       "סימולטור או אמולטור נשמר כל עוד הוא רץ, ועוד {d} ימים אחרי השימוש האחרון בו.",
       "runtime של סימולטור נשמר כל עוד סימולטור שמשתמש בו רץ או שמותקנות בו אפליקציות. system image של אנדרואיד נשמר כל עוד אמולטור עולה ממנו.",
@@ -567,6 +643,16 @@ function sourcesDev(r) {
   if (r.recent_days > 0) out.push(t("s_devRecent", { d: r.recent_days }));
   return out.map(x => rich(x));
 }
+function sourcesBuild(r) {
+  const c = devScope(r) && devScope(r).caches;
+  if (!c || c.state !== "read") return [rich(t("s_buildOff"))];
+  const out = [];
+  if (c.xcode_dir) out.push(t(c.xcode_found ? "s_xcode" : "s_xcodeMissing", { path: tilde(c.xcode_dir) }));
+  out.push(t("s_build", { n: c.repos_checked, r: c.repos_recent || 0, mb: Math.round(c.min_build_bytes / 1048576), d: c.build_stale_days }));
+  out.push(c.processes_checked == null ? t("s_psFail") : t("s_lsofBuild", { n: c.processes_checked }));
+  for (const d of c.cache_dirs || []) out.push(t(d.found ? "s_cache" : "s_cacheMissing", { name: d.name, path: tilde(d.path) }));
+  return out.map(x => rich(x));
+}
 function sourcesVm(r) {
   const d = devScope(r);
   if (!devOn(r)) return [rich(t("s_devOff"))];
@@ -584,21 +670,27 @@ function pageNotes(r) {
 }
 
 // ---- items: simulators, emulators, runtimes, images, VMs ----
-const TABS = ["wt", "dev", "vm"];
+const TABS = ["wt", "dev", "build", "vm"];
+const BUILD_KINDS = ["xcode-derived", "xcode-device-support", "build-dir", "cache"];
 let tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : (localStorage.getItem("sparekit.tab") || "wt");
 if (!TABS.includes(tab)) tab = "wt";
-const filters = { wt: "all", dev: "all", vm: "all" };
-function itemsOf(r, which) { return (r.items || []).filter(i => which === "vm" ? i.kind === "vm" : i.kind !== "vm"); }
-function fx(f) { return f ? t("f_" + f.code, f.args || {}) : ""; }
+const filters = { wt: "all", dev: "all", build: "all", vm: "all" };
+function tabOf(i) { return i.kind === "vm" ? "vm" : BUILD_KINDS.includes(i.kind) ? "build" : "dev"; }
+function itemsOf(r, which) { return (r.items || []).filter(i => tabOf(i) === which); }
+function fx(f) {
+  if (!f) return "";
+  if (f.code === "cb_build") return T[lang]["cb_" + (f.args || {}).name] || T.en["cb_" + (f.args || {}).name] || (f.args || {}).how || "";
+  return t("f_" + f.code, f.args || {});
+}
 function fxVmShrink(f) { const k = "f_vm_shrink_" + ((f.args || {}).tool || ""); return T.en[k] ? t(k) : t("f_vm_shrink"); }
 function factText(f) { return f.code === "vm_shrink" ? fxVmShrink(f) : fx(f); }
 function itemStatus(i) {
   if (i.removable) return "removable";
   const c = i.blockers.length ? i.blockers[0].code : "";
-  if (["booted", "emulator_running", "devices_booted", "procs_unknown"].includes(c)) return "inuse";
-  if (c === "recent") return "recent";
-  if (["used_by_avds", "devices_with_apps", "not_deletable"].includes(c)) return "needed";
-  if (c === "vm_report_only") return "shown";
+  if (["booted", "emulator_running", "devices_booted", "procs_unknown", "procs_in_repo", "procs_unknown_repo"].includes(c)) return "inuse";
+  if (c === "recent" || c === "repo_recent") return "recent";
+  if (["used_by_avds", "devices_with_apps", "not_deletable", "newest_support", "not_ignored", "tracked_files"].includes(c)) return "needed";
+  if (c === "vm_report_only" || c === "cache_report_only") return "shown";
   return "kept";
 }
 function howText(i) { return rich(t("how_" + i.method, { key: i.key })); }
@@ -607,6 +699,7 @@ function renderTabs(r) {
   const parts = {
     wt: r.worktrees.map(w => [w.removable, w.size_bytes]),
     dev: itemsOf(r, "dev").map(i => [i.removable, i.size_bytes]),
+    build: itemsOf(r, "build").map(i => [i.removable, i.size_bytes]),
     vm: itemsOf(r, "vm").map(i => [i.removable, i.size_bytes]),
   };
   $("tabs").replaceChildren(...TABS.map(k => {
@@ -645,9 +738,10 @@ function render() {
   renderTabs(r);
 
   $("rulesTitle").textContent = t("rules_" + tab + "_title");
-  const rules = (T[lang]["rules_" + tab] || T.en["rules_" + tab]).map(x => x.replace("{d}", r.recent_days).replace("{limit}", human(r.save_limit_bytes || 104857600)));
+  const bd = (devScope(r) && devScope(r).caches && devScope(r).caches.build_stale_days) || 30;
+  const rules = (T[lang]["rules_" + tab] || T.en["rules_" + tab]).map(x => x.replace("{d}", r.recent_days).replace("{bd}", bd).replace("{limit}", human(r.save_limit_bytes || 104857600)));
   $("rules").replaceChildren(...rules.map(x => el("li", {}, rich(x))));
-  const src = tab === "wt" ? sources(r) : tab === "dev" ? sourcesDev(r) : sourcesVm(r);
+  const src = tab === "wt" ? sources(r) : tab === "dev" ? sourcesDev(r) : tab === "build" ? sourcesBuild(r) : sourcesVm(r);
   $("sources").replaceChildren(...src.map(x => el("li", {}, x)));
 
   if (tab === "wt") renderWorktrees(r); else renderItems(r);
@@ -720,7 +814,7 @@ function renderItems(r) {
   }
   const empty = tab === "vm" && !list.length ? t("nothingVm") : t("nothing");
   $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 6, class: "empty" }, empty))]));
-  removeBox(list.filter(i => i.removable).map(i => i.id), "removeTextDev", "prompt_dev");
+  removeBox(list.filter(i => i.removable).map(i => i.id), tab === "build" ? "removeTextBuild" : "removeTextDev", "prompt_dev");
 }
 
 function itemDetail(i) {

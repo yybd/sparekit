@@ -41,6 +41,18 @@ pub struct Config {
     /// Git-ignored files that aren't build output are copied out before a worktree is
     /// removed, up to this many bytes. Above it, the worktree is kept.
     pub save_limit_bytes: u64,
+    /// Look at build output and caches at all.
+    pub caches: bool,
+    /// `~/Library/Developer/Xcode`: DerivedData and device support files.
+    pub xcode_dir: Option<PathBuf>,
+    /// Repos under these folders are checked for build folders. Set from the scan's roots.
+    pub build_roots: Vec<PathBuf>,
+    /// A repo's build folders are kept if the repo was worked on this recently.
+    pub build_stale_days: u32,
+    /// Build folders smaller than this aren't listed: there would be hundreds.
+    pub min_build_bytes: u64,
+    /// Package caches, shown and never removed: (tool, folder, the tool's own command).
+    pub cache_dirs: Vec<(String, PathBuf, String)>,
 }
 
 impl Config {
@@ -95,6 +107,26 @@ impl Config {
             ],
             trash_dir: Some(home.join(".Trash")),
             save_limit_bytes: 100 * 1024 * 1024,
+            caches: true,
+            xcode_dir: Some(home.join("Library/Developer/Xcode")),
+            build_roots: vec![],
+            build_stale_days: 30,
+            min_build_bytes: 20 * 1024 * 1024,
+            cache_dirs: [
+                ("Homebrew", "Library/Caches/Homebrew", "brew cleanup --prune=all"),
+                ("npm", ".npm/_cacache", "npm cache clean --force"),
+                ("pnpm", "Library/pnpm/store", "pnpm store prune"),
+                ("Yarn", "Library/Caches/Yarn", "yarn cache clean"),
+                ("CocoaPods", "Library/Caches/CocoaPods", "pod cache clean --all"),
+                ("pip", "Library/Caches/pip", "pip cache purge"),
+                ("uv", ".cache/uv", "uv cache prune"),
+                ("Go modules", "go/pkg/mod", "go clean -modcache"),
+                ("Gradle", ".gradle/caches", ""),
+                ("Cargo registry", ".cargo/registry", ""),
+            ]
+            .iter()
+            .map(|(t, p, c)| (t.to_string(), home.join(p), c.to_string()))
+            .collect(),
         }
     }
 
@@ -117,6 +149,12 @@ impl Config {
             vm_dirs: vec![],
             trash_dir: None,
             save_limit_bytes: 100 * 1024 * 1024,
+            caches: false,
+            xcode_dir: None,
+            build_roots: vec![],
+            build_stale_days: 30,
+            min_build_bytes: 20 * 1024 * 1024,
+            cache_dirs: vec![],
         }
     }
 

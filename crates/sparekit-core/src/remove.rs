@@ -212,7 +212,7 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item
         log_item(state, dry_run, r, via, old);
         return;
     }
-    let Some(fresh) = items::find(cfg, &old.id) else {
+    let Some(fresh) = items::find(cfg, old) else {
         r.reason = Some("changed since the scan: it's gone".into());
         log_item(state, dry_run, r, via, old);
         return;

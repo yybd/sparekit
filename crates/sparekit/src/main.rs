@@ -16,8 +16,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Find agent worktrees, simulators, emulators and VMs, and say which ones are safe to
-    /// remove. Removes nothing.
+    /// Find agent worktrees, simulators, emulators, VMs, build output and caches, and say
+    /// which ones are safe to remove. Removes nothing.
     Scan {
         /// Folders to look in. Default: ~/Developer, ~/Projects, ~/code, ~/src (those that exist).
         roots: Vec<PathBuf>,
@@ -31,9 +31,12 @@ enum Cmd {
         /// Skip measuring sizes (faster).
         #[arg(long)]
         no_size: bool,
-        /// Only worktrees: skip simulators, emulators and VMs.
+        /// Skip simulators, emulators and VMs.
         #[arg(long)]
         no_devices: bool,
+        /// Skip build output and caches (DerivedData, stale build folders, package caches).
+        #[arg(long)]
+        no_caches: bool,
     },
     /// Explain one id from the last scan.
     Explain { id: String },
@@ -83,7 +86,9 @@ fn main() -> ExitCode {
             recent_days,
             no_size,
             no_devices,
+            no_caches,
         } => {
+            cfg.caches = !no_caches;
             cfg.recent_days = recent_days;
             cfg.measure_size = !no_size;
             cfg.devices = !no_devices;
@@ -380,10 +385,10 @@ fn item_status(i: &Item) -> &'static str {
         return "removable";
     }
     match i.blockers.first().map(|b| b.code.as_str()) {
-        Some("booted" | "emulator_running" | "devices_booted" | "procs_unknown") => "in use",
-        Some("recent") => "recent",
-        Some("used_by_avds" | "devices_with_apps") => "needed",
-        Some("vm_report_only") => "shown only",
+        Some("booted" | "emulator_running" | "devices_booted" | "procs_unknown" | "procs_in_repo" | "procs_unknown_repo") => "in use",
+        Some("recent" | "repo_recent") => "recent",
+        Some("used_by_avds" | "devices_with_apps" | "newest_support" | "not_ignored" | "tracked_files") => "needed",
+        Some("vm_report_only" | "cache_report_only") => "shown only",
         _ => "kept",
     }
 }

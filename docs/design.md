@@ -23,8 +23,9 @@ State lives in `~/Library/Application Support/sparekit/`: `last-scan.json`, `log
 2. **Simulators, emulators and VMs**: iOS simulators and runtimes, Android emulators and
    system images, and VM disks (Colima, Lima, Docker Desktop, OrbStack, Podman). These are
    the largest items that general cleaners only flag. See below.
-3. Caches and build artifacts: not planned. Mole covers them. A module might call Mole
-   when it is installed.
+3. **Build output and caches**: Xcode's DerivedData and device support files, the build
+   folders of repos nobody has worked on for a while, and package caches (shown with the
+   tool's own command, never removed). See below.
 
 ## Classifying a worktree
 
@@ -151,6 +152,23 @@ words them in English and the page in any language.
 - Simulators: Xcode recreates its default simulators on some updates. Should empty ones
   (no apps, never booted) be grouped so they don't crowd the list?
 
+## Build output and caches
+
+| Item | Kept when | Removed with | Comes back |
+|---|---|---|---|
+| Build folder (`node_modules`, `target`, `.build`, `.venv`, `Pods`…) in a repo under the scan roots | the repo was worked on in the last 30 days (its index, HEAD, HEAD reflog or the folder itself), a process works in the repo, git doesn't ignore the folder, or git tracks a file in it | Trash | the next install or build |
+| Xcode DerivedData, per project | built or opened in the last 7 days | Trash | the next Xcode build |
+| Xcode device support, per OS version | it is the newest of its platform, or copied in the last 7 days | Trash | Xcode copies it from the device |
+| Package caches (Homebrew, npm, pnpm, Yarn, CocoaPods, pip, uv, Go, Gradle, Cargo) | always | never: each row gives the tool's own command | the next install |
+
+- Only main checkouts are walked (a folder with a `.git` directory), up to 4 folders deep,
+  never into a nested repo or worktree; agent worktrees are the worktree module's.
+- Repos worked on in the last 30 days are counted and skipped, not measured: on the test
+  Mac that was 127 of 200 build folders, and measuring them doubled the scan time.
+- Build folders under 20 MB aren't listed.
+- Package caches stay report-only: each tool's own clean command knows what is in use,
+  and sparekit can't.
+
 ## Restore
 
 `sparekit restore` reads the log. Nothing is overwritten: if anything is at the original
@@ -159,5 +177,5 @@ path, it refuses.
 | Removed | Comes back | How |
 |---|---|---|
 | Worktree | its checked-out files and the copied-out ignored files; not its build folders | `git worktree add <path> <branch>`; detached at its last commit if the branch is gone |
-| Android emulator or image | as it was | moved back from the Trash, while it is still there |
+| Android emulator or image, build folder, DerivedData, device support | as it was | moved back from the Trash, while it is still there |
 | Simulator or runtime | no | `simctl delete` is final: Xcode makes a simulator or downloads a runtime again |

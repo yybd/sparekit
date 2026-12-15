@@ -37,7 +37,10 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         }
     }
     worktrees.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.path.cmp(&b.path)));
-    let dev = crate::items::discover(cfg);
+    let dev = crate::items::discover(&Config {
+        build_roots: good_roots.clone(),
+        ..cfg.clone()
+    });
 
     let mut t = Totals {
         count: worktrees.len() + dev.items.len(),
@@ -111,6 +114,30 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             sources.push(format!(
                 "Simulators, emulators and runtimes used in the last {} days are kept",
                 cfg.recent_days
+            ));
+        }
+    }
+
+    if cfg.caches {
+        let c = &dev.scope.caches;
+        sources.push(match &c.xcode_dir {
+            Some(x) if c.xcode_found => format!("Xcode's DerivedData and device support files ({})", tilde(x)),
+            Some(x) => format!("Xcode's DerivedData ({}): not on this machine", tilde(x)),
+            None => "Xcode's DerivedData: not set".into(),
+        });
+        sources.push(format!(
+            "Build folders (node_modules, target, .build…) of {} MB or more in {} repo(s) under the folders above; the {} worked on in the last {} days keep theirs and aren't listed; kept too if a process works in the repo or git tracks anything in them",
+            c.min_build_bytes / (1024 * 1024),
+            c.repos_checked,
+            c.repos_recent,
+            c.build_stale_days
+        ));
+        for d in &c.cache_dirs {
+            sources.push(format!(
+                "{} cache ({}): {}",
+                d.name,
+                tilde(&d.path),
+                if d.found { "measured, never removed" } else { "not on this machine" }
             ));
         }
     }
