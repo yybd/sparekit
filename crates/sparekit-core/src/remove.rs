@@ -64,6 +64,8 @@ pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<
     }
     let recheck_cfg = Config {
         measure_size: false,
+        // What projects need is read again from the repos the scan looked at.
+        build_roots: scan.roots.clone(),
         ..cfg.clone()
     };
 
@@ -88,7 +90,7 @@ pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<
             continue;
         }
         if let Some(old) = scan.items.iter().find(|i| i.id == id) {
-            remove_item(cfg, &state, dry_run, via, old, &mut r);
+            remove_item(&recheck_cfg, &state, dry_run, via, old, &mut r);
             results.push(r);
             continue;
         }

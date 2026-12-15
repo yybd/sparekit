@@ -42,6 +42,9 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         ..cfg.clone()
     });
 
+    let mut proc_scope = crate::model::ProcScope::default();
+    let processes = crate::procs::discover(cfg, &mut proc_scope);
+
     let mut t = Totals {
         count: worktrees.len() + dev.items.len(),
         ..Default::default()
@@ -142,6 +145,33 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         }
     }
 
+    if cfg.caches {
+        for d in &dev.scope.caches.tool_dirs {
+            sources.push(format!(
+                "{} ({}): {}",
+                d.name,
+                tilde(&d.path),
+                if !d.found { "not on this machine" } else if d.name == "Xcode archives" { "measured, never removed" } else { "versions no project needs" }
+            ));
+        }
+    }
+    if cfg.ai {
+        for d in &dev.scope.ai.dirs {
+            sources.push(format!(
+                "{} models or data ({}): {}",
+                d.name,
+                tilde(&d.path),
+                if d.found { "read" } else { "not on this machine" }
+            ));
+        }
+    }
+    if cfg.processes {
+        sources.push(match proc_scope.state.as_str() {
+            "read" => format!("Running processes ({} checked): emulators and simulators, and dev servers, MCP servers and agents' shells whose starter has ended", proc_scope.checked),
+            _ => "Running processes: couldn't read".into(),
+        });
+    }
+
     notes.extend(ctx.hosts.notes.iter().cloned());
     notes.extend(discover_notes);
     notes.extend(dev.notes.iter().cloned());
@@ -170,6 +200,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         processes_checked: ctx.procs.as_ref().ok().map(Vec::len),
         recent_days: cfg.recent_days,
         devices: dev.scope.clone(),
+        processes: proc_scope,
     };
     if let Err(e) = &ctx.procs {
         notes.push(format!(
@@ -190,6 +221,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         save_limit_bytes: cfg.save_limit_bytes,
         worktrees,
         items: dev.items,
+        processes,
         totals: t,
         sources,
         scope,
@@ -209,6 +241,9 @@ impl ScanReport {
         if let Some(w) = self.worktrees.iter().find(|w| w.id == id) {
             return Some(explain(w));
         }
+        if let Some(p) = self.processes.iter().find(|i| i.id == id) {
+            return Some(crate::procs::describe_en(p, true));
+        }
         self.items.iter().find(|i| i.id == id).map(crate::items::explain_item)
     }
 
@@ -216,6 +251,9 @@ impl ScanReport {
     pub fn summary_id(&self, id: &str) -> Option<String> {
         if let Some(w) = self.worktrees.iter().find(|w| w.id == id) {
             return Some(removal_summary(w));
+        }
+        if let Some(p) = self.processes.iter().find(|i| i.id == id) {
+            return Some(crate::procs::describe_en(p, false));
         }
         self.items.iter().find(|i| i.id == id).map(crate::items::item_summary)
     }

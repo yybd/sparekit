@@ -53,6 +53,22 @@ pub struct Config {
     pub min_build_bytes: u64,
     /// Package caches, shown and never removed: (tool, folder, the tool's own command).
     pub cache_dirs: Vec<(String, PathBuf, String)>,
+    /// Playwright's browsers (`PLAYWRIGHT_BROWSERS_PATH`, else `~/Library/Caches/ms-playwright`).
+    pub playwright_dir: Option<PathBuf>,
+    /// `RUSTUP_HOME`, else `~/.rustup`.
+    pub rustup_home: Option<PathBuf>,
+    /// The command that runs rustup; None where there is none.
+    pub rustup: Option<Vec<String>>,
+    /// Look for forgotten processes.
+    pub processes: bool,
+    /// A process is kept until it has run this long.
+    pub min_process_hours: u64,
+    /// Look at local AI models and agents' data at all.
+    pub ai: bool,
+    /// Folders of downloaded models: (tool, folder). The tool's name picks the layout.
+    pub model_dirs: Vec<(String, PathBuf)>,
+    /// Agents' data, shown and never removed: (tool, folder, chats | app | ollama).
+    pub ai_data: Vec<(String, PathBuf, String)>,
 }
 
 impl Config {
@@ -132,6 +148,37 @@ impl Config {
             .iter()
             .map(|(t, p, c)| (t.to_string(), home.join(p), c.to_string()))
             .collect(),
+            playwright_dir: Some(env_dir("PLAYWRIGHT_BROWSERS_PATH").unwrap_or_else(|| home.join("Library/Caches/ms-playwright"))),
+            rustup_home: Some(env_dir("RUSTUP_HOME").unwrap_or_else(|| home.join(".rustup"))),
+            rustup: [home.join(".cargo/bin/rustup"), "/opt/homebrew/bin/rustup".into(), "/usr/local/bin/rustup".into()]
+                .into_iter()
+                .find(|p| p.is_file())
+                .map(|p| vec![p.to_string_lossy().into_owned()]),
+            processes: true,
+            min_process_hours: 24,
+            ai: true,
+            model_dirs: vec![
+                (
+                    "Hugging Face".into(),
+                    env_dir("HF_HUB_CACHE")
+                        .or_else(|| env_dir("HF_HOME").map(|d| d.join("hub")))
+                        .unwrap_or_else(|| home.join(".cache/huggingface/hub")),
+                ),
+                ("LM Studio".into(), home.join(".lmstudio/models")),
+                ("Whisper".into(), home.join(".cache/whisper")),
+            ],
+            ai_data: [
+                ("Claude Code", ".claude/projects", "chats"),
+                ("Claude", "Library/Application Support/Claude/vm_bundles", "app"),
+                ("Codex", ".codex/sessions", "chats"),
+                ("Gemini and Antigravity", ".gemini", "app"),
+                ("Cursor", "Library/Application Support/Cursor/User", "app"),
+                ("AnythingLLM", "Library/Application Support/anythingllm-desktop/storage", "app"),
+                ("Ollama", ".ollama/models", "ollama"),
+            ]
+            .iter()
+            .map(|(t, p, w)| (t.to_string(), home.join(p), w.to_string()))
+            .collect(),
         }
     }
 
@@ -160,6 +207,14 @@ impl Config {
             build_stale_days: 30,
             min_build_bytes: 20 * 1024 * 1024,
             cache_dirs: vec![],
+            playwright_dir: None,
+            rustup_home: None,
+            rustup: None,
+            processes: false,
+            min_process_hours: 24,
+            ai: false,
+            model_dirs: vec![],
+            ai_data: vec![],
         }
     }
 
@@ -172,6 +227,11 @@ impl Config {
             .filter(|p| p.is_dir())
             .collect()
     }
+}
+
+/// A folder named by an environment variable, when it's an absolute path.
+fn env_dir(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute())
 }
 
 pub(crate) fn home() -> PathBuf {

@@ -229,8 +229,19 @@ fn load_claude_procs(dir: &Path) -> Vec<ClaudeProc> {
 /// Every process's working directory, from `lsof`. Err when lsof can't run: the caller
 /// must then treat every worktree as possibly in use.
 pub fn cwd_processes() -> Result<Vec<CwdProc>, String> {
+    lsof(&["-d", "cwd"])
+}
+
+/// Every open file of every process, memory-mapped ones included; `cwd` is the file.
+pub fn open_files() -> Result<Vec<CwdProc>, String> {
+    lsof(&[])
+}
+
+fn lsof(which: &[&str]) -> Result<Vec<CwdProc>, String> {
     let out = Command::new("lsof")
-        .args(["-n", "-P", "-w", "-d", "cwd", "-F", "pcn"])
+        .args(["-n", "-P", "-w"])
+        .args(which)
+        .args(["-F", "pcn"])
         .output()
         .map_err(|e| format!("can't run lsof: {e}"))?;
     // lsof exits 1 when some processes can't be read; the rest is still good.

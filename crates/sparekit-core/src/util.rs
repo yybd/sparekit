@@ -115,6 +115,11 @@ pub fn pid_alive(pid: i32) -> bool {
     r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
+/// Memory, counted in 1024s as Activity Monitor does (a "24 GB" Mac has 24 × 1024³ bytes).
+pub fn human_mem(n: u64) -> String {
+    human((n as f64 / 1.073_741_824) as u64)
+}
+
 /// Decimal units, as Finder shows them.
 pub fn human(bytes: u64) -> String {
     let b = bytes as f64;

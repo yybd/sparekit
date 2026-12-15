@@ -29,11 +29,11 @@ fn item(kind: &str, path: &Path) -> Item {
     }
 }
 
-fn days(now: u64, t: u64) -> u64 {
+pub(crate) fn days(now: u64, t: u64) -> u64 {
     now.saturating_sub(t) / 86_400
 }
 
-fn recent(now: u64, last: Option<u64>, limit: u32, code: &str) -> Option<Fact> {
+pub(crate) fn recent(now: u64, last: Option<u64>, limit: u32, code: &str) -> Option<Fact> {
     let d = days(now, last?);
     (limit > 0 && d < limit as u64)
         .then(|| Fact::new(code, &[("days", d.to_string()), ("limit", limit.to_string())]))
@@ -60,13 +60,7 @@ pub fn discover(ctx: &Ctx, scope: &mut CacheScope) -> Vec<(Item, Option<PathBuf>
     scope.build_roots = cfg.build_roots.clone();
     scope.build_stale_days = cfg.build_stale_days;
     scope.min_build_bytes = cfg.min_build_bytes;
-    let mut repos = Vec::new();
-    let mut linked = Vec::new();
-    for r in &cfg.build_roots {
-        walk(&canon(r), ROOT_DEPTH, &mut repos, &mut linked);
-    }
-    repos.sort();
-    repos.dedup();
+    let repos = repos(cfg);
     scope.repos_checked = repos.len();
     for repo in &repos {
         // A repo worked on recently keeps its build folders: don't walk or measure them.
@@ -80,6 +74,7 @@ pub fn discover(ctx: &Ctx, scope: &mut CacheScope) -> Vec<(Item, Option<PathBuf>
             out.push((build_item(ctx, repo, &d), Some(d)));
         }
     }
+    out.extend(crate::tools::discover(ctx, &repos, scope));
     for (tool, dir, cmd) in &cfg.cache_dirs {
         scope.cache_dirs.push(AgentDir { name: tool.clone(), path: dir.clone(), found: dir.is_dir() });
         if dir.is_dir() {
@@ -87,6 +82,17 @@ pub fn discover(ctx: &Ctx, scope: &mut CacheScope) -> Vec<(Item, Option<PathBuf>
         }
     }
     out
+}
+
+fn repos(cfg: &Config) -> Vec<PathBuf> {
+    let mut repos = Vec::new();
+    let mut linked = Vec::new();
+    for r in &cfg.build_roots {
+        walk(&canon(r), ROOT_DEPTH, &mut repos, &mut linked);
+    }
+    repos.sort();
+    repos.dedup();
+    repos
 }
 
 /// The item for this id as it is now, found without walking everything again.
@@ -104,6 +110,11 @@ pub fn find(ctx: &Ctx, old: &Item) -> Option<Item> {
         "xcode-device-support" => {
             let x = ctx.cfg.xcode_dir.as_ref()?;
             device_support(ctx, x).into_iter().map(|(i, _)| i).find(|i| i.id == old.id)
+        }
+        // Whether a project needs a version is read again from every repo.
+        "android-ndk" | "playwright-browser" | "rust-toolchain" => {
+            let mut scope = CacheScope::default();
+            crate::tools::discover(ctx, &repos(ctx.cfg), &mut scope).into_iter().map(|(i, _)| i).find(|i| i.id == old.id)
         }
         _ => None,
     }
@@ -287,7 +298,7 @@ fn cache_item(tool: &str, dir: &Path, cmd: &str) -> Item {
     it
 }
 
-fn trash(ctx: &Ctx, it: &mut Item) {
+pub(crate) fn trash(ctx: &Ctx, it: &mut Item) {
     it.method = "trash".into();
     it.facts.push(f("trash_note"));
     if !ctx.cfg.trash_dir.as_ref().is_some_and(|d| d.is_dir()) {

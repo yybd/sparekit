@@ -84,6 +84,13 @@ pub fn discover(cfg: &Config) -> Found {
         }
         found.extend(crate::caches::discover(&cctx, &mut scope.caches));
     }
+    scope.ai.state = "off".into();
+    if cfg.ai {
+        found.extend(crate::ai::discover(cfg, now_secs(), &mut scope.ai));
+        if !scope.ai.open_files_checked && found.iter().any(|(i, _)| i.kind == "ai-model") {
+            notes.push("Couldn't check which files are open, so no AI model is marked removable.".into());
+        }
+    }
     if !cfg.devices {
         return finish(cfg, found, scope, notes, &Ok(vec![]));
     }
@@ -154,7 +161,7 @@ fn finish(
         for (it, p) in found.iter_mut() {
             if p.is_some() {
                 if let Some((n, _)) = sizes.next() {
-                    it.size_bytes = Some(n);
+                    it.size_bytes = Some(n + it.extra_paths.iter().map(|x| crate::size::allocated(x).0).sum::<u64>());
                 }
             }
         }
@@ -162,7 +169,7 @@ fn finish(
     let mut items: Vec<Item> = found
         .into_iter()
         .map(|(i, _)| i)
-        .filter(|i| !(cfg.measure_size && i.kind == "build-dir" && i.size_bytes.unwrap_or(0) < cfg.min_build_bytes))
+        .filter(|i| !(cfg.measure_size && matches!(i.kind.as_str(), "build-dir" | "ai-model" | "ai-data") && i.size_bytes.unwrap_or(0) < cfg.min_build_bytes))
         .collect();
     for it in &mut items {
         it.removable = it.blockers.is_empty() && it.method != "none";
@@ -182,7 +189,10 @@ pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
         measure_size: false,
         ..cfg.clone()
     };
-    if matches!(old.kind.as_str(), "build-dir" | "xcode-derived" | "xcode-device-support") {
+    if matches!(
+        old.kind.as_str(),
+        "build-dir" | "xcode-derived" | "xcode-device-support" | "android-ndk" | "playwright-browser" | "rust-toolchain"
+    ) {
         let ctx = crate::caches::Ctx {
             cfg: &cfg,
             now: now_secs(),
@@ -192,7 +202,13 @@ pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
         it.removable = it.blockers.is_empty() && it.method != "none";
         return Some(it);
     }
-    let cfg = Config { caches: false, ..cfg };
+    if old.kind == "ai-model" {
+        let found = crate::ai::discover(&cfg, now_secs(), &mut Default::default());
+        let mut it = found.into_iter().map(|(i, _)| i).find(|i| i.id == old.id)?;
+        it.removable = it.blockers.is_empty() && it.method != "none";
+        return Some(it);
+    }
+    let cfg = Config { caches: false, ai: false, ..cfg };
     discover(&cfg).items.into_iter().find(|i| i.id == old.id)
 }
 
@@ -695,6 +711,57 @@ pub fn fact_en(x: &Fact) -> String {
         "build_repo" => format!("in {}", a("repo")),
         "cache_cmd" => format!("to clean it yourself: `{}`", a("cmd")),
         "cache_nocmd" => "its tool has no safe clean command; it refills when deleted".into(),
+        "proc_self" => "sparekit itself is running under it".into(),
+        "proc_agent_inside" => format!("{} (pid {}) is running under it", a("command"), a("pid")),
+        "proc_young" => format!("running for {} hour(s); anything under {} hours is kept", a("hours"), a("limit")),
+        "proc_window" => "its window is open".into(),
+        "proc_tests" => "Xcode is building or running tests".into(),
+        "proc_age_unknown" => "couldn't tell how long it has been running".into(),
+        "proc_launchd_unknown" => "couldn't check whether the system runs it as a service".into(),
+        "proc_tty" => "it belongs to an open terminal".into(),
+        "proc_net_unknown" => "couldn't check whether anything is connected to it".into(),
+        "proc_connected" => format!("{} open network connection(s)", a("n")),
+        "proc_busy" => format!("it is working now ({}% CPU)", a("cpu")),
+        "proc_orphan" => "what started it has ended".into(),
+        "proc_running" => format!("running in it: {}", a("names")),
+        "proc_ports" => format!("listens on port {}", a("ports")),
+        "proc_count" => format!("pid {}, {} process(es) in all", a("pid"), a("n")),
+        "proc_cwd" => format!("started in {}", tilde(Path::new(&a("path")))),
+        "proc_state" => "what it holds in memory; files on disk stay".into(),
+        "proc_device_state" => "what its open apps haven't saved; the device and its data stay".into(),
+        "cb_proc" => "the command that started it".into(),
+        "cb_proc_device" => "starting it again from Android Studio or Xcode".into(),
+        "model_open" => format!("{} (pid {}) has it open", a("command"), a("pid")),
+        "open_unknown" => "couldn't check whether a process has it open".into(),
+        "hf_layout" => "Hugging Face's shared files are in a layout sparekit doesn't know".into(),
+        "model_from" => format!("downloaded by {}", a("tool")),
+        "model_shared" => format!("{} of its files are used by other models too, and stay", a("n")),
+        "model_imported" => "a model you imported yourself, rather than downloaded, comes back only from the Trash".into(),
+        "cb_hf" => format!("the next program that asks for it downloads it, or `hf download {}`", a("repo")),
+        "cb_lms" => format!("a download in LM Studio: {}", a("repo")),
+        "cb_model_file" => format!("{} downloads it the next time it's used", a("tool")),
+        "cb_ollama" => "`ollama pull <model>` (a download)".into(),
+        "ai_report_only" => format!("sparekit doesn't remove {}'s data", a("tool")),
+        "ai_chats" => "your conversations, which nothing brings back".into(),
+        "ai_app_data" => "the app's own data: it can hold conversations, settings and sign-ins".into(),
+        "ai_hint_claude" => "Claude Code deletes old conversations by itself, after the days set by `cleanupPeriodDays` in its settings".into(),
+        "ai_hint_ollama" => "to remove one yourself: `ollama list`, then `ollama rm <model>`".into(),
+        "installed_recent" => format!("installed {} day(s) ago; anything from the last {} days is kept", a("days"), a("limit")),
+        "version_used" => format!("needed by {}", a("names")),
+        "version_newest" => "the newest version you have".into(),
+        "ndk_unclear" => format!("these projects build native code without naming a version, so it may be theirs: {}", a("names")),
+        "playwright_used" => "a Playwright install on this machine needs it".into(),
+        "playwright_unclear" => "couldn't tell which browsers the Playwright installs here need".into(),
+        "rust_default" => "your default toolchain".into(),
+        "rust_no_default" => "rustup has no default toolchain set, so it may be the one in use".into(),
+        "no_rustup" => "rustup isn't there to remove it".into(),
+        "cb_ndk" => format!("Android Studio's SDK Manager, or `sdkmanager \"ndk;{}\"` (a download)", a("version")),
+        "cb_playwright" => "`npx playwright install` in the project that needs it (a download)".into(),
+        "cb_rust" => format!("`rustup toolchain install {}` (a download)", a("name")),
+        "archive_report_only" => "sparekit doesn't remove archives: a shipped build's crash reports can't be read without its archive".into(),
+        "archive_symbols" => "the built app and its debug symbols (dSYM)".into(),
+        "archive_uploaded" => "it was uploaded to App Store Connect".into(),
+        "archive_hint" => "to remove it yourself: Xcode → Window → Organizer".into(),
         "vm_shrink" => match a("tool").as_str() {
             "colima" => "to shrink it yourself: `docker system prune` frees space inside it; `colima delete` removes the VM and all in it".into(),
             "docker-desktop" => "to shrink it yourself: `docker system prune`, or Docker Desktop → Troubleshoot".into(),
@@ -719,6 +786,17 @@ pub fn kind_en(kind: &str) -> &'static str {
         "xcode-device-support" => "Xcode device support",
         "build-dir" => "build folder",
         "cache" => "package cache",
+        "proc-emulator" => "Android emulator",
+        "proc-simulator" => "iOS simulator",
+        "proc-dev" => "dev server",
+        "proc-mcp" => "MCP server",
+        "proc-shell" => "agent's shell",
+        "ai-model" => "AI model",
+        "ai-data" => "agent data",
+        "android-ndk" => "Android NDK",
+        "playwright-browser" => "Playwright browser",
+        "rust-toolchain" => "Rust toolchain",
+        "xcode-archive" => "Xcode archive",
         _ => "item",
     }
 }
@@ -729,6 +807,7 @@ pub fn method_en(it: &Item) -> String {
         "simctl-delete" => format!("xcrun simctl delete {}", it.key),
         "simctl-runtime-delete" => format!("xcrun simctl runtime delete {}", it.key),
         "trash" => "moved to the Trash".into(),
+        "rustup-uninstall" => format!("rustup toolchain uninstall {}", it.key),
         _ => "sparekit doesn't remove it".into(),
     }
 }
@@ -816,13 +895,27 @@ pub fn remove_one(cfg: &Config, it: &Item) -> Result<Vec<(PathBuf, PathBuf)>, St
             };
             simctl(cmd, &args).map(|_| vec![])
         }
+        "rustup-uninstall" => {
+            let cmd = cfg.rustup.as_ref().ok_or("rustup isn't available")?;
+            crate::tools::uninstall_toolchain(cmd, &it.key).map(|_| vec![])
+        }
         "trash" => {
             let trash = cfg.trash_dir.as_ref().filter(|d| d.is_dir()).ok_or("no Trash folder")?;
             let path = it.path.as_ref().ok_or("no path")?;
             let mut moved = vec![(path.clone(), to_trash(trash, path)?)];
             for extra in &it.extra_paths {
-                if extra.exists() {
-                    moved.push((extra.clone(), to_trash(trash, extra)?));
+                if !extra.exists() {
+                    continue;
+                }
+                match to_trash(trash, extra) {
+                    Ok(to) => moved.push((extra.clone(), to)),
+                    Err(e) => {
+                        // All of it or none of it.
+                        for (from, to) in moved.iter().rev() {
+                            let _ = fs::rename(to, from);
+                        }
+                        return Err(e);
+                    }
                 }
             }
             Ok(moved)

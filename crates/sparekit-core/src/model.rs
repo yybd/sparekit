@@ -123,6 +123,9 @@ pub struct ScanReport {
     /// Simulators, emulators, their images and runtimes, and VMs.
     #[serde(default)]
     pub items: Vec<Item>,
+    /// Forgotten processes. Not disk space, so outside the totals.
+    #[serde(default)]
+    pub processes: Vec<Item>,
     pub totals: Totals,
     /// What was searched and which records were read, in plain words.
     #[serde(default)]
@@ -181,6 +184,8 @@ pub struct Scope {
     /// Where simulators, emulators and VMs were looked for.
     #[serde(default)]
     pub devices: DeviceScope,
+    #[serde(default)]
+    pub processes: ProcScope,
 }
 
 /// One sentence, as data: a code the page and the CLI turn into words, and its values.
@@ -205,7 +210,7 @@ impl Fact {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Item {
     pub id: String,
-    /// sim-device, sim-runtime, android-avd, android-image or vm.
+    /// `sim-device`, `ai-model`, `proc-dev`…: `kind_en` has them all.
     pub kind: String,
     pub name: String,
     /// The simulator's UDID, the runtime's identifier, the AVD's name, the image's SDK
@@ -214,7 +219,10 @@ pub struct Item {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
     pub size_bytes: Option<u64>,
-    /// Unix seconds.
+    /// Memory in use: processes only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mem_bytes: Option<u64>,
+    /// Unix seconds. For a process, when it started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_used: Option<u64>,
     pub removable: bool,
@@ -227,7 +235,8 @@ pub struct Item {
     /// What else is worth knowing.
     #[serde(default)]
     pub facts: Vec<Fact>,
-    /// How sparekit removes it: trash, simctl-delete, simctl-runtime-delete, or none.
+    /// How sparekit removes it: trash, simctl-delete, simctl-runtime-delete,
+    /// rustup-uninstall, or none. For a process: terminate or simctl-shutdown.
     pub method: String,
     /// What must be unchanged at removal time (last use, state). Compared on recheck.
     #[serde(default)]
@@ -254,6 +263,30 @@ pub struct DeviceScope {
     /// Build output and caches.
     #[serde(default)]
     pub caches: CacheScope,
+    /// Local AI models and agents' data.
+    #[serde(default)]
+    pub ai: AiScope,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ProcScope {
+    /// read, unreadable or off.
+    pub state: String,
+    pub checked: usize,
+    pub network_checked: bool,
+    pub services_checked: bool,
+    pub min_hours: u64,
+    pub memory_bytes: u64,
+    pub swap_used_bytes: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct AiScope {
+    /// read or off.
+    pub state: String,
+    pub dirs: Vec<AgentDir>,
+    /// Whether lsof could say which model files are open.
+    pub open_files_checked: bool,
 }
 
 /// Where build output and caches were looked for.
@@ -271,6 +304,9 @@ pub struct CacheScope {
     pub build_stale_days: u32,
     pub min_build_bytes: u64,
     pub cache_dirs: Vec<AgentDir>,
+    /// NDKs, Playwright, Rust and Xcode's archives.
+    #[serde(default)]
+    pub tool_dirs: Vec<AgentDir>,
     /// Processes checked with lsof for build folders; None when lsof couldn't run.
     #[serde(default)]
     pub processes_checked: Option<usize>,

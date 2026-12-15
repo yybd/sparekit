@@ -1,0 +1,810 @@
+//! Processes nobody is using any more: emulators and simulators left running, and dev
+//! servers, MCP servers and agents' shells whose starter has ended.
+//!
+//! Stopping one is a separate action from removing files: its own list, its own command
+//! and its own confirmation. A process is asked to end (SIGTERM), never killed, and only
+//! when it has run for a day, looks idle, and nothing that can't be checked is guessed.
+//!
+//! Command lines can hold passwords and keys, so none is ever saved or shown: only the
+//! program's name, and the name of the script it runs.
+
+use crate::config::Config;
+use crate::items::fact_en;
+use crate::model::{Fact, Item, ProcScope};
+use crate::state::State;
+use crate::util::{human_mem, id_for, iso, now_secs, parse_iso};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::Path;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Debug, Default)]
+struct P {
+    pid: i32,
+    ppid: i32,
+    uid: u32,
+    /// `ps`'s start time. With the pid it names one process for good.
+    start: String,
+    elapsed: u64,
+    cpu: f64,
+    tty: bool,
+    /// Where the program is, or the name it gave itself.
+    exe: String,
+    args: Vec<String>,
+}
+
+/// One TCP socket: (pid, "from->to" or "addr:port", is it connected).
+type Tcp = (i32, String, bool);
+
+struct Snapshot {
+    uid: u32,
+    me: i32,
+    procs: Vec<P>,
+    tcp: Result<Vec<Tcp>, String>,
+    /// Pids launchd runs as services or apps.
+    launchd: Result<HashSet<i32>, String>,
+}
+
+fn f(code: &str) -> Fact {
+    Fact::new(code, &[])
+}
+
+// ---------- reading the machine ----------
+
+fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
+    let out = Command::new(cmd).args(args).env("LC_ALL", "C").output().map_err(|e| format!("{cmd}: {e}"))?;
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn ps() -> Result<Vec<P>, String> {
+    let names = run("ps", &["-axww", "-o", "pid=,comm="])?;
+    let names: HashMap<i32, &str> = names
+        .lines()
+        .filter_map(|l| l.trim_start().split_once(' '))
+        .filter_map(|(p, n)| Some((p.parse().ok()?, n.trim())))
+        .collect();
+    let all = run("ps", &["-axww", "-o", "pid=,ppid=,uid=,stat=,pcpu=,tty=,etime=,lstart=,command="])?;
+    let v: Vec<P> = all.lines().filter_map(|l| parse_ps(l, &names)).collect();
+    if v.is_empty() {
+        return Err("ps gave nothing".into());
+    }
+    Ok(v)
+}
+
+fn parse_ps(line: &str, names: &HashMap<i32, &str>) -> Option<P> {
+    let mut rest = line;
+    let mut word = || {
+        rest = rest.trim_start();
+        let end = rest.find(' ').unwrap_or(rest.len());
+        let (w, r) = rest.split_at(end);
+        rest = r;
+        w
+    };
+    let pid: i32 = word().parse().ok()?;
+    let ppid = word().parse().ok()?;
+    let uid = word().parse().ok()?;
+    if word().starts_with('Z') {
+        return None; // Already ended, waiting for its parent to notice.
+    }
+    let cpu = word().parse().ok()?;
+    let tty = !word().starts_with('?');
+    let elapsed = etime(word())?;
+    let start = (0..5).map(|_| word()).collect::<Vec<_>>().join(" ");
+    let cmd = rest.trim();
+    let exe = names.get(&pid).copied().unwrap_or("").to_string();
+    // The path may hold spaces, so it is cut off whole rather than split.
+    let args = match cmd.strip_prefix(exe.as_str()) {
+        Some(a) if exe.starts_with('/') => a,
+        _ => cmd.split_once(' ').map(|(_, a)| a).unwrap_or(""),
+    };
+    let args = args.split_whitespace().map(str::to_string).collect();
+    Some(P { pid, ppid, uid, start, elapsed, cpu, tty, exe, args })
+}
+
+/// `[[dd-]hh:]mm:ss` in seconds.
+fn etime(s: &str) -> Option<u64> {
+    let (days, hms) = s.split_once('-').unwrap_or(("0", s));
+    let mut n = 0u64;
+    for p in hms.split(':') {
+        n = n * 60 + p.parse::<u64>().ok()?;
+    }
+    Some(days.parse::<u64>().ok()? * 86_400 + n)
+}
+
+fn tcp() -> Result<Vec<Tcp>, String> {
+    let out = run("lsof", &["-n", "-P", "-w", "-iTCP", "-F", "pnT"])?;
+    let v = parse_tcp(&out);
+    // Something always listens on a Mac: nothing at all means lsof couldn't look.
+    if v.is_empty() {
+        return Err("lsof gave nothing".into());
+    }
+    Ok(v)
+}
+
+fn parse_tcp(out: &str) -> Vec<Tcp> {
+    let (mut pid, mut name, mut v) = (0, String::new(), vec![]);
+    for l in out.lines() {
+        if let Some(p) = l.strip_prefix('p') {
+            pid = p.parse().unwrap_or(0);
+        } else if let Some(n) = l.strip_prefix('n') {
+            name = n.to_string();
+        } else if let Some(st) = l.strip_prefix("TST=") {
+            match st {
+                "LISTEN" => v.push((pid, name.clone(), false)),
+                "ESTABLISHED" => v.push((pid, name.clone(), true)),
+                _ => {}
+            }
+        }
+    }
+    v
+}
+
+fn launchd() -> Result<HashSet<i32>, String> {
+    let out = run("launchctl", &["list"])?;
+    let v: HashSet<i32> = out.lines().filter_map(|l| l.split('\t').next()?.parse().ok()).collect();
+    if v.is_empty() {
+        return Err("launchctl gave nothing".into());
+    }
+    Ok(v)
+}
+
+fn snapshot() -> Result<Snapshot, String> {
+    Ok(Snapshot {
+        // SAFETY: getuid can't fail and touches no memory.
+        uid: unsafe { libc::getuid() },
+        me: std::process::id() as i32,
+        procs: ps()?,
+        tcp: tcp(),
+        launchd: launchd(),
+    })
+}
+
+/// What the process really takes: its memory in use, compressed and swapped out.
+fn memory(pid: i32) -> u64 {
+    // SAFETY: the struct is plain numbers, and the call fills it or fails.
+    unsafe {
+        let mut r: libc::rusage_info_v2 = std::mem::zeroed();
+        let ok = libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, (&mut r as *mut libc::rusage_info_v2).cast());
+        if ok == 0 { r.ri_phys_footprint } else { 0 }
+    }
+}
+
+// ---------- what each process is ----------
+
+const RUNTIMES: &[&str] = &["node", "npm", "npx", "pnpm", "yarn", "bun", "deno", "ruby", "uv", "uvx"];
+const DEV_TOOLS: &[&str] = &[
+    "vite", "next", "astro", "webpack", "webpack-dev-server", "nuxt", "nuxi", "remix", "expo", "metro",
+    "react-native", "parcel", "nodemon", "turbo", "ng", "serve", "http-server", "live-server", "storybook",
+    "wrangler", "eleventy", "gatsby", "esbuild", "http.server", "flask", "uvicorn", "rails", "puma",
+];
+const DEV_SCRIPTS: &[&str] = &["dev", "start", "serve", "watch", "preview", "storybook"];
+
+fn base(s: &str) -> &str {
+    s.rsplit('/').next().unwrap_or(s)
+}
+
+fn program(p: &P) -> &str {
+    if p.exe.starts_with('/') { base(&p.exe) } else { p.exe.split_whitespace().next().unwrap_or("") }
+}
+
+/// A word that is safe to show: a path or a name, not something that may be a secret.
+fn plain(s: &str) -> bool {
+    !s.is_empty() && s.len() < 300 && s.chars().all(|c| c.is_alphanumeric() || "@._/-+ ".contains(c))
+}
+
+/// The script a runtime was given: its first word that isn't an option. None for code
+/// passed on the command line.
+fn script(p: &P) -> Option<&str> {
+    for (i, a) in p.args.iter().enumerate() {
+        match a.as_str() {
+            "-e" | "-c" | "-p" | "--eval" | "--print" => return None,
+            "-m" => return p.args.get(i + 1).map(String::as_str).filter(|s| plain(s)),
+            a if a.starts_with('-') => {}
+            a => return Some(a).filter(|s| plain(s)),
+        }
+    }
+    None
+}
+
+/// (kind, name) of a process worth showing once its starter has ended.
+fn leftover(p: &P) -> Option<(&'static str, String)> {
+    let prog = program(p);
+    if matches!(prog, "zsh" | "bash" | "sh" | "-zsh" | "-bash")
+        && p.args.iter().any(|a| a.contains("/.claude/shell-snapshots/"))
+    {
+        return Some(("proc-shell", "Claude Code".into()));
+    }
+    if prog == "java" {
+        if p.args.iter().any(|a| a.ends_with(".GradleDaemon")) {
+            return Some(("proc-dev", "Gradle daemon".into()));
+        }
+        if p.args.iter().any(|a| a.ends_with(".KotlinCompileDaemon")) {
+            return Some(("proc-dev", "Kotlin daemon".into()));
+        }
+        return None;
+    }
+    let is_mcp = |s: &str| s.split(['-', '_', '.', '@']).any(|w| w == "mcp");
+    if is_mcp(prog) && plain(prog) {
+        return Some(("proc-mcp", prog.into()));
+    }
+    if DEV_TOOLS.contains(&prog) || prog == "next-server" {
+        return Some(("proc-dev", prog.into()));
+    }
+    let python = prog.to_lowercase().starts_with("python");
+    if !RUNTIMES.contains(&prog) && !python {
+        return None;
+    }
+    let s = script(p)?;
+    if let Some(part) = s.split('/').rev().find(|c| is_mcp(c)) {
+        return Some(("proc-mcp", part.into()));
+    }
+    let after = |w: &str| p.args.iter().skip_while(|a| *a != w).nth(1).map(String::as_str).filter(|x| plain(x));
+    let name = base(s);
+    let stem = name.trim_end_matches(".js").trim_end_matches(".mjs").trim_end_matches(".cjs");
+    if matches!(s, "run" | "exec") {
+        let what = after(s)?;
+        let w = base(what);
+        if is_mcp(w) {
+            return Some(("proc-mcp", w.into()));
+        }
+        let dev = DEV_TOOLS.contains(&w) || DEV_SCRIPTS.iter().any(|d| w == *d || w.starts_with(&format!("{d}:")));
+        return dev.then(|| ("proc-dev", format!("{prog} {s} {w}")));
+    }
+    if DEV_TOOLS.contains(&stem) {
+        return Some(("proc-dev", stem.into()));
+    }
+    if matches!(prog, "npm" | "pnpm" | "yarn" | "bun") && DEV_SCRIPTS.contains(&s) {
+        return Some(("proc-dev", format!("{prog} {s}")));
+    }
+    if python && name == "manage.py" && after(s) == Some("runserver") {
+        return Some(("proc-dev", "manage.py runserver".into()));
+    }
+    // Vite, Next and the like are often started by their file inside node_modules.
+    let tool = s.split("/node_modules/").nth(1)?.split('/').next()?;
+    DEV_TOOLS.contains(&tool).then(|| ("proc-dev", tool.to_string()))
+}
+
+fn emulator(p: &P) -> Option<String> {
+    if !program(p).starts_with("qemu-system-") {
+        return None;
+    }
+    let i = p.args.iter().position(|a| a == "-avd")?;
+    p.args.get(i + 1).filter(|s| plain(s)).cloned()
+}
+
+/// The process and everything started under it.
+fn tree(procs: &[P], root: i32) -> Vec<&P> {
+    let mut out: Vec<&P> = procs.iter().filter(|p| p.pid == root).collect();
+    let mut i = 0;
+    while i < out.len() {
+        let pid = out[i].pid;
+        for c in procs.iter().filter(|p| p.ppid == pid) {
+            if !out.iter().any(|o| o.pid == c.pid) {
+                out.push(c);
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Above this, a process is doing something.
+const BUSY: f64 = 2.0;
+
+/// Every candidate with what keeps it, from a snapshot alone.
+fn judge(s: &Snapshot, min_hours: u64) -> Vec<Item> {
+    let mut out = Vec::new();
+    for p in s.procs.iter().filter(|p| p.uid == s.uid && p.pid > 1) {
+        let (kind, name) = if let Some(avd) = emulator(p) {
+            ("proc-emulator", avd)
+        } else if p.ppid == 1
+            && !s.launchd.as_ref().is_ok_and(|l| l.contains(&p.pid))
+            && !["/Applications/", "/System/", "/usr/libexec/", "/Library/"].iter().any(|d| p.exe.starts_with(d))
+        {
+            match leftover(p) {
+                Some(x) => x,
+                None => continue,
+            }
+        } else {
+            continue;
+        };
+        let all = tree(&s.procs, p.pid);
+        let mut it = Item {
+            id: id_for(Path::new(&format!("{kind}:{}:{}", p.pid, p.start))),
+            kind: kind.into(),
+            key: p.pid.to_string(),
+            name,
+            method: "terminate".into(),
+            fingerprint: format!("{}|{}", p.pid, p.start),
+            ..Default::default()
+        };
+        let mut no = |b: Fact| it.blockers.push(b);
+        if all.iter().any(|x| x.pid == s.me) {
+            no(f("proc_self"));
+        }
+        if let Some(x) = all.iter().find(|x| matches!(program(x), "claude" | "codex" | "cursor-agent" | "gemini")) {
+            no(Fact::new("proc_agent_inside", &[("command", program(x).into()), ("pid", x.pid.to_string())]));
+        }
+        let hours = p.elapsed / 3600;
+        if hours < min_hours {
+            no(Fact::new("proc_young", &[("hours", hours.to_string()), ("limit", min_hours.to_string())]));
+        }
+        if kind == "proc-emulator" {
+            if !p.args.iter().any(|a| a == "-no-window" || a == "-qt-hide-window") {
+                no(f("proc_window"));
+            }
+        } else {
+            if s.launchd.is_err() {
+                no(f("proc_launchd_unknown"));
+            }
+            if all.iter().any(|x| x.tty) {
+                no(f("proc_tty"));
+            }
+            match &s.tcp {
+                Err(_) => no(f("proc_net_unknown")),
+                Ok(t) => {
+                    let mine: HashSet<&str> =
+                        t.iter().filter(|c| c.2 && all.iter().any(|x| x.pid == c.0)).map(|c| c.1.as_str()).collect();
+                    // Its own parts talking to each other don't count as someone using it.
+                    let n = mine
+                        .iter()
+                        .filter(|c| !c.split_once("->").is_some_and(|(a, b)| mine.contains(format!("{b}->{a}").as_str())))
+                        .count();
+                    if n > 0 {
+                        no(Fact::new("proc_connected", &[("n", n.to_string())]));
+                    }
+                }
+            }
+            let cpu: f64 = all.iter().map(|x| x.cpu).sum();
+            if cpu >= BUSY {
+                no(Fact::new("proc_busy", &[("cpu", format!("{cpu:.0}"))]));
+            }
+            it.facts.push(f("proc_orphan"));
+        }
+        if kind == "proc-shell" {
+            let inner: BTreeSet<&str> = all.iter().skip(1).map(|x| program(x)).filter(|n| plain(n)).collect();
+            if !inner.is_empty() {
+                let names: Vec<&str> = inner.into_iter().take(5).collect();
+                it.facts.push(Fact::new("proc_running", &[("names", names.join(", "))]));
+            }
+        }
+        if let Ok(t) = &s.tcp {
+            let ports: BTreeSet<u32> = t
+                .iter()
+                .filter(|c| !c.2 && all.iter().any(|x| x.pid == c.0))
+                .filter_map(|c| c.1.rsplit(':').next()?.parse().ok())
+                .collect();
+            if !ports.is_empty() && kind != "proc-emulator" {
+                let list: Vec<String> = ports.iter().map(u32::to_string).collect();
+                it.facts.push(Fact::new("proc_ports", &[("ports", list.join(", "))]));
+            }
+        }
+        it.facts.push(Fact::new("proc_count", &[("pid", p.pid.to_string()), ("n", all.len().to_string())]));
+        describe(&mut it);
+        it.last_used = Some(now_secs().saturating_sub(p.elapsed));
+        out.push(it);
+    }
+    out
+}
+
+fn describe(it: &mut Item) {
+    let device = matches!(it.kind.as_str(), "proc-emulator" | "proc-simulator");
+    it.loses.push(f(if device { "proc_device_state" } else { "proc_state" }));
+    it.comes_back = f(if device { "cb_proc_device" } else { "cb_proc" });
+    it.removable = it.blockers.is_empty();
+}
+
+/// Booted simulators, and what keeps each.
+fn simulators(list: &Value, procs: &[P], now: u64, min_hours: u64) -> Vec<(Item, Vec<i32>)> {
+    let window = procs.iter().any(|p| p.exe.ends_with("/Simulator.app/Contents/MacOS/Simulator"));
+    let tests = procs.iter().any(|p| matches!(program(p), "xcodebuild" | "xctest"));
+    let mut out = Vec::new();
+    for d in list.get("devices").and_then(Value::as_object).into_iter().flat_map(|m| m.values()) {
+        for d in d.as_array().into_iter().flatten() {
+            let s = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or("");
+            if s("state") != "Booted" || s("udid").is_empty() {
+                continue;
+            }
+            // simctl doesn't give the time for a running simulator, but its first process does.
+            let root = procs.iter().find(|p| program(p) == "launchd_sim" && p.args.iter().any(|a| a.contains(s("udid"))));
+            let booted = parse_iso(s("lastBootedAt")).max(root.map(|r| now.saturating_sub(r.elapsed)));
+            // Seconds differ between two looks, so the identity is the process itself.
+            let boot = root.map(|r| format!("{}|{}", r.pid, r.start)).unwrap_or_else(|| s("lastBootedAt").into());
+            let mut it = Item {
+                id: id_for(Path::new(&format!("proc-simulator:{}:{boot}", s("udid")))),
+                kind: "proc-simulator".into(),
+                key: s("udid").into(),
+                name: s("name").into(),
+                method: "simctl-shutdown".into(),
+                fingerprint: boot,
+                last_used: booted,
+                ..Default::default()
+            };
+            match booted {
+                None => it.blockers.push(f("proc_age_unknown")),
+                Some(b) => {
+                    let h = now.saturating_sub(b) / 3600;
+                    if h < min_hours {
+                        it.blockers.push(Fact::new("proc_young", &[("hours", h.to_string()), ("limit", min_hours.to_string())]));
+                    }
+                }
+            }
+            if window {
+                it.blockers.push(f("proc_window"));
+            }
+            if tests {
+                it.blockers.push(f("proc_tests"));
+            }
+            describe(&mut it);
+            let pids = root.map(|r| tree(procs, r.pid).iter().map(|p| p.pid).collect()).unwrap_or_default();
+            out.push((it, pids));
+        }
+    }
+    out
+}
+
+/// The candidates as they are now.
+pub fn discover(cfg: &Config, scope: &mut ProcScope) -> Vec<Item> {
+    scope.state = "off".into();
+    if !cfg.processes {
+        return vec![];
+    }
+    let Ok(s) = snapshot() else {
+        scope.state = "unreadable".into();
+        return vec![];
+    };
+    scope.state = "read".into();
+    scope.checked = s.procs.len();
+    scope.network_checked = s.tcp.is_ok();
+    scope.services_checked = s.launchd.is_ok();
+    scope.min_hours = cfg.min_process_hours;
+    (scope.memory_bytes, scope.swap_used_bytes) = machine_memory();
+
+    let mut out = judge(&s, cfg.min_process_hours);
+    if cfg.measure_size {
+        let dirs = crate::hosts::cwd_processes().unwrap_or_default();
+        for it in &mut out {
+            let pid: i32 = it.key.parse().unwrap_or(0);
+            it.mem_bytes = Some(tree(&s.procs, pid).iter().map(|p| memory(p.pid)).sum());
+            if let Some(d) = dirs.iter().find(|d| d.pid == pid).filter(|d| d.cwd != Path::new("/")) {
+                it.facts.insert(0, Fact::new("proc_cwd", &[("path", d.cwd.to_string_lossy().into_owned())]));
+            }
+        }
+    }
+    if let Some((prog, pre)) = cfg.simctl.as_ref().and_then(|c| c.split_first()) {
+        let list = Command::new(prog).args(pre).args(["list", "devices", "booted", "-j"]).output();
+        if let Some(v) = list.ok().and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok()) {
+            for (mut it, pids) in simulators(&v, &s.procs, now_secs(), cfg.min_process_hours) {
+                if cfg.measure_size {
+                    it.mem_bytes = Some(pids.into_iter().map(memory).sum());
+                }
+                out.push(it);
+            }
+        }
+    }
+    out.sort_by(|a, b| b.mem_bytes.cmp(&a.mem_bytes).then(a.name.cmp(&b.name)));
+    out
+}
+
+fn machine_memory() -> (u64, u64) {
+    let out = run("sysctl", &["-n", "hw.memsize", "vm.swapusage"]).unwrap_or_default();
+    let mut l = out.lines();
+    let total = l.next().and_then(|x| x.trim().parse().ok()).unwrap_or(0);
+    (total, l.next().and_then(swap_used).unwrap_or(0))
+}
+
+/// `total = 3072.00M  used = 1853.50M  free = …`.
+fn swap_used(l: &str) -> Option<u64> {
+    let mb: f64 = l.split("used = ").nth(1)?.split('M').next()?.parse().ok()?;
+    Some((mb * 1_048_576.0) as u64)
+}
+
+// ---------- stopping ----------
+
+#[derive(Clone, Debug, Serialize)]
+pub struct StopResult {
+    pub id: String,
+    pub name: String,
+    /// stopped, would-stop (dry run), refused or failed.
+    pub outcome: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// What it took at the scan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mem_bytes: Option<u64>,
+}
+
+/// Stop processes by id from the last scan. Each is judged again right before, and must be
+/// the same process, still with nothing that keeps it.
+pub fn stop(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<Vec<StopResult>, String> {
+    let state = State::new(&cfg.state_dir);
+    let _lock = state.try_lock()?;
+    let scan = state.load_scan()?;
+    if now_secs().saturating_sub(scan.scanned_at) > cfg.max_scan_age_secs {
+        return Err(format!("The last scan is from {}. Run a scan again first.", scan.scanned_at_iso));
+    }
+    let look = Config { measure_size: false, processes: true, ..cfg.clone() };
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for id in ids {
+        let id = id.trim().to_string();
+        let old = scan.processes.iter().find(|i| i.id == id);
+        let mut r = StopResult {
+            id: id.clone(),
+            name: old.map(|i| i.name.clone()).unwrap_or_default(),
+            outcome: "refused".into(),
+            reason: None,
+            mem_bytes: old.and_then(|i| i.mem_bytes),
+        };
+        let why = |i: &Item| i.blockers.iter().map(fact_en).collect::<Vec<_>>().join("; ");
+        r.reason = match old {
+            _ if !seen.insert(id.clone()) => Some("listed twice".into()),
+            None => Some("not a process from the last scan".into()),
+            Some(o) if !o.removable => Some(format!("the scan kept it: {}", why(o))),
+            Some(o) => match discover(&look, &mut ProcScope::default()).into_iter().find(|i| i.id == id) {
+                None => Some("changed since the scan: it isn't running any more".into()),
+                Some(n) if n.fingerprint != o.fingerprint => Some("changed since the scan".into()),
+                Some(n) if !n.removable => Some(format!("not idle now: {}", why(&n))),
+                Some(_) if dry_run => {
+                    r.outcome = "would-stop".into();
+                    None
+                }
+                Some(n) => match stop_one(cfg, &n) {
+                    Ok(()) => {
+                        r.outcome = "stopped".into();
+                        None
+                    }
+                    Err(e) => {
+                        r.outcome = "failed".into();
+                        Some(e)
+                    }
+                },
+            },
+        };
+        if !dry_run {
+            let entry = json!({
+                "time": iso(now_secs()), "via": via, "id": r.id, "outcome": r.outcome, "reason": r.reason,
+                "kind": old.map(|i| &i.kind), "key": old.map(|i| &i.key), "name": r.name, "mem_bytes": r.mem_bytes,
+            });
+            if let Err(e) = state.append_log(&entry) {
+                eprintln!("sparekit: {e}");
+            }
+        }
+        out.push(r);
+    }
+    Ok(out)
+}
+
+fn stop_one(cfg: &Config, it: &Item) -> Result<(), String> {
+    if it.method == "simctl-shutdown" {
+        let (prog, pre) = cfg.simctl.as_ref().and_then(|c| c.split_first()).ok_or("simctl isn't available")?;
+        let o = Command::new(prog).args(pre).args(["shutdown", &it.key]).output().map_err(|e| e.to_string())?;
+        return if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) };
+    }
+    let (pid, start) = it.fingerprint.split_once('|').ok_or("no process")?;
+    terminate(pid.parse().map_err(|_| "no process")?, start, Duration::from_secs(10))
+}
+
+/// Ask a process to end, then whatever is left of the ones under it. Each is looked up by
+/// pid and start time right before, so a reused pid is never signalled. Nothing is killed.
+fn terminate(pid: i32, start: &str, wait: Duration) -> Result<(), String> {
+    let procs = ps()?;
+    // SAFETY: getuid can't fail and touches no memory.
+    let uid = unsafe { libc::getuid() };
+    let family: Vec<(i32, String)> =
+        tree(&procs, pid).iter().filter(|p| p.uid == uid).map(|p| (p.pid, p.start.clone())).collect();
+    if pid <= 1 || family.first() != Some(&(pid, start.to_string())) {
+        return Err("it isn't the same process any more".into());
+    }
+    let alive = |list: &[(i32, String)]| -> Result<Vec<(i32, String)>, String> {
+        let now = ps()?;
+        Ok(list.iter().filter(|(p, s)| now.iter().any(|n| n.pid == *p && n.start == *s)).cloned().collect())
+    };
+    let ask = |p: i32| {
+        // SAFETY: sends a signal to a pid above 1 that was just seen to be this user's.
+        unsafe { libc::kill(p, libc::SIGTERM) };
+    };
+    let settle = |list: &[(i32, String)]| -> Result<Vec<(i32, String)>, String> {
+        let until = Instant::now() + wait;
+        loop {
+            let left = alive(list)?;
+            if left.is_empty() || Instant::now() >= until {
+                return Ok(left);
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    };
+    ask(pid);
+    if !settle(&family[..1])?.is_empty() {
+        return Err("it was asked to stop and is still running; sparekit doesn't force it".into());
+    }
+    for (p, _) in alive(&family[1..])? {
+        ask(p);
+    }
+    let left = settle(&family[1..])?;
+    if left.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("it stopped, but {} process(es) it had started are still running", left.len()))
+    }
+}
+
+/// The account `explain` and every confirmation give for a process.
+pub fn describe_en(it: &Item, full: bool) -> String {
+    let mut s = format!("{}: {}", crate::items::kind_en(&it.kind), it.name);
+    if let Some(m) = it.mem_bytes {
+        s += &format!("\nMemory: {}", human_mem(m));
+    }
+    if let Some(t) = it.last_used {
+        s += &format!("\nRunning since: {}", iso(t));
+    }
+    for x in &it.facts {
+        s += &format!("\n- {}", fact_en(x));
+    }
+    if full && !it.removable {
+        s += "\nKept running, because:";
+        for b in &it.blockers {
+            s += &format!("\n- {}", fact_en(b));
+        }
+    }
+    s += &format!("\nStopping it loses: {}", it.loses.iter().map(fact_en).collect::<Vec<_>>().join("; "));
+    s += &format!("\nStarts again with: {}\n", fact_en(&it.comes_back));
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DAY: u64 = 86_400;
+
+    fn p(pid: i32, ppid: i32, exe: &str, args: &str) -> P {
+        P {
+            pid,
+            ppid,
+            uid: 501,
+            start: format!("start {pid}"),
+            elapsed: 3 * DAY,
+            exe: exe.into(),
+            args: args.split_whitespace().map(str::to_string).collect(),
+            ..Default::default()
+        }
+    }
+    fn snap(procs: Vec<P>) -> Snapshot {
+        Snapshot { uid: 501, me: 9999, procs, tcp: Ok(vec![]), launchd: Ok(HashSet::from([2])) }
+    }
+    fn one(s: &Snapshot) -> Item {
+        let v = judge(s, 24);
+        assert_eq!(v.len(), 1, "{v:#?}");
+        v[0].clone()
+    }
+    fn codes(i: &Item) -> Vec<&str> {
+        i.blockers.iter().map(|b| b.code.as_str()).collect()
+    }
+    fn npm() -> Vec<P> {
+        vec![p(10, 1, "npm run dev", "run dev"), p(11, 10, "/opt/node", "/x/node_modules/.bin/vite --key hunter2")]
+    }
+
+    #[test]
+    fn an_idle_server_whose_starter_ended_can_be_stopped() {
+        let i = one(&snap(npm()));
+        assert_eq!((i.kind.as_str(), i.name.as_str()), ("proc-dev", "npm run dev"));
+        assert!(i.removable, "{:?}", i.blockers);
+        assert!(!serde_json::to_string(&i).unwrap().contains("hunter2"));
+    }
+
+    #[test]
+    fn what_keeps_a_process() {
+        let with = |change: &dyn Fn(&mut Snapshot)| {
+            let mut s = snap(npm());
+            change(&mut s);
+            let i = one(&s);
+            assert!(!i.removable);
+            codes(&i).join(",")
+        };
+        assert_eq!(with(&|s| s.procs[0].elapsed = 3600), "proc_young");
+        assert_eq!(with(&|s| s.procs[1].cpu = 30.0), "proc_busy");
+        assert_eq!(with(&|s| s.procs[1].tty = true), "proc_tty");
+        assert_eq!(with(&|s| s.tcp = Err("x".into())), "proc_net_unknown");
+        assert_eq!(with(&|s| s.launchd = Err("x".into())), "proc_launchd_unknown");
+        assert_eq!(with(&|s| s.me = 11), "proc_self");
+        assert_eq!(with(&|s| s.procs.push(p(12, 11, "/opt/claude", ""))), "proc_agent_inside");
+        assert_eq!(with(&|s| s.tcp = Ok(vec![(11, "127.0.0.1:5173->127.0.0.1:60000".into(), true)])), "proc_connected");
+    }
+
+    #[test]
+    fn its_own_parts_talking_dont_keep_it() {
+        let mut s = snap(npm());
+        s.tcp = Ok(vec![
+            (10, "127.0.0.1:1->127.0.0.1:2".into(), true),
+            (11, "127.0.0.1:2->127.0.0.1:1".into(), true),
+            (11, "*:5173".into(), false),
+        ]);
+        let i = one(&s);
+        assert!(i.removable, "{:?}", i.blockers);
+        assert!(i.facts.iter().any(|f| f.code == "proc_ports" && f.args["ports"] == "5173"));
+    }
+
+    #[test]
+    fn never_listed() {
+        let mut other = p(20, 1, "/opt/node", "/x/node_modules/.bin/vite");
+        other.uid = 502;
+        let s = snap(vec![
+            other,
+            p(2, 1, "/opt/node", "/x/node_modules/.bin/vite"),          // a launchd service
+            p(21, 300, "/opt/node", "/x/node_modules/.bin/vite"),       // its starter is alive
+            p(22, 1, "/Applications/A.app/Contents/MacOS/node", "x-mcp"), // an app's own
+            p(23, 1, "/opt/node", "/x/bot.js"),                         // unknown: someone's program
+            p(24, 1, "/opt/python3", "-c vite"),                        // code on the command line
+            p(25, 1, "/opt/limactl", "hostagent"),
+            p(26, 1, "/opt/java", "-jar server.jar"),
+        ]);
+        assert!(judge(&s, 24).is_empty(), "{:#?}", judge(&s, 24));
+    }
+
+    #[test]
+    fn names() {
+        let l = |exe: &str, args: &str| leftover(&p(1, 1, exe, args)).map(|(k, n)| format!("{k} {n}"));
+        assert_eq!(l("/opt/node", "/x/some-mcp/dist/index.js --token abc").as_deref(), Some("proc-mcp some-mcp"));
+        assert_eq!(l("/x/sparekit-mcp", "").as_deref(), Some("proc-mcp sparekit-mcp"));
+        assert_eq!(l("/opt/python3.14", "-m http.server 8000").as_deref(), Some("proc-dev http.server"));
+        assert_eq!(l("/opt/node", "/x/node_modules/next/dist/bin/next dev").as_deref(), Some("proc-dev next"));
+        assert_eq!(l("/opt/java", "-Xmx2g org.gradle.launcher.daemon.bootstrap.GradleDaemon 9").as_deref(), Some("proc-dev Gradle daemon"));
+        assert_eq!(l("/bin/zsh", "-c source /u/.claude/shell-snapshots/s.sh").as_deref(), Some("proc-shell Claude Code"));
+        assert_eq!(l("/bin/zsh", "-l"), None);
+        assert_eq!(l("npm run build", "run build"), None);
+    }
+
+    #[test]
+    fn an_emulator_with_a_window_stays() {
+        let e = "/sdk/emulator/qemu/qemu-system-aarch64-headless";
+        assert!(one(&snap(vec![p(30, 400, e, "-avd Pixel -no-window")])).removable);
+        assert_eq!(codes(&one(&snap(vec![p(30, 400, e, "-avd Pixel")]))), ["proc_window"]);
+    }
+
+    #[test]
+    fn simulators_by_boot_time() {
+        let v = json!({"devices": {"rt": [
+            {"udid": "A", "name": "Old", "state": "Booted", "lastBootedAt": "2026-01-01T00:00:00Z"},
+            {"udid": "B", "name": "Off", "state": "Shutdown"},
+            {"udid": "C", "name": "No date", "state": "Booted"}]}});
+        let now = parse_iso("2026-01-03T00:00:00Z").unwrap();
+        let r = simulators(&v, &[], now, 24);
+        assert_eq!(r.len(), 2);
+        assert!(r[0].0.removable);
+        assert_eq!(codes(&r[1].0), ["proc_age_unknown"]);
+        // The process tells the time when simctl doesn't.
+        let root = p(4, 1, "launchd_sim", "/x/Devices/C/data/launchd_bootstrap.plist");
+        assert!(simulators(&v, &[root], now, 24)[1].0.removable);
+        let app = p(5, 1, "/X/Simulator.app/Contents/MacOS/Simulator", "");
+        assert_eq!(codes(&simulators(&v, &[app], now, 24)[0].0), ["proc_window"]);
+    }
+
+    #[test]
+    fn reading_the_tools_output() {
+        assert_eq!(etime("26-01:02:03"), Some(26 * DAY + 3723));
+        assert_eq!(etime("05:07"), Some(307));
+        let names = HashMap::from([(7, "/a b/node")]);
+        let l = "  7     1   501 Ss     0.4 ??       02-03:04:05 Sun Dec 13 10:00:00 2026     /a b/node x.js --y";
+        let x = parse_ps(l, &names).unwrap();
+        assert_eq!((x.ppid, x.tty, x.start.as_str()), (1, false, "Sun Dec 13 10:00:00 2026"));
+        assert_eq!(x.args, ["x.js", "--y"]);
+        assert!(parse_ps(&l.replace("Ss", "Z "), &names).is_none());
+        assert_eq!(parse_tcp("p7\nf3\nn*:80\nTST=LISTEN\nTQR=0\nf4\nna->b\nTST=ESTABLISHED\n").len(), 2);
+        assert_eq!(swap_used("total = 3072.00M  used = 2.00M  free = 1.00M"), Some(2_097_152));
+    }
+
+    /// The only process ever signalled here is one this test started.
+    #[test]
+    fn asks_its_own_child_to_end() {
+        let mut c = Command::new("sleep").arg("60").spawn().unwrap();
+        let pid = c.id() as i32;
+        let start = ps().unwrap().into_iter().find(|p| p.pid == pid).unwrap().start;
+        assert!(terminate(pid, "another start", Duration::from_secs(1)).is_err());
+        assert!(c.try_wait().unwrap().is_none());
+        terminate(pid, &start, Duration::from_secs(5)).unwrap();
+        c.wait().unwrap();
+    }
+}

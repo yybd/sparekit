@@ -74,7 +74,7 @@
   .num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .mono, code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
   .chip { white-space: nowrap; color: var(--muted); }
-  .chip.removable { color: var(--ok); font-weight: 600; }
+  .chip.removable, .chip.stoppable { color: var(--ok); font-weight: 600; }
   .chip.uncommitted { color: var(--bad); }
   .chip.inuse { color: var(--warn); }
   .wt { font-weight: 600; }
@@ -184,6 +184,107 @@
 // Text in `backticks` is shown as code; {name} is filled from the data.
 const T = {
   en: {
+    tab_ai: "AI models & agents",
+    tab_procs: "Forgotten processes",
+    tabd_ai: "Downloaded models, and what coding agents keep: conversations, sessions, app data",
+    tabd_procs: "Emulators, simulators and servers still running after whatever started them ended. This is memory, not disk space",
+    rules_ai_title: "When an AI model is safe to remove",
+    rules_procs_title: "When a process can be stopped",
+    rules_ai: ["A model is kept while a process has one of its files open, and for {d} days after it was last used.", "Only downloaded models are offered. They go to the Trash, so their space comes back when you empty it, and `sparekit restore` can move them back.", "Files that several Hugging Face models share stay as long as another model uses them, and aren't counted in the size.", "Conversations, agents' app data and Ollama's models are shown, never removed."],
+    rules_procs: ["It has been running for {ph} hours or more.", "Whatever started it has ended, no open terminal holds it, and macOS doesn't run it as a service. An emulator or simulator has no window open.", "A server has no open connection and uses almost no CPU. If any of this can't be checked, it stays.", "Stopping asks the process to end. sparekit never forces it, and checks again right before that it is the same process and nothing uses it.", "Full command lines can hold passwords, so sparekit never saves or shows them: only the program and script names.", "Programs sparekit doesn't recognise aren't listed."],
+    "kind_ai-model": "AI model",
+    "kind_ai-data": "Agent data",
+    "kind_android-ndk": "Android NDK",
+    "kind_playwright-browser": "Playwright browser",
+    "kind_rust-toolchain": "Rust toolchain",
+    "kind_xcode-archive": "Xcode archive",
+    "kind_proc-emulator": "Android emulator",
+    "kind_proc-simulator": "iOS simulator",
+    "kind_proc-dev": "Dev server",
+    "kind_proc-mcp": "MCP server",
+    "kind_proc-shell": "Agent's shell",
+    "how_rustup-uninstall": "`rustup toolchain uninstall {key}`",
+    how_terminate: "asked to end, never forced",
+    "how_simctl-shutdown": "`xcrun simctl shutdown {key}`",
+    st_stoppable: "Can be stopped",
+    thMemory: "Memory",
+    k_started: "Started", k_stopLoses: "Loses", k_stopBack: "Starts again with", k_stopHow: "How",
+    tabStop: "can be stopped",
+    tabNoStop: "nothing to stop",
+    ifStopped: "If you stop it",
+    ifStoppedWould: "If it were stopped",
+    whyRunning: "Why it stays running",
+    stopTitle: "How to stop these {n} ({size} of memory)",
+    stopText: "This page never stops anything. Either way below, each process is checked again right before, and nothing stops until you confirm.",
+    prompt_procs: "Use sparekit to stop the {n} forgotten process(es) it says can be stopped: {ids}. Before stopping, show me what each one is, and stop only what I confirm.",
+    memNow: "This Mac has {ram} of memory, and {swap} more is swapped out to disk.",
+    removeTextAi: "This page never deletes anything. Either way below, each model is rechecked right before removal, you see what it costs, and nothing goes until you confirm. Models go to the Trash: the space comes back when you empty it.",
+    f_model_open: "{command} (pid {pid}) has it open",
+    f_open_unknown: "couldn't check whether a process has it open",
+    f_hf_layout: "Hugging Face's shared files are in a layout sparekit doesn't know",
+    f_model_from: "downloaded by {tool}",
+    f_model_shared: "{n} of its files are used by other models too, and stay",
+    f_model_imported: "a model you imported yourself, rather than downloaded, comes back only from the Trash",
+    f_cb_hf: "the next program that asks for it downloads it, or `hf download {repo}`",
+    f_cb_lms: "a download in LM Studio: {repo}",
+    f_cb_model_file: "{tool} downloads it the next time it's used",
+    f_cb_ollama: "`ollama pull <model>` (a download)",
+    f_ai_report_only: "sparekit doesn't remove {tool}'s data",
+    f_ai_chats: "your conversations, which nothing brings back",
+    f_ai_app_data: "the app's own data: it can hold conversations, settings and sign-ins",
+    f_ai_hint_claude: "Claude Code deletes old conversations by itself, after the days set by `cleanupPeriodDays` in its settings",
+    f_ai_hint_ollama: "to remove one yourself: `ollama list`, then `ollama rm <model>`",
+    f_installed_recent: "installed {days} day(s) ago; anything from the last {limit} days is kept",
+    f_version_used: "needed by {names}",
+    f_version_newest: "the newest version you have",
+    f_ndk_unclear: "these projects build native code without naming a version, so it may be theirs: {names}",
+    f_playwright_used: "a Playwright install on this machine needs it",
+    f_playwright_unclear: "couldn't tell which browsers the Playwright installs here need",
+    f_rust_default: "your default toolchain",
+    f_rust_no_default: "rustup has no default toolchain set, so it may be the one in use",
+    f_no_rustup: "rustup isn't there to remove it",
+    f_cb_ndk: "Android Studio's SDK Manager, or `sdkmanager \"ndk;{version}\"` (a download)",
+    f_cb_playwright: "`npx playwright install` in the project that needs it (a download)",
+    f_cb_rust: "`rustup toolchain install {name}` (a download)",
+    f_archive_report_only: "sparekit doesn't remove archives: a shipped build's crash reports can't be read without its archive",
+    f_archive_symbols: "the built app and its debug symbols (dSYM)",
+    f_archive_uploaded: "it was uploaded to App Store Connect",
+    f_archive_hint: "to remove it yourself: Xcode → Window → Organizer",
+    f_proc_self: "sparekit itself is running under it",
+    f_proc_agent_inside: "{command} (pid {pid}) is running under it",
+    f_proc_young: "running for {hours} hour(s); anything under {limit} hours is kept",
+    f_proc_window: "its window is open",
+    f_proc_tests: "Xcode is building or running tests",
+    f_proc_age_unknown: "couldn't tell how long it has been running",
+    f_proc_launchd_unknown: "couldn't check whether the system runs it as a service",
+    f_proc_tty: "it belongs to an open terminal",
+    f_proc_net_unknown: "couldn't check whether anything is connected to it",
+    f_proc_connected: "{n} open network connection(s)",
+    f_proc_busy: "it is working now ({cpu}% CPU)",
+    f_proc_orphan: "what started it has ended",
+    f_proc_running: "running in it: {names}",
+    f_proc_ports: "listens on port {ports}",
+    f_proc_count: "pid {pid}, {n} process(es) in all",
+    f_proc_cwd: "started in `{path}`",
+    f_proc_state: "what it holds in memory; files on disk stay",
+    f_proc_device_state: "what its open apps haven't saved; the device and its data stay",
+    f_cb_proc: "the command that started it",
+    f_cb_proc_device: "starting it again from Android Studio or Xcode",
+    s_aiOff: "AI models and agents' data: not looked at in this scan",
+    s_aiModels: "{name} (`{path}`): read",
+    s_aiMissing: "{name} (`{path}`): not on this machine",
+    s_openFiles: "Which model files are open (lsof): checked",
+    s_openFilesFail: "Which model files are open (lsof): couldn't check, so every model is kept",
+    s_tool: "{name} (`{path}`): versions no project needs",
+    s_toolMissing: "{name} (`{path}`): not on this machine",
+    s_archives: "{name} (`{path}`): measured, never removed",
+    s_procsOff: "Running processes: not looked at in this scan",
+    s_procs: "Running processes: {n} checked",
+    s_procsNet: "Network connections (lsof): checked",
+    s_procsNetFail: "Network connections (lsof): couldn't check, so every server is kept",
+    s_procsSvc: "What macOS runs as a service (launchctl): checked",
+    s_procsSvcFail: "What macOS runs as a service (launchctl): couldn't check, so every server is kept",
+    nothingProcs: "No forgotten process found.",
     tagline: "free disk space without losing work",
     scanNow: "Scan now", copy: "Copy", copied: "Copied",
     scanning: "Scanning…", scanned: "Scanned {ago}", next: "next in {n} min", noScan: "No scan yet",
@@ -268,13 +369,15 @@ const T = {
     tabd_vm: "Parallels, UTM, Docker, Colima and the like: measured, never removed",
     rules_dev_title: "When a simulator or emulator is safe to remove", rules_vm_title: "Virtual machines",
     tab_build: "Build output & caches",
-    tabd_build: "Xcode DerivedData, build folders of idle repos, package caches",
+    tabd_build: "Xcode DerivedData and archives, build folders of idle repos, old tool versions, package caches",
     rules_build_title: "When build output is safe to remove",
     rules_build: [
       "A repo's build folders (node_modules, target, .build…) are kept while the repo was worked on in the last {bd} days, or a process works in it.",
       "Only folders git ignores and tracks nothing in count as build output.",
       "Xcode's DerivedData is kept for {d} days after the project was last built or opened. The newest device support of each platform is kept: the device you use needs it.",
       "All of these go to the Trash, so their space comes back when you empty it, and `sparekit restore` can move them back.",
+      "A version of the Android NDK, Rust or a Playwright browser is offered only when no project that was found asks for it. If that can't be told, it is kept. Rust goes with `rustup`, so it doesn't come back from the Trash.",
+      "Xcode archives are shown, never removed: without its archive, a shipped build's crash reports can't be read.",
       "Package caches (npm, Homebrew, pnpm…) are shown, never removed: each row gives the tool's own command."
     ],
     "kind_xcode-derived": "Xcode DerivedData", "kind_xcode-device-support": "Xcode device support",
@@ -370,6 +473,107 @@ const T = {
     nothingVm: "No virtual machine found."
   },
   he: {
+    tab_ai: "מודלים וסוכני AI",
+    tab_procs: "תהליכים שנשכחו",
+    tabd_ai: "מודלים שהורדו, ומה שסוכני קוד שומרים: שיחות, סשנים ונתוני אפליקציה",
+    tabd_procs: "אמולטורים, סימולטורים ושרתים שממשיכים לרוץ אחרי שמי שהפעיל אותם נסגר. זה זיכרון, לא מקום בדיסק",
+    rules_ai_title: "מתי מותר להסיר מודל AI",
+    rules_procs_title: "מתי אפשר לעצור תהליך",
+    rules_ai: ["מודל נשמר כל עוד תהליך מחזיק אחד מהקבצים שלו פתוח, ועוד {d} ימים אחרי השימוש האחרון.", "רק מודלים שהורדו מוצעים להסרה. הם עוברים לפח, אז המקום מתפנה כשמרוקנים אותו, ו-`sparekit restore` יכול להחזיר אותם.", "קבצים שכמה מודלים של Hugging Face חולקים נשארים כל עוד מודל אחר משתמש בהם, ולא נספרים בגודל.", "שיחות, נתוני אפליקציה של סוכנים והמודלים של Ollama מוצגים, ואף פעם לא מוסרים."],
+    rules_procs: ["הוא רץ לפחות {ph} שעות.", "מי שהפעיל אותו כבר נסגר, אין טרמינל פתוח שמחזיק אותו, ו-macOS לא מריץ אותו כשירות. לאמולטור או לסימולטור אין חלון פתוח.", "לשרת אין אף חיבור פתוח והוא כמעט לא משתמש במעבד. אם אי אפשר לבדוק אחד מאלה, הוא נשאר.", "עצירה היא בקשה מהתהליך להיסגר. sparekit אף פעם לא מכריח, ובודק שוב רגע לפני שזה אותו תהליך ושאף אחד לא משתמש בו.", "בשורת הפקודה המלאה יכולות להיות סיסמאות, ולכן sparekit אף פעם לא שומר ולא מציג אותה: רק את שמות התוכנה והסקריפט.", "תוכנות ש-sparekit לא מזהה לא מופיעות ברשימה."],
+    "kind_ai-model": "מודל AI",
+    "kind_ai-data": "נתוני סוכן",
+    "kind_android-ndk": "Android NDK",
+    "kind_playwright-browser": "דפדפן של Playwright",
+    "kind_rust-toolchain": "גרסת Rust",
+    "kind_xcode-archive": "ארכיון Xcode",
+    "kind_proc-emulator": "אמולטור אנדרואיד",
+    "kind_proc-simulator": "סימולטור iOS",
+    "kind_proc-dev": "שרת פיתוח",
+    "kind_proc-mcp": "שרת MCP",
+    "kind_proc-shell": "מעטפת של סוכן",
+    "how_rustup-uninstall": "`rustup toolchain uninstall {key}`",
+    how_terminate: "בקשה להיסגר, אף פעם לא בכוח",
+    "how_simctl-shutdown": "`xcrun simctl shutdown {key}`",
+    st_stoppable: "אפשר לעצור",
+    thMemory: "זיכרון",
+    k_started: "התחיל", k_stopLoses: "מה אובד", k_stopBack: "איך מפעילים שוב", k_stopHow: "איך נעצר",
+    tabStop: "אפשר לעצור",
+    tabNoStop: "אין מה לעצור",
+    ifStopped: "אם עוצרים אותו",
+    ifStoppedWould: "אם היו עוצרים אותו",
+    whyRunning: "למה הוא ממשיך לרוץ",
+    stopTitle: "איך לעצור את {n} התהליכים האלה ({size} זיכרון)",
+    stopText: "הדף הזה אף פעם לא עוצר כלום. בכל אחת משתי הדרכים שלמטה, כל תהליך נבדק שוב רגע לפני, ושום דבר לא נעצר עד שמאשרים.",
+    prompt_procs: "השתמש ב-sparekit כדי לעצור את {n} התהליכים שנשכחו ושלפיו אפשר לעצור: {ids}. לפני העצירה הראה לי מה כל אחד, ועצור רק מה שאאשר.",
+    memNow: "במק הזה יש {ram} זיכרון, ועוד {swap} הועברו לדיסק (swap).",
+    removeTextAi: "הדף הזה אף פעם לא מוחק. בכל אחת משתי הדרכים שלמטה, כל מודל נבדק שוב רגע לפני ההסרה, רואים מה הוא עולה, ושום דבר לא נמחק עד שמאשרים. מודלים עוברים לפח: המקום מתפנה כשמרוקנים אותו.",
+    f_model_open: "{command} (pid {pid}) מחזיק אותו פתוח",
+    f_open_unknown: "אי אפשר לבדוק אם תהליך מחזיק אותו פתוח",
+    f_hf_layout: "הקבצים המשותפים של Hugging Face שמורים במבנה ש-sparekit לא מכיר",
+    f_model_from: "הורד על ידי {tool}",
+    f_model_shared: "{n} מהקבצים שלו משמשים גם מודלים אחרים, ונשארים",
+    f_model_imported: "מודל שייבאת בעצמך, ולא הורדת, חוזר רק מהפח",
+    f_cb_hf: "התוכנה הבאה שתבקש אותו תוריד אותו, או `hf download {repo}`",
+    f_cb_lms: "הורדה ב-LM Studio: {repo}",
+    f_cb_model_file: "{tool} מוריד אותו בשימוש הבא",
+    f_cb_ollama: "`ollama pull <model>` (הורדה)",
+    f_ai_report_only: "sparekit לא מסיר את הנתונים של {tool}",
+    f_ai_chats: "השיחות שלך, ששום דבר לא מחזיר",
+    f_ai_app_data: "הנתונים של האפליקציה עצמה: יכולים להיות בהם שיחות, הגדרות והתחברויות",
+    f_ai_hint_claude: "Claude Code מוחק שיחות ישנות בעצמו, אחרי מספר הימים שמוגדר ב-`cleanupPeriodDays` בהגדרות שלו",
+    f_ai_hint_ollama: "להסרה בעצמך: `ollama list`, ואז `ollama rm <model>`",
+    f_installed_recent: "הותקן לפני {days} ימים; כל מה שמ-{limit} הימים האחרונים נשמר",
+    f_version_used: "נחוץ ל: {names}",
+    f_version_newest: "הגרסה החדשה ביותר שיש לך",
+    f_ndk_unclear: "הפרויקטים האלה בונים קוד native בלי לציין גרסה, אז ייתכן שהיא שלהם: {names}",
+    f_playwright_used: "התקנה של Playwright במחשב הזה צריכה אותו",
+    f_playwright_unclear: "אי אפשר לדעת אילו דפדפנים התקנות Playwright כאן צריכות",
+    f_rust_default: "גרסת ברירת המחדל שלך",
+    f_rust_no_default: "ב-rustup לא מוגדרת גרסת ברירת מחדל, אז ייתכן שזו הגרסה שבשימוש",
+    f_no_rustup: "אין rustup שיסיר אותה",
+    f_cb_ndk: "ה-SDK Manager של Android Studio, או `sdkmanager \"ndk;{version}\"` (הורדה)",
+    f_cb_playwright: "`npx playwright install` בפרויקט שצריך אותו (הורדה)",
+    f_cb_rust: "`rustup toolchain install {name}` (הורדה)",
+    f_archive_report_only: "sparekit לא מסיר ארכיונים: בלי הארכיון אי אפשר לקרוא דוחות קריסה של גרסה שיצאה",
+    f_archive_symbols: "האפליקציה הבנויה וסמלי הדיבאג שלה (dSYM)",
+    f_archive_uploaded: "הועלה ל-App Store Connect",
+    f_archive_hint: "להסרה בעצמך: Xcode → Window → Organizer",
+    f_proc_self: "sparekit עצמו רץ תחתיו",
+    f_proc_agent_inside: "{command} (pid {pid}) רץ תחתיו",
+    f_proc_young: "רץ {hours} שעות; כל מה שרץ פחות מ-{limit} שעות נשאר",
+    f_proc_window: "החלון שלו פתוח",
+    f_proc_tests: "Xcode בונה או מריץ בדיקות",
+    f_proc_age_unknown: "אי אפשר לדעת כמה זמן הוא רץ",
+    f_proc_launchd_unknown: "אי אפשר לבדוק אם המערכת מריצה אותו כשירות",
+    f_proc_tty: "הוא שייך לטרמינל פתוח",
+    f_proc_net_unknown: "אי אפשר לבדוק אם משהו מחובר אליו",
+    f_proc_connected: "{n} חיבורי רשת פתוחים",
+    f_proc_busy: "הוא עובד עכשיו ({cpu}% מעבד)",
+    f_proc_orphan: "מי שהפעיל אותו כבר נסגר",
+    f_proc_running: "רץ בתוכו: {names}",
+    f_proc_ports: "מאזין בפורט {ports}",
+    f_proc_count: "pid {pid}, ‏{n} תהליכים בסך הכול",
+    f_proc_cwd: "הופעל מתוך `{path}`",
+    f_proc_state: "מה שהוא מחזיק בזיכרון; הקבצים בדיסק נשארים",
+    f_proc_device_state: "מה שהאפליקציות הפתוחות בו לא שמרו; המכשיר והנתונים שלו נשארים",
+    f_cb_proc: "הפקודה שהפעילה אותו",
+    f_cb_proc_device: "הפעלה מחדש מ-Android Studio או מ-Xcode",
+    s_aiOff: "מודלים של AI ונתוני סוכנים: לא נבדקו בסריקה הזו",
+    s_aiModels: "{name} ‏(`{path}`): נקרא",
+    s_aiMissing: "{name} ‏(`{path}`): לא קיים במחשב הזה",
+    s_openFiles: "אילו קובצי מודלים פתוחים (lsof): נבדק",
+    s_openFilesFail: "אילו קובצי מודלים פתוחים (lsof): אי אפשר היה לבדוק, ולכן כל המודלים נשמרים",
+    s_tool: "{name} ‏(`{path}`): גרסאות שאף פרויקט לא צריך",
+    s_toolMissing: "{name} ‏(`{path}`): לא קיים במחשב הזה",
+    s_archives: "{name} ‏(`{path}`): נמדד, אף פעם לא מוסר",
+    s_procsOff: "תהליכים שרצים: לא נבדקו בסריקה הזו",
+    s_procs: "תהליכים שרצים: נבדקו {n}",
+    s_procsNet: "חיבורי רשת (lsof): נבדקו",
+    s_procsNetFail: "חיבורי רשת (lsof): אי אפשר היה לבדוק, ולכן כל השרתים נשארים",
+    s_procsSvc: "מה ש-macOS מריץ כשירות (launchctl): נבדק",
+    s_procsSvcFail: "מה ש-macOS מריץ כשירות (launchctl): אי אפשר היה לבדוק, ולכן כל השרתים נשארים",
+    nothingProcs: "לא נמצא תהליך שנשכח.",
     tagline: "מפנה מקום בדיסק בלי לאבד עבודה",
     scanNow: "סרוק עכשיו", copy: "העתק", copied: "הועתק",
     scanning: "סורק…", scanned: "נסרק {ago}", next: "הסריקה הבאה בעוד {n} דק׳", noScan: "עוד לא הייתה סריקה",
@@ -466,14 +670,16 @@ const T = {
     tabd_vm: "Parallels, UTM, Docker, Colima ודומיהם: נמדדים, אף פעם לא מוסרים",
     rules_dev_title: "מתי מותר להסיר סימולטור או אמולטור", rules_vm_title: "מכונות וירטואליות",
     tab_build: "תוצרי בנייה ו-caches",
-    tabd_build: "DerivedData של Xcode, תיקיות בנייה של ריפו שלא נגעו בו, caches של חבילות",
+    tabd_build: "DerivedData וארכיונים של Xcode, תיקיות בנייה של ריפואים לא פעילים, גרסאות ישנות של כלים, מטמוני חבילות",
     rules_build_title: "מתי מותר להסיר תוצרי בנייה",
     rules_build: [
       "תיקיות הבנייה של ריפו (node_modules, target, .build…) נשמרות אם עבדו בריפו ב-{bd} הימים האחרונים, או שתהליך עובד בו.",
       "רק תיקייה ש-git מתעלם ממנה ולא עוקב בה אחרי אף קובץ נחשבת תוצר בנייה.",
       "DerivedData של Xcode נשמר {d} ימים אחרי שהפרויקט נבנה או נפתח לאחרונה. ה-device support החדש ביותר של כל פלטפורמה נשמר: המכשיר שלך צריך אותו.",
       "כל אלה עוברים לפח, כך שהמקום מתפנה כשמרוקנים אותו, ו-`sparekit restore` יכול להחזיר אותם.",
-      "caches של חבילות (npm, Homebrew, pnpm…) מוצגים ואף פעם לא מוסרים: בכל שורה מופיעה הפקודה של הכלי עצמו."
+      "caches של חבילות (npm, Homebrew, pnpm…) מוצגים ואף פעם לא מוסרים: בכל שורה מופיעה הפקודה של הכלי עצמו.",
+      "גרסה של Android NDK, של Rust או של דפדפן Playwright מוצעת להסרה רק כשאף פרויקט שנמצא לא מבקש אותה. אם אי אפשר לדעת, היא נשמרת. גרסת Rust מוסרת עם `rustup`, ולכן לא חוזרת מהפח.",
+      "ארכיונים של Xcode מוצגים ואף פעם לא מוסרים: בלי הארכיון אי אפשר לקרוא דוחות קריסה של גרסה שיצאה."
     ],
     "kind_xcode-derived": "DerivedData של Xcode", "kind_xcode-device-support": "device support של Xcode",
     "kind_build-dir": "תיקיית בנייה", kind_cache: "cache של חבילות",
@@ -693,7 +899,23 @@ function sourcesBuild(r) {
   out.push(t("s_build", { n: c.repos_checked, r: c.repos_recent || 0, mb: Math.round(c.min_build_bytes / 1048576), d: c.build_stale_days }));
   out.push(c.processes_checked == null ? t("s_psFail") : t("s_lsofBuild", { n: c.processes_checked }));
   for (const d of c.cache_dirs || []) out.push(t(d.found ? "s_cache" : "s_cacheMissing", { name: d.name, path: tilde(d.path) }));
+  for (const d of c.tool_dirs || []) out.push(t(!d.found ? "s_toolMissing" : d.name === "Xcode archives" ? "s_archives" : "s_tool", { name: d.name, path: tilde(d.path) }));
   return out.map(x => rich(x));
+}
+function sourcesAi(r) {
+  const a = devScope(r) && devScope(r).ai;
+  if (!a || a.state !== "read") return [rich(t("s_aiOff"))];
+  const out = a.dirs.map(d => t(d.found ? "s_aiModels" : "s_aiMissing", { name: d.name, path: tilde(d.path) }));
+  if (itemsOf(r, "ai").some(i => i.kind === "ai-model")) out.push(t(a.open_files_checked ? "s_openFiles" : "s_openFilesFail"));
+  return out.map(x => rich(x));
+}
+// Memory is counted in 1024s, as Activity Monitor and "24 GB of memory" do.
+const mem = n => n == null ? human(n) : human(n / 1.073741824);
+function procScope(r) { return r.scope && r.scope.processes; }
+function sourcesProcs(r) {
+  const p = procScope(r);
+  if (!p || p.state !== "read") return [rich(t("s_procsOff"))];
+  return [t("s_procs", { n: p.checked }), t(p.network_checked ? "s_procsNet" : "s_procsNetFail"), t(p.services_checked ? "s_procsSvc" : "s_procsSvcFail")].map(x => rich(x));
 }
 function sourcesVm(r) {
   const d = devScope(r);
@@ -712,38 +934,34 @@ function pageNotes(r) {
 }
 
 // ---- items: simulators, emulators, runtimes, images, VMs ----
-const TABS = ["wt", "dev", "build", "vm"];
-const BUILD_KINDS = ["xcode-derived", "xcode-device-support", "build-dir", "cache"];
+const TABS = ["wt", "dev", "build", "ai", "vm", "procs"];
+const BUILD_KINDS = ["xcode-derived", "xcode-device-support", "build-dir", "cache", "android-ndk", "playwright-browser", "rust-toolchain", "xcode-archive"];
 let tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : (localStorage.getItem("sparekit.tab") || "wt");
 if (!TABS.includes(tab)) tab = "wt";
-const filters = { wt: "all", dev: "all", build: "all", vm: "all" };
-function tabOf(i) { return i.kind === "vm" ? "vm" : BUILD_KINDS.includes(i.kind) ? "build" : "dev"; }
-function itemsOf(r, which) { return (r.items || []).filter(i => tabOf(i) === which); }
+const filters = Object.fromEntries(TABS.map(k => [k, "all"]));
+function tabOf(i) { return i.kind === "vm" ? "vm" : i.kind.startsWith("ai-") ? "ai" : i.kind.startsWith("proc-") ? "procs" : BUILD_KINDS.includes(i.kind) ? "build" : "dev"; }
+function itemsOf(r, which) { return which === "procs" ? (r.processes || []) : (r.items || []).filter(i => tabOf(i) === which); }
 function fx(f) {
   if (!f) return "";
   if (f.code === "cb_build") return T[lang]["cb_" + (f.args || {}).name] || T.en["cb_" + (f.args || {}).name] || (f.args || {}).how || "";
-  return t("f_" + f.code, f.args || {});
+  const a = f.args || {};
+  return t("f_" + f.code, f.code === "proc_cwd" ? { path: tilde(a.path) } : a);
 }
 function fxVmShrink(f) { const k = "f_vm_shrink_" + ((f.args || {}).tool || ""); return T.en[k] ? t(k) : t("f_vm_shrink"); }
 function factText(f) { return f.code === "vm_shrink" ? fxVmShrink(f) : fx(f); }
 function itemStatus(i) {
-  if (i.removable) return "removable";
+  if (i.removable) return tabOf(i) === "procs" ? "stoppable" : "removable";
   const c = i.blockers.length ? i.blockers[0].code : "";
-  if (["booted", "emulator_running", "devices_booted", "procs_unknown", "procs_in_repo", "procs_unknown_repo"].includes(c)) return "inuse";
-  if (c === "recent" || c === "repo_recent") return "recent";
-  if (["used_by_avds", "devices_with_apps", "not_deletable", "newest_support", "not_ignored", "tracked_files"].includes(c)) return "needed";
-  if (c === "vm_report_only" || c === "vm_computer_report_only" || c === "cache_report_only") return "shown";
+  if (["booted", "emulator_running", "devices_booted", "procs_unknown", "procs_in_repo", "procs_unknown_repo", "model_open", "open_unknown", "proc_window", "proc_connected", "proc_busy", "proc_tty", "proc_agent_inside", "proc_self", "proc_tests"].includes(c)) return "inuse";
+  if (["recent", "repo_recent", "installed_recent", "proc_young"].includes(c)) return "recent";
+  if (["used_by_avds", "devices_with_apps", "not_deletable", "newest_support", "not_ignored", "tracked_files", "version_used", "version_newest", "ndk_unclear", "playwright_used", "playwright_unclear", "rust_default", "rust_no_default"].includes(c)) return "needed";
+  if (c.endsWith("report_only")) return "shown";
   return "kept";
 }
 function howText(i) { return rich(t("how_" + i.method, { key: i.key })); }
 
 function renderTabs(r) {
-  const parts = {
-    wt: r.worktrees.map(w => [w.removable, w.size_bytes]),
-    dev: itemsOf(r, "dev").map(i => [i.removable, i.size_bytes]),
-    build: itemsOf(r, "build").map(i => [i.removable, i.size_bytes]),
-    vm: itemsOf(r, "vm").map(i => [i.removable, i.size_bytes]),
-  };
+  const parts = Object.fromEntries(TABS.map(k => [k, (k === "wt" ? r.worktrees : itemsOf(r, k)).map(i => [i.removable, k === "procs" ? i.mem_bytes : i.size_bytes])]));
   $("tabs").replaceChildren(...TABS.map(k => {
     const all = parts[k], rem = all.filter(x => x[0]);
     const size = all.reduce((a, x) => a + (x[1] || 0), 0);
@@ -752,8 +970,8 @@ function renderTabs(r) {
       el("span", { class: "tt" }, t("tab_" + k)),
       k === "vm" || !rem.length
         ? el("span", { class: "big" }, "—")
-        : el("span", { class: "big ok" }, human(remSize)),
-      el("span", { class: "n" }, (k === "vm" ? t("tabShown") : rem.length ? t("tabSafe") : t("tabNone")) + " · " + t("tabTotal", { n: all.length, size: human(size) })));
+        : el("span", { class: "big ok" }, (k === "procs" ? mem : human)(remSize)),
+      el("span", { class: "n" }, (k === "vm" ? t("tabShown") : t(k === "procs" ? (rem.length ? "tabStop" : "tabNoStop") : rem.length ? "tabSafe" : "tabNone")) + " · " + t("tabTotal", { n: all.length, size: (k === "procs" ? mem : human)(size) })));
   }));
 }
 
@@ -791,13 +1009,14 @@ function render() {
   $("mKeep").style.width = (100 * tt.blocked_bytes / sum) + "%";
   renderTabs(r);
   $("catTitle").textContent = t("tab_" + tab);
-  $("catDesc").textContent = t("tabd_" + tab);
+  const ps = procScope(r);
+  $("catDesc").textContent = t("tabd_" + tab) + (tab === "procs" && ps && ps.memory_bytes ? ". " + t("memNow", { ram: mem(ps.memory_bytes), swap: mem(ps.swap_used_bytes) }) : "");
 
   $("rulesTitle").textContent = t("rules_" + tab + "_title");
   const bd = (devScope(r) && devScope(r).caches && devScope(r).caches.build_stale_days) || 30;
-  const rules = (T[lang]["rules_" + tab] || T.en["rules_" + tab]).map(x => x.replace("{d}", r.recent_days).replace("{bd}", bd).replace("{limit}", human(r.save_limit_bytes || 104857600)));
+  const rules = (T[lang]["rules_" + tab] || T.en["rules_" + tab]).map(x => x.replace("{d}", r.recent_days).replace("{bd}", bd).replace("{ph}", (procScope(r) && procScope(r).min_hours) || 24).replace("{limit}", human(r.save_limit_bytes || 104857600)));
   $("rules").replaceChildren(...rules.map(x => el("li", {}, rich(x))));
-  const src = tab === "wt" ? sources(r) : tab === "dev" ? sourcesDev(r) : tab === "build" ? sourcesBuild(r) : sourcesVm(r);
+  const src = tab === "wt" ? sources(r) : tab === "dev" ? sourcesDev(r) : ({ build: sourcesBuild, ai: sourcesAi, vm: sourcesVm, procs: sourcesProcs })[tab](r);
   $("sources").replaceChildren(...src.map(x => el("li", {}, x)));
 
   if (tab === "wt") renderWorktrees(r); else renderItems(r);
@@ -821,10 +1040,11 @@ function filterButtons(list, statusOf) {
 function removeBox(list, textKey, promptKey) {
   const ids = list.map(x => x.id);
   $("removeBox").hidden = !ids.length;
-  $("removeOpen").textContent = t("removeTitle", { n: ids.length, size: human(list.reduce((a, x) => a + (x.size_bytes || 0), 0)) });
+  const stop = tab === "procs";
+  $("removeOpen").textContent = t(stop ? "stopTitle" : "removeTitle", { n: ids.length, size: (stop ? mem : human)(list.reduce((a, x) => a + ((stop ? x.mem_bytes : x.size_bytes) || 0), 0)) });
   $("removeText").textContent = t(textKey);
   $("prompt").textContent = t(promptKey, { n: ids.length, ids: ids.join(", ") });
-  $("cmd").textContent = "sparekit remove " + ids.join(" ");
+  $("cmd").textContent = (stop ? "sparekit stop " : "sparekit remove ") + ids.join(" ");
 }
 
 function renderWorktrees(r) {
@@ -853,43 +1073,43 @@ function renderWorktrees(r) {
 
 function renderItems(r) {
   const list = itemsOf(r, tab);
-  head([["thName"], ["thKind"], ["thSize", 1], ["thStatus"], ["thWhy"], ["thId"]]);
+  head([["thName"], ["thKind"], [tab === "procs" ? "thMemory" : "thSize", 1], ["thStatus"], ["thWhy"], ["thId"]]);
   filterButtons(list, itemStatus);
   const rows = [];
   for (const i of list) {
     const k = itemStatus(i);
     if (filters[tab] !== "all" && filters[tab] !== k) continue;
-    const why = i.removable ? rich(t("loses") + ": " + i.loses.map(fx).join("; ")) : rich(fx(i.blockers[0]));
-    const sub = i.facts.find(f => ["device_runtime", "avd_image"].includes(f.code));
+    const why = i.removable ? rich(t(tab === "procs" ? "k_stopLoses" : "loses") + ": " + i.loses.map(fx).join("; ")) : rich(fx(i.blockers[0]));
+    const sub = i.facts.find(f => ["device_runtime", "avd_image", "model_from", "proc_cwd", "archive_uploaded"].includes(f.code));
     rows.push(el("tr", { class: "row", "data-id": i.id },
       el("td", {}, el("div", { class: "wt" }, ltr(i.name, "")), sub ? el("div", { class: "sub" }, rich(fx(sub))) : null),
       el("td", {}, t("kind_" + i.kind)),
-      el("td", { class: "num" }, human(i.size_bytes)),
+      el("td", { class: "num" }, tab === "procs" ? mem(i.mem_bytes) : human(i.size_bytes)),
       el("td", {}, el("span", { class: "chip " + k }, t("st_" + k))),
       el("td", { class: "reason" }, why),
       el("td", {}, ltr(i.id))));
     if (open.has(i.id)) rows.push(itemDetail(i));
   }
-  const empty = tab === "vm" && !list.length ? t("nothingVm") : t("nothing");
+  const empty = !list.length && T.en["nothing" + tab[0].toUpperCase() + tab.slice(1)] ? t("nothing" + tab[0].toUpperCase() + tab.slice(1)) : t("nothing");
   $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 6, class: "empty" }, empty))]));
-  removeBox(list.filter(i => i.removable), tab === "build" ? "removeTextBuild" : "removeTextDev", "prompt_dev");
+  removeBox(list.filter(i => i.removable), ({ build: "removeTextBuild", ai: "removeTextAi", procs: "stopText" })[tab] || "removeTextDev", tab === "procs" ? "prompt_procs" : "prompt_dev");
 }
 
 function itemDetail(i) {
-  const box = el("td", { colspan: 6 });
+  const box = el("td", { colspan: 6 }), proc = i.kind.startsWith("proc-");
   if (i.path) box.append(el("div", { class: "sub", style: "margin-bottom:8px" }, ltr(tilde(i.path))));
   if (!i.removable) {
-    box.append(el("h2", {}, t("whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, i.blockers.map(b => el("li", {}, rich(fx(b))))));
+    box.append(el("h2", {}, t(proc ? "whyRunning" : "whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, i.blockers.map(b => el("li", {}, rich(fx(b))))));
   }
-  box.append(el("h2", {}, t(i.removable ? "ifRemoved" : "ifRemovedWould")));
+  box.append(el("h2", {}, t(proc ? (i.removable ? "ifStopped" : "ifStoppedWould") : i.removable ? "ifRemoved" : "ifRemovedWould")));
   const kv = el("div", { class: "kv", style: "margin-bottom:10px" });
   const add = (k, v, cls) => kv.append(el("div", {}, t(k)), el("div", cls ? { class: cls } : {}, v));
-  const losesMine = i.loses.some(f => !["downloaded_only", "build_output", "derived_data", "cache_downloads"].includes(f.code));
-  add("loses", i.loses.map(f => el("div", {}, rich(fx(f)))), losesMine ? "lost" : null);
-  add("comesBackK", rich(fx(i.comes_back)));
-  add("howK", howText(i));
-  add("thSize", human(i.size_bytes));
-  add("lastUsed", i.last_used ? ago(i.last_used) : t("usedNever"));
+  const losesMine = i.loses.some(f => !["downloaded_only", "build_output", "derived_data", "cache_downloads", "proc_state", "proc_device_state"].includes(f.code));
+  add(proc ? "k_stopLoses" : "loses", i.loses.map(f => el("div", {}, rich(fx(f)))), losesMine ? "lost" : null);
+  add(proc ? "k_stopBack" : "comesBackK", rich(fx(i.comes_back)));
+  add(proc ? "k_stopHow" : "howK", howText(i));
+  add(proc ? "thMemory" : "thSize", proc ? mem(i.mem_bytes) : human(i.size_bytes));
+  add(proc ? "k_started" : "lastUsed", i.last_used ? ago(i.last_used) : t("usedNever"));
   add("thKind", t("kind_" + i.kind));
   box.append(kv);
   const facts = i.facts;

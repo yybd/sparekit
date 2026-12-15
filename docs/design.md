@@ -29,7 +29,12 @@ State lives in `~/Library/Application Support/sparekit/`: `last-scan.json`, `log
    the largest items that general cleaners only flag. See below.
 3. **Build output and caches**: Xcode's DerivedData and device support files, the build
    folders of repos nobody has worked on for a while, and package caches (shown with the
-   tool's own command, never removed). See below.
+   tool's own command, never removed). Old versions of developer tools, and Xcode's
+   archives (shown only), sit here too. See below.
+4. **AI models and agents' data**: downloaded models, and what coding agents keep (shown
+   only). See below.
+5. **Forgotten processes**: emulators, simulators and servers left running. Memory, not
+   disk, so a list and a command of their own. See below.
 
 ## Classifying a worktree
 
@@ -88,6 +93,9 @@ it would delete, and what that costs, before anything is deleted.
    could set to confirm on the user's behalf.
 8. **What no tool brings back is copied out first, or not removed.** Git-ignored files that
    aren't build output are copied before `git worktree remove`; too large to copy means kept.
+9. **A process is asked to end, never killed**, and only if it is still the same process
+   (pid and start time) and still idle. What can't be checked keeps it running. Its command
+   line can hold secrets, so it is never saved, logged or shown.
 
 ## Sessions that hold a worktree
 
@@ -262,6 +270,55 @@ Windows is not part of this; what it needs is in [windows.md](windows.md).
 - Package caches stay report-only: each tool's own clean command knows what is in use,
   and sparekit can't.
 
+### Old tool versions and Xcode archives
+
+| Item | Kept when | Removed with | Comes back |
+|---|---|---|---|
+| Android NDK (`<sdk>/ndk/<version>`) | a Gradle file of a repo under the scan roots names the version; a repo builds native code without naming one; it is the newest; installed in the last 7 days | Trash | SDK Manager |
+| Playwright browser | an install listed in Playwright's own `.links` folder asks for that build in its `browsers.json`; there are no links, or one can't be read; recent | Trash | `npx playwright install` |
+| Rust toolchain | it is rustup's default, a folder override, or named by a repo's `rust-toolchain` file; no default is set; recent | `rustup toolchain uninstall` | `rustup toolchain install` |
+| Xcode archive | always: shown only | never | nothing: its dSYMs are the only way to read a shipped build's crash reports |
+
+The recheck reads the repos again, so a project that started to need a version after the
+scan keeps it. Toolchains that are links to someone's own build aren't listed.
+
+## AI models and agents' data
+
+| Item | Kept when | Removed with |
+|---|---|---|
+| A model in the Hugging Face hub, LM Studio or Whisper's folder | a process has one of its files open (`lsof`), that couldn't be checked, or a file in it was read or written in the last 7 days | Trash |
+| Conversations and data of Claude Code, the Claude app, Codex, Gemini, Cursor and AnythingLLM; Ollama's models | always: shown only | never |
+
+- **Hugging Face's shared files.** Newer versions keep big files once, in `hub/blobs`, and
+  each model links to them. The files only this model links to go with it and count in its
+  size; files another model links to stay. A layout marked with another version is kept whole.
+- Reads are recorded only roughly by the system, so a recent one keeps a model, and an old
+  one proves nothing. That is why models go to the Trash.
+- Ollama shares files between models in its own format, so only `ollama rm` is safe there.
+
+## Forgotten processes
+
+Not a "memory cleaner": macOS manages memory well by itself. This only finds programs
+that nobody is using and that hold memory until someone ends them.
+
+| Listed | Found by |
+|---|---|
+| Android emulator | a `qemu-system-*` process with `-avd` |
+| iOS simulator | `xcrun simctl list devices booted` |
+| Dev server, MCP server, Claude Code's shells | a known program whose starter has ended (its parent is launchd), that isn't one of launchd's own services and doesn't come from an app or the system |
+
+It can be stopped only when it has run for 24 hours and:
+
+- **emulators and simulators:** no window is open, and Xcode isn't building or testing;
+- **the others:** no terminal holds it, no process under it is an agent, it has no open
+  connection (except between its own parts) and uses under 2% CPU with everything under it.
+
+An unknown program is never listed: an orphan can also be someone's own server, started on
+purpose. Stopping sends SIGTERM to the process, waits, and then to what is left of the ones
+it had started. One that ignores it is reported as still running. Simulators go with
+`simctl shutdown`. `sparekit stop` and the MCP's `stop` ask the user the way `remove` does,
+and the log gets the program's name only.
+
 ## Restore
 
 `sparekit restore` reads the log. Nothing is overwritten: if anything is at the original
@@ -270,5 +327,6 @@ path, it refuses.
 | Removed | Comes back | How |
 |---|---|---|
 | Worktree | its checked-out files and the copied-out ignored files; not its build folders | `git worktree add <path> <branch>`; detached at its last commit if the branch is gone |
-| Android emulator or image, build folder, DerivedData, device support | as it was | moved back from the Trash, while it is still there |
+| Android emulator or image, build folder, DerivedData, device support, AI model, NDK, Playwright browser | as it was | moved back from the Trash, while it is still there |
 | Simulator or runtime | no | `simctl delete` is final: Xcode makes a simulator or downloads a runtime again |
+| Rust toolchain | no | `rustup toolchain install` downloads it again |

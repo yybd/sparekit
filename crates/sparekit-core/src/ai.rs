@@ -1,0 +1,261 @@
+//! What local AI tools and coding agents keep on disk.
+//!
+//! - Downloaded models (Hugging Face, LM Studio, Whisper): one item per model, moved to the
+//!   Trash, and kept while a process has one of its files open or it was used recently.
+//! - Conversations and app data of agents, and Ollama's store: shown, never removed. Nothing
+//!   brings a conversation back, and Ollama shares files between models, so its own command
+//!   has to remove them.
+
+use crate::config::Config;
+use crate::hosts::{open_files, CwdProc};
+use crate::model::{AgentDir, AiScope, Fact, Item};
+use crate::util::{canon, id_for};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+fn f(code: &str) -> Fact {
+    Fact::new(code, &[])
+}
+
+fn item(kind: &str, path: &Path) -> Item {
+    Item {
+        id: id_for(Path::new(&format!("{kind}:{}", path.display()))),
+        kind: kind.into(),
+        key: path.to_string_lossy().into_owned(),
+        path: Some(path.to_path_buf()),
+        ..Default::default()
+    }
+}
+
+/// Everything this module finds: (item, path to measure).
+pub fn discover(cfg: &Config, now: u64, scope: &mut AiScope) -> Vec<(Item, Option<PathBuf>)> {
+    let mut models: Vec<Item> = Vec::new();
+    let mut look = |name: &str, dir: &Path| {
+        scope.dirs.push(AgentDir { name: name.into(), path: dir.to_path_buf(), found: dir.is_dir() });
+        dir.is_dir()
+    };
+    for (tool, dir) in &cfg.model_dirs {
+        if !look(tool, dir) {
+            continue;
+        }
+        match tool.as_str() {
+            "Hugging Face" => models.extend(hugging_face(dir)),
+            "LM Studio" => models.extend(lm_studio(dir)),
+            _ => models.extend(model_files(tool, dir)),
+        }
+    }
+    let mut out = Vec::new();
+    if !models.is_empty() {
+        let open = if cfg.check_processes { open_files() } else { Ok(vec![]) };
+        scope.open_files_checked = open.is_ok();
+        for mut it in models {
+            judge(cfg, now, &open, &mut it);
+            let p = it.path.clone();
+            out.push((it, p));
+        }
+    }
+    for (name, dir, what) in &cfg.ai_data {
+        if look(name, dir) {
+            out.push((shown(name, dir, what), Some(dir.clone())));
+        }
+    }
+    scope.state = "read".into();
+    out
+}
+
+fn judge(cfg: &Config, now: u64, open: &Result<Vec<CwdProc>, String>, it: &mut Item) {
+    let paths: Vec<PathBuf> = it.path.iter().chain(&it.extra_paths).cloned().collect();
+    match open {
+        Ok(list) => {
+            let real: Vec<PathBuf> = paths.iter().map(|p| canon(p)).collect();
+            if let Some(p) = list.iter().find(|o| real.iter().any(|r| o.cwd.starts_with(r))) {
+                it.blockers.push(Fact::new(
+                    "model_open",
+                    &[("command", p.command.clone()), ("pid", p.pid.to_string())],
+                ));
+            }
+        }
+        Err(_) => it.blockers.push(f("open_unknown")),
+    }
+    it.last_used = paths.iter().filter_map(|p| last_used(p, 6)).max();
+    if let Some(last) = it.last_used {
+        let d = now.saturating_sub(last) / 86_400;
+        if cfg.recent_days > 0 && d < cfg.recent_days as u64 {
+            it.blockers.push(Fact::new("recent", &[("days", d.to_string()), ("limit", cfg.recent_days.to_string())]));
+        }
+    }
+    it.fingerprint = format!("{:?}|{}", it.last_used, paths.len());
+    it.loses.push(f("downloaded_only"));
+    it.method = "trash".into();
+    it.facts.push(f("trash_note"));
+    if !cfg.trash_dir.as_ref().is_some_and(|d| d.is_dir()) {
+        it.blockers.push(f("no_trash"));
+    }
+}
+
+/// The newest read or write of any file under `p`. The system records reads only roughly,
+/// so a recent one keeps the model, and an old one proves nothing: hence the Trash.
+fn last_used(p: &Path, depth: u32) -> Option<u64> {
+    let m = fs::symlink_metadata(p).ok()?;
+    if m.is_symlink() {
+        return None;
+    }
+    if !m.is_dir() {
+        return u64::try_from(m.atime().max(m.mtime())).ok();
+    }
+    if depth == 0 {
+        return None;
+    }
+    fs::read_dir(p).ok()?.flatten().filter_map(|e| last_used(&e.path(), depth - 1)).max()
+}
+
+fn subdirs(dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut v: Vec<_> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
+        .filter(|(n, _)| !n.starts_with('.'))
+        .collect();
+    v.sort();
+    v
+}
+
+/// The marker Hugging Face leaves in a blob store shared by several models.
+const SHARED_MARK: &str = ".huggingface-shared-blobs";
+
+/// One item per `models--org--name` (and `datasets--`, `spaces--`). Newer versions keep the
+/// big files in `hub/blobs`, shared by every repo that links to them: those only this repo
+/// uses go with it, and the others stay.
+fn hugging_face(hub: &Path) -> Vec<Item> {
+    let store = canon(&hub.join("blobs"));
+    let known = match fs::read_to_string(store.join(SHARED_MARK)) {
+        Ok(v) => v.trim() == "1",
+        Err(_) => !store.is_dir(),
+    };
+    let repos: Vec<(String, PathBuf)> = subdirs(hub)
+        .into_iter()
+        .filter(|(n, _)| ["models--", "datasets--", "spaces--"].iter().any(|p| n.starts_with(p)))
+        .collect();
+    let mut users: BTreeMap<PathBuf, BTreeSet<usize>> = BTreeMap::new();
+    for (i, (_, dir)) in repos.iter().enumerate() {
+        links_into(dir, &store, 6, &mut |blob| {
+            users.entry(blob).or_default().insert(i);
+        });
+    }
+    repos
+        .iter()
+        .enumerate()
+        .map(|(i, (n, dir))| {
+            let mut it = item("ai-model", dir);
+            let mut parts = n.splitn(2, "--");
+            let what = parts.next().unwrap_or("models");
+            let repo = parts.next().unwrap_or(n).replace("--", "/");
+            it.name = repo.clone();
+            it.facts.push(Fact::new("model_from", &[("tool", "Hugging Face".into())]));
+            let mine = users.iter().filter(|(_, u)| u.contains(&i));
+            let mut shared = 0;
+            for (blob, u) in mine {
+                if u.len() > 1 {
+                    shared += 1;
+                    continue;
+                }
+                it.extra_paths.push(blob.clone());
+                for ext in ["refs", "lock"] {
+                    let side = PathBuf::from(format!("{}.{ext}", blob.display()));
+                    if side.is_file() {
+                        it.extra_paths.push(side);
+                    }
+                }
+            }
+            if shared > 0 {
+                it.facts.push(Fact::new("model_shared", &[("n", shared.to_string())]));
+            }
+            if !known {
+                it.blockers.push(f("hf_layout"));
+            }
+            let path = if what == "models" { repo } else { format!("{what}/{repo}") };
+            it.comes_back = Fact::new("cb_hf", &[("repo", path)]);
+            it
+        })
+        .collect()
+}
+
+/// Call `found` with every file in `store` that a link under `dir` leads to.
+fn links_into(dir: &Path, store: &Path, depth: u32, found: &mut impl FnMut(PathBuf)) {
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let Ok(t) = e.file_type() else { continue };
+        if t.is_symlink() {
+            if let Ok(to) = fs::canonicalize(e.path()) {
+                if to.starts_with(store) && to.is_file() {
+                    found(to);
+                }
+            }
+        } else if t.is_dir() && depth > 0 {
+            links_into(&e.path(), store, depth - 1, found);
+        }
+    }
+}
+
+/// `models/<publisher>/<model>/…`.
+fn lm_studio(dir: &Path) -> Vec<Item> {
+    let mut out = Vec::new();
+    for (publisher, p) in subdirs(dir) {
+        for (name, m) in subdirs(&p) {
+            let mut it = item("ai-model", &m);
+            it.name = format!("{publisher}/{name}");
+            it.facts.push(Fact::new("model_from", &[("tool", "LM Studio".into())]));
+            it.facts.push(f("model_imported"));
+            it.comes_back = Fact::new("cb_lms", &[("repo", it.name.clone())]);
+            out.push(it);
+        }
+    }
+    out
+}
+
+/// A folder with one file per model (OpenAI's Whisper: `medium.pt`).
+fn model_files(tool: &str, dir: &Path) -> Vec<Item> {
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "pt"))
+        .collect();
+    files.sort();
+    files
+        .into_iter()
+        .map(|p| {
+            let mut it = item("ai-model", &p);
+            let stem = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            it.name = format!("{tool} {stem}");
+            it.facts.push(Fact::new("model_from", &[("tool", tool.to_string())]));
+            it.comes_back = Fact::new("cb_model_file", &[("tool", tool.to_string())]);
+            it
+        })
+        .collect()
+}
+
+fn shown(name: &str, dir: &Path, what: &str) -> Item {
+    let mut it = item("ai-data", dir);
+    it.name = name.to_string();
+    it.method = "none".into();
+    it.blockers.push(Fact::new("ai_report_only", &[("tool", name.to_string())]));
+    let (loses, back) = match what {
+        "chats" => ("ai_chats", "cb_none"),
+        "ollama" => ("downloaded_only", "cb_ollama"),
+        _ => ("ai_app_data", "cb_none"),
+    };
+    it.loses.push(f(loses));
+    it.comes_back = f(back);
+    match name {
+        "Claude Code" => it.facts.push(f("ai_hint_claude")),
+        "Ollama" => it.facts.push(f("ai_hint_ollama")),
+        _ => {}
+    }
+    it
+}

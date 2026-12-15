@@ -1,6 +1,6 @@
 use clap::{Parser, Subcommand};
-use sparekit_core::util::{human, tilde};
-use sparekit_core::{fact_en, kind_en, remove, removed, restore, scan, Config, Item, State, Worktree};
+use sparekit_core::util::{human, human_mem, tilde};
+use sparekit_core::{fact_en, kind_en, remove, removed, restore, scan, stop, Config, Item, State, Worktree};
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -37,6 +37,12 @@ enum Cmd {
         /// Skip build output and caches (DerivedData, stale build folders, package caches).
         #[arg(long)]
         no_caches: bool,
+        /// Skip local AI models and agents' data.
+        #[arg(long)]
+        no_ai: bool,
+        /// Skip forgotten processes.
+        #[arg(long)]
+        no_processes: bool,
     },
     /// Explain one id from the last scan.
     Explain { id: String },
@@ -49,6 +55,20 @@ enum Cmd {
         #[arg(long)]
         dry_run: bool,
         /// Remove without asking. Needed when not run from a terminal.
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Stop forgotten processes by id from the last scan: emulators, simulators, and dev or
+    /// MCP servers whose starter has ended. Each is asked to end, never killed.
+    Stop {
+        #[arg(required = true)]
+        ids: Vec<String>,
+        /// Recheck and say what would be stopped, without stopping.
+        #[arg(long)]
+        dry_run: bool,
+        /// Stop without asking. Needed when not run from a terminal.
         #[arg(long)]
         yes: bool,
         #[arg(long)]
@@ -87,7 +107,11 @@ fn main() -> ExitCode {
             no_size,
             no_devices,
             no_caches,
+            no_ai,
+            no_processes,
         } => {
+            cfg.ai = !no_ai;
+            cfg.processes = !no_processes;
             cfg.caches = !no_caches;
             cfg.recent_days = recent_days;
             cfg.measure_size = !no_size;
@@ -172,6 +196,31 @@ fn main() -> ExitCode {
                 }
             }
             if res.iter().any(|r| r.outcome != "restored") {
+                return ExitCode::from(1);
+            }
+        }
+        Cmd::Stop { ids, dry_run, yes, json } => {
+            let mut ids = ids;
+            if !dry_run && !yes {
+                match ask_stop(&cfg, &ids) {
+                    Ok(Some(chosen)) => ids = chosen,
+                    Ok(None) => return ExitCode::from(1),
+                    Err(e) => return fail(&e),
+                }
+            }
+            let res = match stop(&cfg, &ids, dry_run, "cli") {
+                Ok(r) => r,
+                Err(e) => return fail(&e),
+            };
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res).unwrap());
+            } else {
+                for r in &res {
+                    let why = r.reason.as_ref().map(|w| format!(": {w}")).unwrap_or_default();
+                    println!("{}  {}  {}{why}", r.outcome.replace('-', " "), r.id, r.name);
+                }
+            }
+            if res.iter().any(|r| r.outcome == "refused" || r.outcome == "failed") {
                 return ExitCode::from(1);
             }
         }
@@ -276,6 +325,40 @@ fn ask(cfg: &Config, ids: &[String]) -> Result<Option<Vec<String>>, String> {
     }
 }
 
+/// The same for processes.
+fn ask_stop(cfg: &Config, ids: &[String]) -> Result<Option<Vec<String>>, String> {
+    if !std::io::stdin().is_terminal() {
+        return Err("not run from a terminal, so there's no one to ask. \
+                    Pass --yes to stop without asking, or --dry-run to look first."
+            .into());
+    }
+    let preview = stop(cfg, ids, true, "cli")?;
+    let last = State::new(&cfg.state_dir).load_scan()?;
+    let mut ok = Vec::new();
+    for r in preview {
+        if r.outcome == "would-stop" {
+            println!("\n{}  {}", r.id, last.summary_id(&r.id).unwrap_or_default().replace('\n', "\n  "));
+            ok.push(r.id);
+        } else {
+            println!("  left running {}  {}: {}", r.id, r.name, r.reason.as_deref().unwrap_or(""));
+        }
+    }
+    if ok.is_empty() {
+        println!("Nothing to stop.");
+        return Ok(None);
+    }
+    print!("\nStop {} process(es)? [y/N] ", ok.len());
+    std::io::stdout().flush().ok();
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
+    if matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        Ok(Some(ok))
+    } else {
+        println!("Nothing stopped.");
+        Ok(None)
+    }
+}
+
 fn fail(e: &str) -> ExitCode {
     eprintln!("sparekit: {e}");
     ExitCode::from(1)
@@ -354,6 +437,23 @@ fn print_scan(r: &sparekit_core::ScanReport) {
             }
         }
     }
+    if !r.processes.is_empty() {
+        println!();
+        println!("{:<8} {:>9}  {:<10}  {:<22}  FORGOTTEN PROCESS", "ID", "MEMORY", "STATUS", "KIND");
+        for i in &r.processes {
+            println!(
+                "{:<8} {:>9}  {:<10}  {:<22}  {}",
+                i.id,
+                i.mem_bytes.map(human_mem).unwrap_or_else(|| "-".into()),
+                if i.removable { "can stop" } else { "kept" },
+                kind_en(&i.kind),
+                i.name
+            );
+            if let Some(b) = i.blockers.first() {
+                println!("{:<8} {:>9}  └ {}", "", "", fact_en(b));
+            }
+        }
+    }
     let t = &r.totals;
     println!();
     println!("Looked at:");
@@ -376,6 +476,9 @@ fn print_scan(r: &sparekit_core::ScanReport) {
     if t.removable_count > 0 {
         println!("Details: sparekit explain <id>. Remove: sparekit remove <id>… (asks first).");
     }
+    if r.processes.iter().any(|p| p.removable) {
+        println!("Stop a process: sparekit stop <id>… (asks first).");
+    }
     if t.count > 0 {
         println!("Live page: sparekit serve");
     }
@@ -386,10 +489,11 @@ fn item_status(i: &Item) -> &'static str {
         return "removable";
     }
     match i.blockers.first().map(|b| b.code.as_str()) {
-        Some("booted" | "emulator_running" | "devices_booted" | "procs_unknown" | "procs_in_repo" | "procs_unknown_repo") => "in use",
-        Some("recent" | "repo_recent") => "recent",
-        Some("used_by_avds" | "devices_with_apps" | "newest_support" | "not_ignored" | "tracked_files") => "needed",
-        Some("vm_report_only" | "cache_report_only") => "shown only",
+        Some("booted" | "emulator_running" | "devices_booted" | "procs_unknown" | "procs_in_repo" | "procs_unknown_repo" | "model_open" | "open_unknown") => "in use",
+        Some("recent" | "repo_recent" | "installed_recent") => "recent",
+        Some("used_by_avds" | "devices_with_apps" | "newest_support" | "not_ignored" | "tracked_files" | "version_used"
+            | "version_newest" | "ndk_unclear" | "playwright_used" | "playwright_unclear" | "rust_default" | "rust_no_default") => "needed",
+        Some("vm_report_only" | "vm_computer_report_only" | "cache_report_only" | "ai_report_only" | "archive_report_only") => "shown only",
         _ => "kept",
     }
 }

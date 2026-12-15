@@ -2,9 +2,10 @@
 
 Free disk space on a developer machine without losing work.
 
-**Status: pre-alpha, macOS only.** `scan`, `explain`, `remove` and `restore` work for agent
+**Status: pre-alpha, macOS only.** `scan`, `explain`, `remove`, `stop` and `restore` work for agent
 worktrees, iOS simulators and runtimes, Android emulators and system images, Xcode's
-DerivedData and device support, and build folders of idle repos. VMs and package caches
+DerivedData and device support, build folders of idle repos, old tool versions, downloaded
+AI models and forgotten processes. VMs, package caches, Xcode archives and agents' conversations
 are measured and shown, never removed. Run `scan` and `remove --dry-run` before you trust it with a real `remove`.
 
 ## The motto: nothing hidden
@@ -65,9 +66,15 @@ with their tool's own clean command; general cleaners such as
   - **Xcode DerivedData** per project, kept for 7 days after it was last built, and **device
     support** files, the newest of each platform kept;
   - **package caches** (Homebrew, npm, pnpm, Yarn, CocoaPods, pip, uv, Go, Gradle, Cargo),
-    shown with the tool's own clean command, never removed.
+    shown with the tool's own clean command, never removed;
+  - **old tool versions**: Android NDKs, Rust toolchains and Playwright browsers that no
+    project found needs; and **Xcode archives**, shown and never removed;
+  - **AI models** (Hugging Face, LM Studio, Whisper), kept while a program has them open or
+    for 7 days after their last use; **agents' conversations and data** are shown, never removed;
+  - **forgotten processes**: emulators, simulators, and dev or MCP servers still running
+    after whatever started them ended, with the memory each takes.
 
-  Output is a table or `--json` (`--no-devices`, `--no-caches` to skip those). It removes nothing.
+  Output is a table or `--json` (`--no-devices`, `--no-caches`, `--no-ai`, `--no-processes` to skip those). It removes nothing.
 - `sparekit explain <id>` says in plain words why a worktree is or isn't safe to remove,
   and what removing it would delete, keep and cost.
 - `sparekit remove <id>… [--dry-run] [--yes]` removes only ids from the last scan. It
@@ -76,14 +83,17 @@ with their tool's own clean command; general cleaners such as
   for simulators and runtimes, and the Trash for Android emulators and images, build folders,
   DerivedData and device support. It logs what
   it did, and reports the free space it measured. Without a terminal it refuses unless you pass `--yes`.
+- `sparekit stop <id>… [--dry-run] [--yes]` stops forgotten processes from the last scan. It
+  checks again that each is the same process and still idle, shows what it is, and asks. A
+  process is asked to end, never killed. Full command lines are never saved or shown.
 - `sparekit restore [id…]` puts back what sparekit removed; with no id it lists what can
   come back. A worktree comes back from its branch with the git-ignored files sparekit
   copied out (its build folders don't); Android emulators and images come back from the
   Trash while they're still in it. Simulators and runtimes deleted with simctl can't.
 - `sparekit serve` opens a live page of the latest scan on 127.0.0.1, rescanned every
-  5 minutes, with a tab for worktrees, simulators and emulators, build output and caches, and VMs, in
+  5 minutes, with a tab for worktrees, simulators and emulators, build output and caches, AI models, VMs, and forgotten processes, in
   English or Hebrew (switch on the page). It only shows; it never deletes.
-- `sparekit-mcp` offers the same `scan`, `explain`, `remove` and `restore` to coding agents over MCP.
+- `sparekit-mcp` offers the same `scan`, `explain`, `remove`, `stop` and `restore` to coding agents over MCP.
   Its first scan starts the live page, and the agent is told to give you the link.
 
 - **The desktop app** (macOS, first version) shows the same page in its own window, keeps the

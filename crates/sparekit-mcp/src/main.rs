@@ -8,8 +8,8 @@
 //! answer either one for the user.
 
 use serde_json::{json, Value};
-use sparekit_core::util::{human, tilde};
-use sparekit_core::{fact_en, kind_en, remove, scan, web, Config, ScanReport, State};
+use sparekit_core::util::{human, human_mem, tilde};
+use sparekit_core::{fact_en, kind_en, remove, scan, stop, web, Config, ScanReport, State};
 use std::io::{BufRead, Lines, StdinLock, Write};
 use std::path::PathBuf;
 
@@ -77,12 +77,14 @@ fn tools() -> Value {
       {
         "name":"scan",
         "title":"Find what can be spared",
-        "description":"Find git worktrees left by coding agents (Claude Code, Cursor, Codex) and classify each: size and what it is made of, branch, merged into the default branch (squash merges included), uncommitted changes, a process working inside it, held by an open agent session, locked. Also finds iOS simulators and runtimes, Android emulators and system images (kept while running, recently used, or needed by another), and VMs (shown, never removed). Removes nothing. Returns ids that `explain` and `remove` accept, and the link to a live page of the scan: always give the user that link.",
+        "description":"Find git worktrees left by coding agents (Claude Code, Cursor, Codex) and classify each: size and what it is made of, branch, merged into the default branch (squash merges included), uncommitted changes, a process working inside it, held by an open agent session, locked. Also finds iOS simulators and runtimes, Android emulators and system images (kept while running, recently used, or needed by another), and VMs (shown, never removed); local AI models, agents' conversations (shown only), and versions of the Android NDK, Rust and Playwright's browsers that no project needs. Also lists forgotten processes: emulators, simulators, and dev or MCP servers left running after whatever started them ended. Removes and stops nothing. Returns ids that `explain` and `remove` accept, and the link to a live page of the scan: always give the user that link.",
         "inputSchema":{"type":"object","properties":{
           "roots":{"type":"array","items":{"type":"string"},"description":"Folders to look in. Default: ~/Developer, ~/Projects, ~/code, ~/src (those that exist)."},
           "recent_days":{"type":"integer","minimum":1,"description":"Kept if used within this many days: a worktree no host record covers, a simulator, an emulator or a runtime. Default 7."},
           "devices":{"type":"boolean","description":"Also look at simulators, emulators and VMs. Default true."},
-          "caches":{"type":"boolean","description":"Also look at build output and caches: Xcode DerivedData and device support, build folders of repos untouched for 30 days, package caches (shown only). Default true."}
+          "caches":{"type":"boolean","description":"Also look at build output and caches: Xcode DerivedData and device support, build folders of repos untouched for 30 days, package caches (shown only), old tool versions, Xcode archives (shown only). Default true."},
+          "ai":{"type":"boolean","description":"Also look at local AI models and agents' data. Default true."},
+          "processes":{"type":"boolean","description":"Also look for forgotten processes. Default true."}
         }},
         "annotations":{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
       },
@@ -100,6 +102,16 @@ fn tools() -> Value {
         "inputSchema":{"type":"object","properties":{
           "ids":{"type":"array","items":{"type":"string"},"minItems":1},
           "dry_run":{"type":"boolean","description":"Recheck and report what would be removed and what it would cost, without removing."}
+        },"required":["ids"]},
+        "annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
+      },
+      {
+        "name":"stop",
+        "title":"Stop forgotten processes",
+        "description":"Stop processes by id from the last scan's forgotten processes. Process ids and names are not accepted. Each is checked again right before: still the same process, still idle, nothing connected. It is asked to end and never killed. The user is shown what each one is and confirms directly, as for `remove`.",
+        "inputSchema":{"type":"object","properties":{
+          "ids":{"type":"array","items":{"type":"string"},"minItems":1},
+          "dry_run":{"type":"boolean","description":"Recheck and report what would be stopped, without stopping."}
         },"required":["ids"]},
         "annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
       },
@@ -127,7 +139,7 @@ impl Server {
           "protocolVersion": version,
           "capabilities": {"tools": {}},
           "serverInfo": {"name":"sparekit","version":env!("CARGO_PKG_VERSION")},
-          "instructions": "sparekit frees disk space without losing work, and shows the user everything it does. Call scan first; it removes nothing. Every scan returns the link to a live page of the result: always give the user that link, so they can open it and see what was searched, what each item holds and what removing it costs. Only remove ids the user chose. Sizes overcount shared blocks; remove reports the free space it measured."
+          "instructions": "sparekit frees disk space without losing work, and shows the user everything it does. Call scan first; it removes nothing. Every scan returns the link to a live page of the result: always give the user that link, so they can open it and see what was searched, what each item holds and what removing it costs. Only remove or stop ids the user chose. Sizes overcount shared blocks; remove reports the free space it measured."
         })
     }
 
@@ -138,6 +150,7 @@ impl Server {
             "scan" => self.scan(&args),
             "explain" => self.explain(&args),
             "remove" => self.remove(&args),
+            "stop" => self.stop(&args),
             "restore" => self.restore(&args),
             _ => return text(format!("unknown tool {name}"), true),
         };
@@ -169,6 +182,12 @@ impl Server {
         }
         if let Some(c) = a.get("caches").and_then(Value::as_bool) {
             cfg.caches = c;
+        }
+        if let Some(x) = a.get("ai").and_then(Value::as_bool) {
+            cfg.ai = x;
+        }
+        if let Some(x) = a.get("processes").and_then(Value::as_bool) {
+            cfg.processes = x;
         }
         let roots: Vec<PathBuf> = match a.get("roots").and_then(Value::as_array) {
             Some(list) if !list.is_empty() => list
@@ -246,12 +265,7 @@ impl Server {
             })
             .collect();
         let message = format!("Remove {} item(s)?\n\n{}", ok.len(), list.join("\n\n"));
-        let answer = if self.elicitation {
-            self.elicit(&message)
-        } else {
-            system_dialog(&message)
-        };
-        match answer {
+        match self.ask(&message, "Remove") {
             Ok(true) => {}
             Ok(false) => return text(format!("{message}\n\nThe user declined. Nothing was removed."), false),
             Err(e) => return text(format!("Couldn't ask the user ({e}). Nothing was removed."), true),
@@ -285,6 +299,52 @@ impl Server {
             }
             Err(e) => text(e, true),
         }
+    }
+
+    fn stop(&mut self, a: &Value) -> Value {
+        let ids: Vec<String> = a
+            .get("ids")
+            .and_then(Value::as_array)
+            .map(|l| l.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default();
+        if ids.is_empty() {
+            return text("ids is required".into(), true);
+        }
+        let dry = a.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+        let line = |r: &sparekit_core::StopResult| {
+            let why = r.reason.as_ref().map(|w| format!(": {w}")).unwrap_or_default();
+            format!("{} {} {}{why}", r.outcome.replace('-', " "), r.id, r.name)
+        };
+        let preview = match stop(&self.cfg, &ids, true, "mcp") {
+            Ok(r) => r,
+            Err(e) => return text(e, true),
+        };
+        let (ok, kept): (Vec<_>, Vec<_>) = preview.iter().partition(|r| r.outcome == "would-stop");
+        if dry || ok.is_empty() {
+            return text(preview.iter().map(line).collect::<Vec<_>>().join("\n"), !dry && ok.is_empty());
+        }
+        let last = State::new(&self.cfg.state_dir).load_scan().ok();
+        let list: Vec<String> =
+            ok.iter().filter_map(|r| last.as_ref().and_then(|l| l.summary_id(&r.id))).collect();
+        let message = format!("Stop {} process(es)?\n\n{}", ok.len(), list.join("\n"));
+        match self.ask(&message, "Stop") {
+            Ok(true) => {}
+            Ok(false) => return text(format!("{message}\n\nThe user declined. Nothing was stopped."), false),
+            Err(e) => return text(format!("Couldn't ask the user ({e}). Nothing was stopped."), true),
+        }
+        let chosen: Vec<String> = ok.iter().map(|r| r.id.clone()).collect();
+        match stop(&self.cfg, &chosen, false, "mcp") {
+            Ok(res) => {
+                let t: Vec<String> = res.iter().chain(kept).map(line).collect();
+                text(t.join("\n"), res.iter().any(|r| r.outcome != "stopped"))
+            }
+            Err(e) => text(e, true),
+        }
+    }
+
+    /// Ask the user directly: through the client when it can, else in a system dialog.
+    fn ask(&mut self, message: &str, verb: &str) -> Result<bool, String> {
+        if self.elicitation { self.elicit(message, verb) } else { system_dialog(message, verb) }
     }
 
     fn restore(&mut self, a: &Value) -> Value {
@@ -338,7 +398,7 @@ impl Server {
     }
 
     /// Ask the user through the client. Ok(true) only on an explicit accept with confirm.
-    fn elicit(&mut self, message: &str) -> Result<bool, String> {
+    fn elicit(&mut self, message: &str, verb: &str) -> Result<bool, String> {
         let id = format!("sparekit-{}", self.next_id);
         self.next_id += 1;
         send(&json!({
@@ -346,7 +406,7 @@ impl Server {
           "params":{
             "message": message,
             "requestedSchema":{"type":"object","properties":{
-              "confirm":{"type":"boolean","title":"Remove them","default":false}
+              "confirm":{"type":"boolean","title":format!("{verb} them"),"default":false}
             },"required":["confirm"]}
           }
         }));
@@ -355,7 +415,7 @@ impl Server {
             let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
             if msg.get("method").is_some() {
                 if let Some(other) = msg.get("id") {
-                    send(&json!({"jsonrpc":"2.0","id":other,"error":{"code":-32000,"message":"busy: waiting for the user to confirm a removal"}}));
+                    send(&json!({"jsonrpc":"2.0","id":other,"error":{"code":-32000,"message":"busy: waiting for the user to confirm"}}));
                 }
                 continue;
             }
@@ -374,8 +434,8 @@ impl Server {
     }
 }
 
-/// Ask the user in a macOS dialog the agent can't answer. Ok(true) only on "Remove".
-fn system_dialog(message: &str) -> Result<bool, String> {
+/// Ask the user in a macOS dialog the agent can't answer. Ok(true) only on `verb`.
+fn system_dialog(message: &str, verb: &str) -> Result<bool, String> {
     if !cfg!(target_os = "macos") {
         return Err("this client can't ask the user, and there's no system dialog here; use the sparekit CLI".into());
     }
@@ -386,17 +446,17 @@ fn system_dialog(message: &str) -> Result<bool, String> {
     let out = std::process::Command::new("osascript")
         .args([
             "-e", "on run argv",
-            "-e", "display dialog (item 1 of argv) with title \"sparekit\" buttons {\"Cancel\", \"Remove\"} default button \"Cancel\" cancel button \"Cancel\" with icon caution giving up after 300",
+            "-e", "display dialog (item 1 of argv) with title \"sparekit\" buttons {\"Cancel\", (item 2 of argv)} default button \"Cancel\" cancel button \"Cancel\" with icon caution giving up after 300",
             "-e", "end run",
-            "--", &msg,
+            "--", &msg, verb,
         ])
         .output()
         .map_err(|e| format!("can't show a dialog: {e}"))?;
-    Ok(dialog_said_remove(out.status.success(), &String::from_utf8_lossy(&out.stdout)))
+    Ok(dialog_agreed(out.status.success(), &String::from_utf8_lossy(&out.stdout), verb))
 }
 
-fn dialog_said_remove(ok: bool, stdout: &str) -> bool {
-    ok && stdout.contains("button returned:Remove") && !stdout.contains("gave up:true")
+fn dialog_agreed(ok: bool, stdout: &str, verb: &str) -> bool {
+    ok && stdout.contains(&format!("button returned:{verb}")) && !stdout.contains("gave up:true")
 }
 
 fn expand(s: &str) -> PathBuf {
@@ -455,6 +515,18 @@ fn summary(r: &ScanReport) -> String {
             verdict
         ));
     }
+    if !r.processes.is_empty() {
+        out.push("Forgotten processes (memory, not disk; `stop` takes these ids):".into());
+    }
+    for i in &r.processes {
+        let verdict = if i.removable {
+            "can be stopped".to_string()
+        } else {
+            format!("kept: {}", i.blockers.iter().map(fact_en).collect::<Vec<_>>().join("; "))
+        };
+        let mem = i.mem_bytes.map(human_mem).unwrap_or_else(|| "-".into());
+        out.push(format!("{} {mem} {}: {}; {verdict}", i.id, kind_en(&i.kind), i.name));
+    }
     out.extend(r.notes.iter().map(|n| format!("note: {n}")));
     out.join("\n")
 }
@@ -463,10 +535,10 @@ fn summary(r: &ScanReport) -> String {
 mod tests {
     #[test]
     fn only_an_explicit_remove_counts() {
-        assert!(super::dialog_said_remove(true, "button returned:Remove, gave up:false\n"));
-        assert!(!super::dialog_said_remove(true, "button returned:, gave up:true\n"));
-        assert!(!super::dialog_said_remove(false, ""));
-        assert!(!super::dialog_said_remove(true, "button returned:Cancel, gave up:false\n"));
+        assert!(super::dialog_agreed(true, "button returned:Remove, gave up:false\n", "Remove"));
+        assert!(!super::dialog_agreed(true, "button returned:, gave up:true\n", "Remove"));
+        assert!(!super::dialog_agreed(false, "", "Remove"));
+        assert!(!super::dialog_agreed(true, "button returned:Cancel, gave up:false\n", "Remove"));
     }
 
     /// Opens the real system dialog with a sample message; nothing is removed whatever the
@@ -475,7 +547,7 @@ mod tests {
     #[ignore = "opens a dialog and waits for a person"]
     fn system_dialog_by_hand() {
         let msg = "Remove 1 item(s)?\n\nTEST ONLY: nothing will be removed.\n\n~/code/demo/.claude/worktrees/example\nDeletes 1.2 GB:\n  - node_modules 1.1 GB: reinstalled by npm install\nKeeps: branch example with all its commits.";
-        let r = super::system_dialog(msg);
+        let r = super::system_dialog(msg, "Remove");
         println!("dialog answer: {r:?}");
         assert!(r.is_ok(), "{r:?}");
     }
