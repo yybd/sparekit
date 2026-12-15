@@ -5,120 +5,107 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>sparekit</title>
 <style>
+  /* Plain on purpose: no cards, pills, rounded boxes or accent stripes. Type, space and
+     hairlines carry the structure; colour only says what can go and what is at risk. */
   :root {
-    --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e4e4df;
-    --ok: #1f7a4d; --ok-bg: #e5f3ec; --warn: #a3510b; --warn-bg: #fbeedd;
-    --bad: #b42318; --bad-bg: #fbe7e5; --held: #5b3fb0; --held-bg: #eeeafb;
-    --dim: #4b5563; --dim-bg: #eceef1; --bar: #c9c9c2;
+    --bg: #fff; --ink: #161616; --muted: #666; --line: #dcdcdc; --tint: #f4f4f4; --bar: #cfcfcf;
+    --ok: #0b6b3a; --warn: #8f4700; --bad: #b3200f;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #151514; --panel: #1e1e1c; --ink: #ecece8; --muted: #9a9a94; --line: #2f2f2c;
-      --ok: #5fcf95; --ok-bg: #173226; --warn: #f0a560; --warn-bg: #3a2814;
-      --bad: #f5867c; --bad-bg: #3b1a17; --held: #b6a3f5; --held-bg: #2a2342;
-      --dim: #b3bac4; --dim-bg: #2a2d31; --bar: #4a4a45;
+      --bg: #161616; --ink: #ededed; --muted: #9c9c9c; --line: #343434; --tint: #212121; --bar: #4c4c4c;
+      --ok: #58c98c; --warn: #e5a25c; --bad: #f38072;
     }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
-    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
-  main { max-width: 1280px; margin: 0 auto; padding: 0 24px 64px; }
-  header.top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
-    gap: 16px; flex-wrap: wrap; padding: 14px 0; background: color-mix(in srgb, var(--bg) 88%, transparent);
-    backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); margin-bottom: 20px; }
-  .brand { display: flex; align-items: baseline; gap: 10px; }
-  .brand b { font-size: 19px; letter-spacing: -0.02em; }
-  .brand b i { font-style: normal; color: var(--ok); }
-  .brand span { color: var(--muted); }
-  h2 { font-size: 15px; margin: 0 0 10px; }
-  .status { color: var(--muted); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-  button, select { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
-    border-radius: 6px; padding: 5px 12px; cursor: pointer; }
-  button:hover, select:hover { border-color: var(--muted); }
-  button:disabled { opacity: .5; cursor: default; }
-  .disk { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin-bottom: 20px; }
-  .disk-nums { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 16px; }
-  .disk .k { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 7px; }
-  .disk .k::before { content: ""; width: 9px; height: 9px; border-radius: 3px; background: var(--dot, var(--bar)); }
-  .disk .v { display: block; font-size: 30px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.2; }
-  .disk .s { color: var(--muted); font-size: 13px; }
-  .disk .safe { --dot: var(--ok); } .disk .safe .v { color: var(--ok); font-size: 36px; }
-  .disk .keep { --dot: var(--bar); } .disk .free { --dot: var(--ink); }
-  .meter { display: flex; height: 10px; border-radius: 6px; overflow: hidden; margin-top: 16px; background: var(--dim-bg); gap: 2px; }
-  .meter span { display: block; height: 100%; min-width: 2px; transition: width .4s; }
-  .meter .m-free { background: var(--ink); } .meter .m-safe { background: var(--ok); } .meter .m-keep { background: var(--bar); }
-  .layout { display: grid; grid-template-columns: 270px 1fr; gap: 20px; align-items: start; }
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+  main { max-width: 1240px; margin: 0 auto; padding: 0 32px 72px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  button, select { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0; cursor: pointer; }
+  button:disabled { color: var(--muted); cursor: default; }
+
+  header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; padding: 22px 0 34px; }
+  .brand { display: flex; align-items: baseline; gap: 12px; }
+  .brand b { font-size: 16px; }
+  .brand span, .status { color: var(--muted); }
+  .status { display: flex; gap: 18px; align-items: baseline; flex-wrap: wrap; }
+  .status button, .cmd button { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--bar); }
+  .status button:hover, .cmd button:hover { text-decoration-color: currentColor; }
+  .status button:disabled { color: var(--muted); text-decoration: none; }
+
+  .disk-nums { display: flex; align-items: baseline; gap: 10px 44px; flex-wrap: wrap; }
+  .disk .v { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .disk .k, .disk .s { color: var(--muted); }
+  .disk .safe { margin-inline-end: auto; }
+  .disk .safe .v { font-size: 46px; line-height: 1.05; letter-spacing: -0.03em; color: var(--ok); margin-inline-end: 10px; }
+  .disk .safe .k { color: var(--ink); font-size: 16px; }
+  .disk .safe .s::before { content: "· "; }
+  .meter { display: flex; height: 20px; margin: 16px 0 44px; background: var(--tint); }
+  .meter span { display: block; height: 100%; }
+  .meter .m-free { background: var(--tint); } .meter .m-safe { background: var(--ok); } .meter .m-keep { background: var(--bar); }
+
+  .layout { display: grid; grid-template-columns: 230px 1fr; gap: 56px; align-items: start; }
   .content { min-width: 0; }
-  .tablewrap { overflow-x: auto; }
-  .cathead { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 2px 0 12px; }
-  .cathead h2 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
-  .cathead p { margin: 2px 0 0; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  ul.plain { margin: 0; padding-inline-start: 18px; }
-  ul.plain li { margin: 3px 0; }
-  .filters { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 10px; }
-  .filters button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-  table { width: 100%; border-collapse: collapse; }
-  th { text-align: start; font-weight: 500; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-  td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; text-align: start; }
-  tr.row { cursor: pointer; }
-  tr.row:hover td { background: color-mix(in srgb, var(--line) 35%, transparent); }
-  .num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .mono, code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
-  .chip { display: inline-block; border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 500; white-space: nowrap; }
-  .removable { color: var(--ok); background: var(--ok-bg); }
-  .uncommitted { color: var(--bad); background: var(--bad-bg); }
-  .inuse { color: var(--warn); background: var(--warn-bg); }
-  .session { color: var(--held); background: var(--held-bg); }
-  .recent, .locked, .kept { color: var(--dim); background: var(--dim-bg); }
-  .wt { font-weight: 500; }
-  .sub { color: var(--muted); font-size: 12.5px; }
-  .reason { color: var(--muted); max-width: 380px; }
-  tr.detail td { background: color-mix(in srgb, var(--line) 22%, transparent); padding: 14px 16px 18px; }
-  .parts { display: grid; grid-template-columns: 150px 80px 1fr; gap: 4px 12px; align-items: center; margin: 6px 0 12px; }
-  .bar { height: 6px; background: var(--bar); border-radius: 3px; }
-  .lost { color: var(--bad); }
-  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 3px 12px; }
-  .kv > div:nth-child(odd) { color: var(--muted); }
-  .cmd { display: flex; gap: 8px; align-items: center; background: var(--bg); border: 1px solid var(--line);
-    border-radius: 6px; padding: 8px 10px; }
-  .cmd code { flex: 1; min-width: 0; white-space: nowrap; overflow-x: auto; }
-  .cmd.wrap { align-items: flex-start; }
-  .cmd.wrap code { white-space: pre-wrap; font-family: inherit; }
-  .cmd button { flex: none; }
-  .how { margin: 14px 0 6px; font-size: 14px; }
-  .how + .sub { margin: 0 0 8px; }
-  .err { color: var(--bad); }
-  .tabs { position: sticky; top: 76px; display: flex; flex-direction: column; gap: 6px; }
-  .tabs .cap { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin: 0 4px 2px; }
-  .tabs button { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; text-align: start; width: 100%;
-    background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 10px 12px; }
-  .tabs button:hover { background: var(--panel); border-color: var(--line); }
-  .tabs button.on { background: var(--panel); border-color: var(--line); box-shadow: inset 3px 0 0 var(--ok); }
-  [dir="rtl"] .tabs button.on { box-shadow: inset -3px 0 0 var(--ok); }
-  .tabs .tt { font-weight: 600; }
-  .tabs .big { font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; text-align: end; }
+  .tabs button { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; width: 100%; text-align: start;
+    padding: 10px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+  .tabs button:hover .tt { text-decoration: underline; text-underline-offset: 3px; }
+  .tabs button.on { color: var(--ink); }
+  .tabs button.on .tt { font-weight: 700; }
+  .tabs .big { font-variant-numeric: tabular-nums; }
   .tabs .big.ok { color: var(--ok); }
   .tabs .n { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
-  details.decided { padding: 0; }
-  details.decided > summary { cursor: pointer; padding: 14px 16px; font-weight: 600; list-style: none; display: flex; justify-content: space-between; }
-  details.decided > summary::after { content: "+"; color: var(--muted); font-weight: 400; }
-  details.decided[open] > summary::after { content: "–"; }
-  details.decided > .two { padding: 0 16px 16px; }
-  details.decided h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 0 0 6px; }
-  .needed { color: var(--held); background: var(--held-bg); }
-  .shown { color: var(--dim); background: var(--dim-bg); }
+
+  .cathead h2 { font-size: 22px; line-height: 1.25; margin: 4px 0 2px; }
+  .cathead p { margin: 0 0 20px; }
+  .panel { margin-bottom: 44px; }
+  .filters { display: flex; gap: 4px 20px; flex-wrap: wrap; margin-bottom: 10px; }
+  .filters button { color: var(--muted); padding: 2px 0; }
+  .filters button:hover { color: var(--ink); }
+  .filters button.on { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+  .tablewrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: start; font-weight: 400; color: var(--muted); font-size: 12px; padding: 6px 0; border-bottom: 1px solid var(--ink); }
+  td { padding: 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; text-align: start; }
+  th:not(:last-child), td:not(:last-child) { padding-inline-end: 18px; }
+  tr.row { cursor: pointer; }
+  tr.row:hover td { background: var(--tint); }
+  .num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mono, code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  .chip { white-space: nowrap; color: var(--muted); }
+  .chip.removable { color: var(--ok); font-weight: 600; }
+  .chip.uncommitted { color: var(--bad); }
+  .chip.inuse { color: var(--warn); }
+  .wt { font-weight: 600; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  .reason { color: var(--muted); max-width: 380px; }
+  tr.detail td { padding: 10px 0 26px; }
+  .parts { display: grid; grid-template-columns: 150px 80px 1fr; gap: 4px 12px; align-items: center; margin: 6px 0 12px; }
+  .bar { height: 6px; background: var(--bar); }
+  .lost, .err { color: var(--bad); }
+  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 3px 12px; }
+  .kv > div:nth-child(odd) { color: var(--muted); }
   .facts { margin: 4px 0 10px; }
-  .empty { color: var(--muted); padding: 28px 8px; text-align: center; }
+  .empty { color: var(--muted); padding: 24px 0; }
+
+  .how { margin: 20px 0 2px; font-size: 14px; }
+  .how + .sub { margin: 0 0 6px; }
+  .cmd { display: flex; gap: 18px; align-items: baseline; background: var(--tint); padding: 10px 12px; }
+  .cmd code { flex: 1; min-width: 0; white-space: nowrap; overflow-x: auto; }
+  .cmd.wrap code { white-space: pre-wrap; font-family: inherit; font-size: 13.5px; }
+  .cmd button { flex: none; }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+  ul.plain { margin: 0; padding-inline-start: 16px; }
+  ul.plain li { margin: 4px 0; }
+  details.decided > summary { cursor: pointer; font-weight: 600; font-size: 16px; }
+  details.decided > .two { padding-top: 14px; }
+  details.decided h3 { font-size: 14px; margin: 0 0 6px; }
   @media (max-width: 900px) {
-    .layout { grid-template-columns: 1fr; }
-    .tabs { position: static; flex-direction: row; overflow-x: auto; }
-    .tabs .cap { display: none; }
-    .tabs button { min-width: 190px; }
-    .two { grid-template-columns: 1fr; }
-    .disk-nums { gap: 10px; }
-    .disk .v { font-size: 19px; } .disk .safe .v { font-size: 22px; }
+    main { padding: 0 18px 48px; }
+    header.top { padding: 16px 0 24px; }
+    .layout, .two { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+    .disk .safe { flex-basis: 100%; }
     .tablewrap table { min-width: 720px; }
     .reason { max-width: none; }
   }
@@ -127,7 +114,7 @@
 <body>
 <main>
   <header class="top">
-    <div class="brand"><b>spare<i>kit</i></b><span data-t="tagline"></span></div>
+    <div class="brand"><b>sparekit</b><span data-t="tagline"></span></div>
     <div class="status">
       <span id="status"></span>
       <button id="rescan" data-t="scanNow"></button>
@@ -139,11 +126,11 @@
   </header>
   <section class="disk">
     <div class="disk-nums">
-      <div class="safe"><span class="k" data-t="safe"></span><span class="v" id="rem">–</span><span class="s" id="remS"></span></div>
-      <div class="keep"><span class="k" data-t="kept"></span><span class="v" id="kept">–</span><span class="s" id="keptS"></span></div>
-      <div class="free"><span class="k" data-t="free"></span><span class="v" id="free">–</span><span class="s" data-t="measuredNow"></span></div>
+      <div class="safe"><span class="v" id="rem">–</span> <span class="k" data-t="safe"></span> <span class="s" id="remS"></span></div>
+      <div class="keep"><span class="k" data-t="kept"></span> <span class="v" id="kept">–</span> <span class="s" id="keptS" hidden></span></div>
+      <div class="free"><span class="k" data-t="free"></span> <span class="v" id="free">–</span></div>
     </div>
-    <div class="meter" aria-hidden="true"><span class="m-free" id="mFree"></span><span class="m-safe" id="mSafe"></span><span class="m-keep" id="mKeep"></span></div>
+    <div class="meter" aria-hidden="true"><span class="m-safe" id="mSafe"></span><span class="m-keep" id="mKeep"></span><span class="m-free" id="mFree"></span></div>
   </section>
   <div class="layout">
   <nav class="tabs" id="tabs" role="tablist"></nav>
@@ -265,7 +252,7 @@ const T = {
     prompt_wt: "Use sparekit to remove the {n} worktree(s) it found safe to remove: {ids}. Before removing, show me what each one holds and what removing it costs, and remove only what I confirm.",
     prompt_dev: "Use sparekit to remove the {n} item(s) it found safe to remove: {ids}. Before removing, show me what each one holds, what removing it costs and how it comes back, and remove only what I confirm.",
     nothing: "Nothing here.", firstScan: "No scan yet. One is starting.", stopped: "The sparekit page server stopped.",
-    categories: "Categories", decided: "How sparekit decided", nItems: "{n} item(s)",
+    decided: "How sparekit decided", nItems: "{n} item(s)",
     tabSafe: "safe to remove", tabNone: "nothing to remove", tabShown: "shown only", tabTotal: "{n} · {size} in all",
     tab_wt: "Worktrees", tab_dev: "Simulators & emulators", tab_vm: "Virtual machines",
     tabd_wt: "Copies of your repos that coding agents left behind",
@@ -459,7 +446,7 @@ const T = {
     prompt_wt: "השתמש ב-sparekit כדי להסיר את {n} ה-worktrees שהוא מצא שבטוח להסיר: {ids}. לפני ההסרה הראה לי מה יש בכל אחד ומה עולה להסיר אותו, והסר רק מה שאאשר.",
     prompt_dev: "השתמש ב-sparekit כדי להסיר את {n} הפריטים שהוא מצא שבטוח להסיר: {ids}. לפני ההסרה הראה לי מה יש בכל אחד, מה עולה להסיר אותו ואיך הוא חוזר, והסר רק מה שאאשר.",
     nothing: "אין כאן כלום.", firstScan: "עוד אין סריקה. סריקה מתחילה עכשיו.", stopped: "שרת הדף של sparekit נעצר.",
-    categories: "קטגוריות", decided: "איך sparekit החליט", nItems: "{n} פריטים",
+    decided: "איך sparekit החליט", nItems: "{n} פריטים",
     tabSafe: "אפשר להסיר", tabNone: "אין מה להסיר", tabShown: "מוצג בלבד", tabTotal: "{n} · {size} בסך הכול",
     tab_wt: "worktrees", tab_dev: "סימולטורים ואמולטורים", tab_vm: "מכונות וירטואליות",
     tabd_wt: "עותקים של הריפו שסוכני קוד השאירו אחריהם",
@@ -741,7 +728,7 @@ function renderTabs(r) {
     build: itemsOf(r, "build").map(i => [i.removable, i.size_bytes]),
     vm: itemsOf(r, "vm").map(i => [i.removable, i.size_bytes]),
   };
-  $("tabs").replaceChildren(el("div", { class: "cap" }, t("categories")), ...TABS.map(k => {
+  $("tabs").replaceChildren(...TABS.map(k => {
     const all = parts[k], rem = all.filter(x => x[0]);
     const size = all.reduce((a, x) => a + (x[1] || 0), 0);
     const remSize = rem.reduce((a, x) => a + (x[1] || 0), 0);
@@ -868,7 +855,7 @@ function itemDetail(i) {
   box.append(el("h2", {}, t(i.removable ? "ifRemoved" : "ifRemovedWould")));
   const kv = el("div", { class: "kv", style: "margin-bottom:10px" });
   const add = (k, v, cls) => kv.append(el("div", {}, t(k)), el("div", cls ? { class: cls } : {}, v));
-  const losesMine = i.loses.some(f => f.code !== "downloaded_only");
+  const losesMine = i.loses.some(f => !["downloaded_only", "build_output", "derived_data", "cache_downloads"].includes(f.code));
   add("loses", i.loses.map(f => el("div", {}, rich(fx(f)))), losesMine ? "lost" : null);
   add("comesBackK", rich(fx(i.comes_back)));
   add("howK", howText(i));
