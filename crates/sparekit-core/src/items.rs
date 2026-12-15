@@ -715,6 +715,7 @@ pub fn fact_en(x: &Fact) -> String {
             a("limit")
         ),
         "nested_repo" => "there's a git repo inside it, which may hold commits".into(),
+        "package_copies" => format!("holds {} downloaded package copy(ies), checked: no changes or commits of yours", a("n")),
         "build_worktree" => format!("in the worktree {}, which stays", a("path")),
         "wt_changes_stay" => format!("the worktree's {} uncommitted or untracked change(s) stay", a("n")),
         "wt_session_stays" => format!("the open session \"{}\" stays, and has to build or install again", a("session")),

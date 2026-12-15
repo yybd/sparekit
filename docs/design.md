@@ -136,7 +136,10 @@ Those can go without it (kind `worktree-build`, moved to the Trash, back with `r
 Every condition has to hold, at the scan and again right before the removal:
 
 - The folder has a known build name, git ignores it and tracks nothing in it, it isn't a
-  symlink, and no git repo sits anywhere inside it.
+  symlink, and no git repo sits anywhere inside it. The one repo allowed (approved by the
+  owner on 2026-12-15) is a Swift package its package manager downloaded: in a `checkouts`
+  folder, with a remote, no changed or untracked file, no stash, and no commit its remote
+  and tags don't have, the reflog included. If any of that can't be read, the folder is kept.
 - No process works in the worktree, runs from it or has a file open in it, and no agent
   session runs in it. If that can't be checked, the folder is kept.
 - Nobody worked there for 7 days. That is the newest of: the worktree's folder, its HEAD, the last

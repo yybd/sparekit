@@ -457,3 +457,56 @@ fn a_worktree_that_can_go_whole_does_not_list_its_build_folders() {
     assert!(s.worktrees[0].removable, "{:?}", s.worktrees[0].blockers);
     assert!(!s.items.iter().any(|i| i.kind == WB));
 }
+
+#[test]
+fn a_clean_downloaded_package_copy_does_not_keep_the_build_folder_but_work_in_it_does() {
+    let fx = fx();
+    let r = fx.repo("proj");
+    let w = fx.worktree(&r, "swift");
+    let nm = w.join("node_modules");
+    let up = fx.base.join("upstream");
+    fs::create_dir_all(&up).unwrap();
+    git(&up, &["init", "-q", "-b", "main"]);
+    fs::write(up.join("a"), "a\n").unwrap();
+    git(&up, &["add", "."]);
+    git(&up, &["commit", "-qm", "a"]);
+    let clone = |to: &Path| {
+        let _ = fs::remove_dir_all(to);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        git(&fx.base, &["clone", "-q", up.to_str().unwrap(), to.to_str().unwrap()]);
+    };
+    let look = || {
+        fx.age_worktree(&r, &w);
+        let s = fx.scan();
+        let it = fx.item(&s, WB, &nm).clone();
+        (it.removable, codes(&it).join(","), it.facts.iter().any(|f| f.code == "package_copies"))
+    };
+    let kept = (false, "nested_repo".to_string(), false);
+    let co = nm.join("x/checkouts/pkg");
+
+    clone(&co);
+    assert_eq!(look(), (true, String::new(), true));
+
+    fs::write(co.join("new.txt"), "mine").unwrap();
+    assert_eq!(look(), kept, "an untracked file");
+
+    clone(&co);
+    fs::write(co.join("a"), "mine\n").unwrap();
+    assert_eq!(look(), kept, "an edit");
+    git(&co, &["stash", "-q"]);
+    assert_eq!(look(), kept, "a stash");
+
+    clone(&co);
+    git(&co, &["commit", "-q", "--allow-empty", "-m", "mine"]);
+    assert_eq!(look(), kept, "a commit");
+    git(&co, &["reset", "-q", "--hard", "origin/main"]);
+    assert_eq!(look(), kept, "a commit only the reflog has");
+
+    clone(&co);
+    git(&co, &["remote", "remove", "origin"]);
+    assert_eq!(look(), kept, "no remote");
+
+    clone(&co);
+    clone(&nm.join("pkg/other"));
+    assert_eq!(look(), kept, "a clone somewhere else, beside a clean copy");
+}

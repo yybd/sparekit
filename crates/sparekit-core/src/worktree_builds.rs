@@ -160,8 +160,12 @@ fn build_item(cfg: &Config, w: &Worktree, dir: &Path, shared: &[Fact], touched: 
     }
     build_output_checks(&w.path, &rel, &mut it);
     // The slow check last, and only when it could change the answer.
-    if it.blockers.is_empty() && holds_repo(dir) {
-        it.blockers.push(f("nested_repo"));
+    if it.blockers.is_empty() {
+        match package_copies(dir) {
+            None => it.blockers.push(f("nested_repo")),
+            Some(0) => {}
+            Some(n) => it.facts.push(Fact::new("package_copies", &[("n", n.to_string())])),
+        }
     }
 
     it.facts.push(Fact::new("build_worktree", &[("path", tilde(&w.path))]));
@@ -194,23 +198,36 @@ fn last_used(dir: &Path, depth: u32) -> Option<u64> {
     last
 }
 
-/// Whether a git repo or worktree sits anywhere inside: it may hold someone's commits. What
-/// can't be read counts as one.
-fn holds_repo(dir: &Path) -> bool {
+/// The git repos anywhere inside: how many are clean copies a package manager downloaded.
+/// None when one of them may hold someone's commits, or when something can't be read.
+fn package_copies(dir: &Path) -> Option<usize> {
+    let mut copies = 0;
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        let Ok(rd) = fs::read_dir(&d) else { return true };
-        for e in rd {
-            let Ok(e) = e else { return true };
+        for e in fs::read_dir(&d).ok()? {
+            let e = e.ok()?;
+            let is_dir = e.file_type().ok()?.is_dir();
             if e.file_name() == ".git" {
-                return true;
-            }
-            match e.file_type() {
-                Ok(t) if t.is_dir() => stack.push(e.path()),
-                Ok(_) => {}
-                Err(_) => return true,
+                if !is_dir || !clean_copy(&d) {
+                    return None;
+                }
+                copies += 1;
+            } else if is_dir {
+                stack.push(e.path());
             }
         }
     }
-    false
+    Some(copies)
+}
+
+/// A Swift package as its package manager checks it out (`checkouts/<name>`), with nothing in
+/// it that its remote doesn't have: no changed or untracked file, no stash, and no commit,
+/// not even one only the reflog remembers.
+fn clean_copy(repo: &Path) -> bool {
+    let no_hook = "core.fsmonitor=false";
+    let empty = |args: &[&str]| git::run(repo, args).is_ok_and(|s| s.trim().is_empty());
+    repo.parent().and_then(Path::file_name).is_some_and(|n| n == "checkouts")
+        && git::run(repo, &["remote"]).is_ok_and(|s| !s.trim().is_empty())
+        && empty(&["-c", no_hook, "status", "--porcelain", "--untracked-files=all"])
+        && empty(&["rev-list", "-n", "1", "HEAD", "--all", "--reflog", "--not", "--remotes", "--tags"])
 }
