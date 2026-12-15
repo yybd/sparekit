@@ -77,7 +77,7 @@
   .chip.removable, .chip.stoppable { color: var(--ok); font-weight: 600; }
   .chip.uncommitted { color: var(--bad); }
   .chip.inuse { color: var(--warn); }
-  .wt { font-weight: 600; }
+  .wt { font-weight: 600; min-width: 160px; overflow-wrap: anywhere; }
   .sub { color: var(--muted); font-size: 12.5px; }
   .reason { color: var(--muted); max-width: 380px; }
   tr.detail td { padding: 10px 0 26px; }
@@ -109,6 +109,12 @@
   details.decided > summary { cursor: pointer; font-weight: 600; font-size: 16px; }
   details.decided > .two { padding-top: 14px; }
   details.decided h3 { font-size: 14px; margin: 0 0 6px; }
+  @media (max-width: 1150px) {
+    .layout { grid-template-columns: 200px 1fr; gap: 28px; }
+    th:not(:last-child), td:not(:last-child) { padding-inline-end: 12px; }
+    td:nth-child(4), td:nth-child(4) .mono { overflow-wrap: anywhere; }
+    .reason { min-width: 150px; }
+  }
   @media (max-width: 900px) {
     main { padding: 0 18px 48px; }
     header.top { padding: 16px 0 24px; }
