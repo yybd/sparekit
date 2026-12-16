@@ -51,10 +51,9 @@ impl Owners {
     }
 }
 
-/// Command-line agents by program name, then the app a program is inside.
-fn name(comm: &str) -> Option<String> {
-    let base = comm.rsplit('/').next().unwrap_or(comm);
-    let cli = match base {
+/// A coding agent that runs as a command-line program, by the program's name.
+pub fn cli_agent(comm: &str) -> Option<&'static str> {
+    Some(match comm.rsplit('/').next().unwrap_or(comm) {
         "claude" => "Claude Code",
         "codex" => "Codex",
         "gemini" => "Gemini CLI",
@@ -62,11 +61,18 @@ fn name(comm: &str) -> Option<String> {
         "opencode" => "opencode",
         "amp" => "Amp",
         "cursor-agent" => "Cursor",
-        "tmux" | "tmux: server" => "tmux",
-        _ => "",
-    };
-    if !cli.is_empty() {
-        return Some(cli.into());
+        _ => return None,
+    })
+}
+
+/// Command-line agents by program name, then the app a program is inside.
+fn name(comm: &str) -> Option<String> {
+    let base = comm.rsplit('/').next().unwrap_or(comm);
+    if let Some(a) = cli_agent(comm) {
+        return Some(a.into());
+    }
+    if base == "tmux" || base == "tmux: server" {
+        return Some("tmux".into());
     }
     // The outermost bundle: a helper inside "Cursor.app/…/Cursor Helper.app" is Cursor.
     let end = comm.find(".app/")?;

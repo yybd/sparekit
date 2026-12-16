@@ -16,7 +16,7 @@ const PROTECTED: &[&str] = &[
     "proc_connected", "proc_busy", "proc_tty", "proc_agent_inside", "proc_self", "proc_tests", "recent",
     "repo_recent", "installed_recent", "wt_recent", "wt_session_recent", "proc_young", "used_by_avds",
     "devices_with_apps", "newest_support", "version_used", "version_newest", "playwright_used", "rust_default",
-    "kept_by_you", "wt_changes_stay", "wt_session_stays",
+    "kept_by_you", "wt_changes_stay", "wt_session_stays", "temp_session_open", "temp_in_use",
 ];
 
 fn missing(code: &str) -> bool {

@@ -72,6 +72,8 @@ pub struct Config {
     pub model_dirs: Vec<(String, PathBuf)>,
     /// Agents' data, shown and never removed: (tool, folder, chats | app | ollama).
     pub ai_data: Vec<(String, PathBuf, String)>,
+    /// Where agents keep a scratch folder per session: (agent, folder).
+    pub agent_temp_dirs: Vec<(String, PathBuf)>,
     /// A downloaded model is kept this long after its files were last read. Longer than
     /// `recent_days`: a tool can be set up to use a model and not touch it for weeks.
     pub model_idle_days: u32,
@@ -200,6 +202,8 @@ impl Config {
             .iter()
             .map(|(t, p, w)| (t.to_string(), home.join(p), w.to_string()))
             .collect(),
+            // SAFETY: getuid can't fail and touches no memory.
+            agent_temp_dirs: vec![("Claude Code".into(), PathBuf::from(format!("/private/tmp/claude-{}", unsafe { libc::getuid() })))],
             model_idle_days: 30,
             keep: vec![],
             local_files: vec![],
@@ -247,6 +251,7 @@ impl Config {
             ai: false,
             model_dirs: vec![],
             ai_data: vec![],
+            agent_temp_dirs: vec![],
             model_idle_days: 0,
             keep: vec![],
             local_files: vec![],

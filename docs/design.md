@@ -148,6 +148,29 @@ it would delete, and what that costs, before anything is deleted.
    Only "not found" means the host isn't there; a record that can't be opened for any
    other reason (permissions, say) is a record that couldn't be read.
 
+## Agents' scratch folders
+
+Claude Code gives every session a scratch folder under the system's temp folder, and
+nothing clears them until a reboot. Each session's folder is one item (`agent-temp`):
+
+- kept while its session is running, when the folder's name is the session's id;
+- kept while any process has its working folder inside it;
+- kept for `recent_days` after the last change anywhere in it (every file is looked at;
+  if one can't be read the folder is kept as "couldn't check");
+- otherwise offered, and it moves to the Trash, so `restore` brings it back until the
+  Trash is emptied.
+
+Most of the space is in folders named by a number sparekit can't tie to a session. Those
+go by the last change alone, and the item says so. What a scratch folder holds may be the
+user's (a draft, a download), so removing it is never shown as "nothing of yours".
+
+## Sessions and their memory
+
+A scan lists every agent session that is running (Claude Code by its own session
+records, other command-line agents by program name) with the memory it and everything it
+started hold, and the largest things it started that still run. This is shown and
+nothing more: sparekit never stops a session, and a session is never a forgotten process.
+
 ## Four answers, two ways in
 
 "Kept" used to hide three different things. Every worktree, item and process now carries

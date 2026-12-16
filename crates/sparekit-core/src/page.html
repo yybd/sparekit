@@ -204,6 +204,11 @@
       <tbody id="rows"></tbody>
     </table></div>
   </section>
+  <section class="panel" id="sessionsBox" hidden>
+    <h2 id="sessTitle"></h2>
+    <p class="sub" data-t="sessText"></p>
+    <div class="tablewrap"><table><thead id="sessHead"></thead><tbody id="sessRows"></tbody></table></div>
+  </section>
   <section class="panel" id="historyBox" hidden>
     <h2 data-t="histTitle"></h2>
     <p class="sub" data-t="histText"></p>
@@ -240,6 +245,14 @@ const T = {
     rules_procs: ["It has been running for {ph} hours or more.", "Whatever started it has ended, no open terminal holds it, and macOS doesn't run it as a service. An emulator or simulator has no window open.", "A server has no open connection and uses almost no CPU. If any of this can't be checked, it stays.", "Stopping asks the process to end. sparekit never forces it, and checks again right before that it is the same process and nothing uses it.", "Full command lines can hold passwords, so sparekit never saves or shows them: only the program and script names.", "Programs sparekit doesn't recognise aren't listed."],
     "kind_ai-model": "AI model",
     "kind_ai-data": "Agent data",
+    "kind_agent-temp": "Agent scratch folder",
+    f_cb_temp: "nothing makes it again; `sparekit restore` moves it back until the Trash is emptied",
+    f_temp_files: "what {agent} sessions put in their scratch folder: downloads, drafts, test output",
+    f_temp_session_open: "its {agent} session is running",
+    f_temp_session_ended: "its {agent} session isn't running",
+    f_temp_no_session: "sparekit can't tell which {agent} session it belongs to, so it goes by the last change inside",
+    f_temp_in_use: "`{command}` (pid {pid}) is working in it",
+    f_temp_unknown: "couldn't read all of it, so its last change isn't known",
     "kind_android-ndk": "Android NDK",
     "kind_playwright-browser": "Playwright browser",
     "kind_rust-toolchain": "Rust toolchain",
@@ -484,6 +497,9 @@ const T = {
     od_protected: "Something uses it or it holds work: an agent, a process, a session, uncommitted changes or recent use.",
     od_missing: "sparekit couldn't check something it needs, so it doesn't offer these. Nothing says they are in use.",
     od_review: "Nothing uses these and nothing is unknown, but removing them isn't sparekit's call: a finished package, a locked worktree, a cache its own tool cleans.",
+    sessTitle: "{n} agent session(s) running, holding {size} of memory",
+    sessText: "Each session with everything it started, counting what macOS compressed or moved to disk. sparekit only shows them: close a session in its own app to give its memory back.",
+    sessSession: "Session", sessRunning: "Still running in it", sessFor: "Started", sessProcs: "{n} process(es)", sessIdle: "nothing it started", sessAge: "{ago}",
     histTitle: "What sparekit removed, and what came back",
     histText: "Each line under a removal was checked on disk or asked of git right after it, not assumed.",
     histRemoved: "removed {ago}", histFreed: "free space gained, measured: {size}", histNotMeasured: "free space not measured", histTrash: "in the Trash: its space comes back when you empty it",
@@ -617,6 +633,14 @@ const T = {
     rules_procs: ["הוא רץ לפחות {ph} שעות.", "מי שהפעיל אותו כבר נסגר, אין טרמינל פתוח שמחזיק אותו, ו-macOS לא מריץ אותו כשירות. לאמולטור או לסימולטור אין חלון פתוח.", "לשרת אין אף חיבור פתוח והוא כמעט לא משתמש במעבד. אם אי אפשר לבדוק אחד מאלה, הוא נשאר.", "עצירה היא בקשה מהתהליך להיסגר. sparekit אף פעם לא מכריח, ובודק שוב רגע לפני שזה אותו תהליך ושאף אחד לא משתמש בו.", "בשורת הפקודה המלאה יכולות להיות סיסמאות, ולכן sparekit אף פעם לא שומר ולא מציג אותה: רק את שמות התוכנה והסקריפט.", "תוכנות ש-sparekit לא מזהה לא מופיעות ברשימה."],
     "kind_ai-model": "מודל AI",
     "kind_ai-data": "נתוני סוכן",
+    "kind_agent-temp": "תיקיית טיוטות של סוכן",
+    f_cb_temp: "שום דבר לא יוצר אותה מחדש. `sparekit restore` מחזיר אותה כל עוד הפח לא רוקן",
+    f_temp_files: "מה שסשנים של {agent} שמו בתיקיית הטיוטות שלהם: הורדות, טיוטות, פלט של בדיקות",
+    f_temp_session_open: "הסשן שלה ב-{agent} רץ עכשיו",
+    f_temp_session_ended: "הסשן שלה ב-{agent} לא רץ",
+    f_temp_no_session: "sparekit לא יודע לאיזה סשן של {agent} היא שייכת, ולכן הוא הולך לפי השינוי האחרון בתוכה",
+    f_temp_in_use: "`{command}` ‏(pid {pid}) עובד בתוכה",
+    f_temp_unknown: "לא הצלחנו לקרוא את כולה, ולכן לא ידוע מתי שונתה לאחרונה",
     "kind_android-ndk": "Android NDK",
     "kind_playwright-browser": "דפדפן של Playwright",
     "kind_rust-toolchain": "גרסת Rust",
@@ -873,6 +897,9 @@ const T = {
     od_protected: "משהו משתמש בזה או שיש בו עבודה: סוכן, תהליך, סשן, שינויים שלא נשמרו או שימוש מהזמן האחרון.",
     od_missing: "sparekit לא הצליח לבדוק משהו שהוא צריך, ולכן לא מציע אותם. שום דבר לא אומר שהם בשימוש.",
     od_review: "שום דבר לא משתמש בהם ושום דבר לא חסר, אבל ההסרה היא לא החלטה של sparekit: חבילת הפצה מוכנה, worktree נעול, cache שהכלי שלו מנקה.",
+    sessTitle: "{n} סשנים של סוכנים רצים, ומחזיקים {size} זיכרון",
+    sessText: "כל סשן עם כל מה שהוא הפעיל, כולל מה ש-macOS דחס או העביר לדיסק. sparekit רק מציג אותם: כדי לשחרר את הזיכרון, סוגרים את הסשן באפליקציה שלו.",
+    sessSession: "סשן", sessRunning: "עדיין רץ בתוכו", sessFor: "התחיל", sessProcs: "{n} תהליכים", sessIdle: "שום דבר שהוא הפעיל", sessAge: "{ago}",
     histTitle: "מה sparekit הסיר, ומה חזר",
     histText: "כל שורה מתחת להסרה נבדקה בדיסק או מול git מיד אחריה. שום דבר כאן אינו הנחה.",
     histRemoved: "הוסר {ago}", histFreed: "מקום שהתפנה, נמדד: {size}", histNotMeasured: "המקום שהתפנה לא נמדד", histTrash: "בפח: המקום מתפנה כשמרוקנים אותו",
@@ -1170,7 +1197,7 @@ const BUILD_KINDS = ["xcode-derived", "xcode-device-support", "build-dir", "work
 let tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : (localStorage.getItem("sparekit.tab") || "wt");
 if (!TABS.includes(tab)) tab = "wt";
 const filters = Object.fromEntries(TABS.map(k => [k, "all"]));
-function tabOf(i) { return i.kind === "vm" ? "vm" : i.kind.startsWith("ai-") ? "ai" : i.kind.startsWith("proc-") ? "procs" : BUILD_KINDS.includes(i.kind) ? "build" : "dev"; }
+function tabOf(i) { return i.kind === "vm" ? "vm" : (i.kind.startsWith("ai-") || i.kind === "agent-temp") ? "ai" : i.kind.startsWith("proc-") ? "procs" : BUILD_KINDS.includes(i.kind) ? "build" : "dev"; }
 function itemsOf(r, which) { return which === "procs" ? (r.processes || []) : (r.items || []).filter(i => tabOf(i) === which); }
 function fx(f) {
   if (!f) return "";
@@ -1183,7 +1210,7 @@ function factText(f) { return f.code === "vm_shrink" ? fxVmShrink(f) : fx(f); }
 function itemStatus(i) {
   if (i.removable) return tabOf(i) === "procs" ? "stoppable" : "removable";
   const c = i.blockers.length ? i.blockers[0].code : "";
-  if (["booted", "emulator_running", "devices_booted", "procs_unknown", "procs_in_repo", "procs_unknown_repo", "model_open", "open_unknown", "wt_in_use", "wt_in_use_unknown", "proc_window", "proc_connected", "proc_busy", "proc_tty", "proc_agent_inside", "proc_self", "proc_tests"].includes(c)) return "inuse";
+  if (["booted", "emulator_running", "devices_booted", "procs_unknown", "procs_in_repo", "procs_unknown_repo", "model_open", "temp_session_open", "temp_in_use", "open_unknown", "wt_in_use", "wt_in_use_unknown", "proc_window", "proc_connected", "proc_busy", "proc_tty", "proc_agent_inside", "proc_self", "proc_tests"].includes(c)) return "inuse";
   if (["recent", "repo_recent", "installed_recent", "wt_recent", "wt_session_recent", "proc_young"].includes(c)) return "recent";
   if (["used_by_avds", "devices_with_apps", "not_deletable", "newest_support", "not_ignored", "tracked_files", "release_files", "version_used", "version_newest", "ndk_unclear", "playwright_used", "playwright_unclear", "rust_default", "rust_no_default"].includes(c)) return "needed";
   if (c === "wt_locked") return "locked";
@@ -1294,6 +1321,7 @@ function render() {
   $("sources").replaceChildren(...src.map(x => el("li", {}, x)));
 
   if (view === "project") renderProject(r); else if (tab === "wt") renderWorktrees(r); else renderItems(r);
+  renderSessions(r);
 
   const pn = pageNotes(r);
   $("notesBox").hidden = !pn.length;
@@ -1402,6 +1430,21 @@ function checkLine(c) {
   const key = "c_" + c.code + (c.ok ? "" : "_no");
   const text = T.en[key] ? t(key, c.args || {}) : c.code;
   return el("li", c.ok ? {} : { class: "err" }, rich((c.ok ? t("c_ok") : t("c_bad")) + " " + text));
+}
+// Sessions that run now and what they hold. Shown where memory is the subject: the
+// processes tab, or the session's own project.
+function renderSessions(r) {
+  const all = r ? (r.sessions || []) : [];
+  const list = view === "project" ? all.filter(s => (s.project || "") === proj) : tab === "procs" ? all : [];
+  $("sessionsBox").hidden = !list.length;
+  if (!list.length) return;
+  $("sessTitle").textContent = t("sessTitle", { n: list.length, size: mem(list.reduce((a, s) => a + s.mem_bytes, 0)) });
+  $("sessHead").replaceChildren(el("tr", {}, [["sessSession"], ["thMemory", 1], ["sessRunning"], ["sessFor"]].map(([k, num]) => el("th", num ? { class: "num" } : {}, t(k)))));
+  $("sessRows").replaceChildren(...list.map(s => el("tr", {},
+    el("td", {}, el("div", { class: "wt" }, s.name || s.agent), el("div", { class: "sub" }, s.agent, " · ", s.cwd ? ltr(tilde(s.cwd), "") : "", " · ", ltr("pid " + s.pid, ""))),
+    el("td", { class: "num" }, mem(s.mem_bytes), el("div", { class: "sub" }, t("sessProcs", { n: s.processes }))),
+    el("td", {}, (s.running || []).length ? ltr(s.running.join(", ")) : el("span", { class: "sub" }, t("sessIdle"))),
+    el("td", { class: "sub" }, t("sessAge", { ago: ago(r.scanned_at - s.elapsed_secs) })))));
 }
 function renderHistory() {
   const h = data.history || [];

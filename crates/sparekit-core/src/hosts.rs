@@ -28,6 +28,7 @@ pub struct ClaudeProc {
     pub pid: i32,
     pub cwd: PathBuf,
     pub name: Option<String>,
+    pub session_id: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -252,6 +253,7 @@ fn load_claude_procs(dir: &Path) -> Vec<ClaudeProc> {
             pid,
             cwd: canon(Path::new(cwd)),
             name: v.get("name").and_then(|x| x.as_str()).map(str::to_string),
+            session_id: v.get("sessionId").and_then(|x| x.as_str()).map(str::to_string),
         });
     }
     out

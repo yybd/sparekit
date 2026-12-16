@@ -15,6 +15,28 @@ pub struct Proc {
     pub kind: String,
 }
 
+/// A coding agent's session that is running now, and what it holds in memory.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct AgentSession {
+    pub agent: String,
+    /// The session's own name, when the agent records one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub pid: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<PathBuf>,
+    /// The session's process and everything it started: in use, compressed and swapped out.
+    pub mem_bytes: u64,
+    /// How many processes that is.
+    pub processes: usize,
+    /// The largest things it started and that still run (a dev server, a test run), by memory.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub running: Vec<String>,
+    pub elapsed_secs: u64,
+}
+
 /// One agent, app or session with a claim on a folder.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Holder {
@@ -180,6 +202,9 @@ pub struct ScanReport {
     /// Forgotten processes. Not disk space, so outside the totals.
     #[serde(default)]
     pub processes: Vec<Item>,
+    /// Agent sessions that are running, with the memory each holds. Shown, never stopped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sessions: Vec<AgentSession>,
     pub totals: Totals,
     /// What was searched and which records were read, in plain words.
     #[serde(default)]

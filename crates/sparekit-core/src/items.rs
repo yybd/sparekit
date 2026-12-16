@@ -91,6 +91,11 @@ pub fn discover(cfg: &Config) -> Found {
         if !scope.ai.open_files_checked && found.iter().any(|(i, _)| i.kind == "ai-model") {
             notes.push("Couldn't check which files are open, so no AI model is marked removable.".into());
         }
+        if !cfg.agent_temp_dirs.is_empty() {
+            let cwd = if cfg.check_processes { crate::hosts::cwd_processes() } else { Ok(vec![]) };
+            let running = crate::hosts::load(cfg).claude_procs.into_iter().filter_map(|p| p.session_id).collect();
+            found.extend(crate::agent_temp::discover(cfg, now_secs(), &cwd, &running));
+        }
     }
     if !cfg.devices {
         return finish(cfg, found, scope, notes, &Ok(vec![]));
@@ -182,7 +187,7 @@ fn finish(
     let mut items: Vec<Item> = found
         .into_iter()
         .map(|(i, _)| i)
-        .filter(|i| !(cfg.measure_size && matches!(i.kind.as_str(), "build-dir" | "ai-model" | "ai-data") && i.size_bytes.unwrap_or(0) < cfg.min_build_bytes))
+        .filter(|i| !(cfg.measure_size && matches!(i.kind.as_str(), "build-dir" | "ai-model" | "ai-data" | "agent-temp") && i.size_bytes.unwrap_or(0) < cfg.min_build_bytes))
         .collect();
     for it in &mut items {
         it.removable = it.blockers.is_empty() && it.method != "none";
@@ -219,6 +224,9 @@ pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
         let mut it = crate::worktree_builds::find(&cfg, old)?;
         it.removable = it.blockers.is_empty() && it.method != "none";
         return Some(it);
+    }
+    if old.kind == crate::agent_temp::KIND {
+        return crate::agent_temp::find(&cfg, old);
     }
     if old.kind == "ai-model" {
         let found = crate::ai::discover(&cfg, now_secs(), &mut Default::default());
@@ -701,6 +709,13 @@ pub fn fact_en(x: &Fact) -> String {
             a("pkg")
         ),
         "cb_none" => "nothing brings it back".into(),
+        "cb_temp" => "nothing makes it again; sparekit restore moves it back until the Trash is emptied".into(),
+        "temp_files" => format!("what {} sessions put in their scratch folder: downloads, drafts, test output", a("agent")),
+        "temp_session_open" => format!("its {} session is running", a("agent")),
+        "temp_session_ended" => format!("its {} session isn't running", a("agent")),
+        "temp_no_session" => format!("sparekit can't tell which {} session it belongs to, so it goes by the last change inside", a("agent")),
+        "temp_in_use" => format!("{} (pid {}) is working in it", a("command"), a("pid")),
+        "temp_unknown" => "couldn't read all of it, so its last change isn't known".into(),
         "device_runtime" => format!("runs {}", a("runtime")),
         "device_unavailable" => "its runtime is gone, so it can't start".into(),
         "runtime_async" => "simctl can finish deleting a runtime a little later".into(),
@@ -850,6 +865,7 @@ pub fn kind_en(kind: &str) -> &'static str {
         "proc-shell" => "agent's shell",
         "ai-model" => "AI model",
         "ai-data" => "agent data",
+        "agent-temp" => "agent scratch folder",
         "android-ndk" => "Android NDK",
         "playwright-browser" => "Playwright browser",
         "rust-toolchain" => "Rust toolchain",

@@ -120,6 +120,10 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         let cwd = it.facts.iter().find(|f| f.code == "proc_cwd").and_then(|f| f.args.get("path")).map(PathBuf::from);
         it.project = cwd.as_deref().and_then(project);
     }
+    let mut sessions = if cfg.measure_size { crate::procs::sessions(cfg) } else { vec![] };
+    for s in sessions.iter_mut() {
+        s.project = s.cwd.as_deref().and_then(project);
+    }
     let mut t = Totals {
         count: worktrees.len() + dev.items.len(),
         ..Default::default()
@@ -333,6 +337,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         worktrees,
         items: dev.items,
         processes,
+        sessions,
         totals: t,
         sources,
         scope,

@@ -291,6 +291,78 @@ fn tree(procs: &[P], root: i32) -> Vec<&P> {
     out
 }
 
+/// Every agent session that is running, with the memory it and what it started hold.
+/// Display only: sparekit never stops a session, and a session isn't a forgotten process.
+pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
+    if !cfg.processes {
+        return vec![];
+    }
+    let Ok(procs) = ps() else { return vec![] };
+    let named = crate::hosts::load(cfg).claude_procs;
+    let dirs = crate::hosts::cwd_processes().unwrap_or_default();
+    let by_pid: HashMap<i32, &P> = procs.iter().map(|p| (p.pid, p)).collect();
+    // SAFETY: getuid can't fail and touches no memory.
+    let uid = unsafe { libc::getuid() };
+    let agent_of = |p: &P| -> Option<&'static str> {
+        if named.iter().any(|c| c.pid == p.pid) {
+            return Some("Claude Code");
+        }
+        crate::holders::cli_agent(&p.exe)
+    };
+    let mut out = Vec::new();
+    for p in procs.iter().filter(|p| p.uid == uid) {
+        let Some(agent) = agent_of(p) else { continue };
+        // A session an agent started inside its own session is part of that one.
+        let mut up = p.ppid;
+        let mut inner = false;
+        for _ in 0..40 {
+            let Some(parent) = by_pid.get(&up) else { break };
+            if agent_of(parent) == Some(agent) {
+                inner = true;
+                break;
+            }
+            up = parent.ppid;
+        }
+        if inner {
+            continue;
+        }
+        let all = tree(&procs, p.pid);
+        let mut kids: Vec<(u64, String)> = all
+            .iter()
+            .filter(|c| c.pid != p.pid && agent_of(c).is_none())
+            .map(|c| (memory(c.pid), c.exe.rsplit('/').next().unwrap_or(&c.exe).to_string()))
+            .filter(|(_, n)| !matches!(n.as_str(), "zsh" | "bash" | "sh" | "-zsh" | "fish" | "caffeinate" | ""))
+            .collect();
+        kids.sort_by(|a, b| b.0.cmp(&a.0));
+        let mut running: Vec<String> = Vec::new();
+        for (_, n) in kids {
+            if !running.contains(&n) {
+                running.push(n);
+            }
+        }
+        running.truncate(3);
+        let cwd = named
+            .iter()
+            .find(|c| c.pid == p.pid)
+            .map(|c| c.cwd.clone())
+            .or_else(|| dirs.iter().find(|d| d.pid == p.pid).map(|d| d.cwd.clone()))
+            .filter(|c| c != Path::new("/"));
+        out.push(crate::model::AgentSession {
+            agent: agent.into(),
+            name: named.iter().find(|c| c.pid == p.pid).and_then(|c| c.name.clone()),
+            pid: p.pid,
+            project: None,
+            cwd,
+            mem_bytes: all.iter().map(|c| memory(c.pid)).sum(),
+            processes: all.len(),
+            running,
+            elapsed_secs: p.elapsed,
+        });
+    }
+    out.sort_by(|a, b| b.mem_bytes.cmp(&a.mem_bytes));
+    out
+}
+
 /// Above this, a process is doing something.
 const BUSY: f64 = 2.0;
 

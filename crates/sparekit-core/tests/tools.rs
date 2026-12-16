@@ -229,3 +229,48 @@ fn archives_are_only_shown() {
     assert!(!i.removable);
     assert_eq!(codes(i), ["archive_report_only"]);
 }
+
+#[test]
+fn an_agents_scratch_folder_goes_only_when_nothing_uses_it_and_it_is_old() {
+    let mut fx = fx();
+    let open = "11111111-2222-3333-4444-555555555555";
+    let ended = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    fx.put("tmp/s/100000000001/scratchpad/old.bin", "left behind");
+    fx.put(&format!("tmp/-proj/{open}/tasks/out.txt"), "output");
+    fx.put(&format!("tmp/-proj/{ended}/tasks/out.txt"), "output");
+    fx.put("tmp/s/100000000003/scratchpad/busy.txt", "x");
+    fx.put("tmp/other/not-a-session/x", "x");
+    // A session that is running: its record names this test's own process.
+    fx.put("sessions/1.json", &format!(r#"{{"pid": {}, "cwd": "/", "sessionId": "{open}"}}"#, std::process::id()));
+    fx.age();
+    fx.put("tmp/s/100000000002/scratchpad/new.bin", "today's");
+    fx.cfg.ai = true;
+    fx.cfg.check_processes = true;
+    fx.cfg.claude_sessions_dir = Some(fx.base.join("sessions"));
+    fx.cfg.agent_temp_dirs = vec![("Claude Code".into(), fx.base.join("tmp"))];
+    let busy = fx.base.join("tmp/s/100000000003/scratchpad");
+    let mut child = Command::new("sleep").arg("30").current_dir(&busy).spawn().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let s = fx.scan();
+    child.kill().ok();
+    child.wait().ok();
+
+    let old = get(&s, "Claude Code scratch folder 100000000001");
+    assert!(old.removable, "{:?}", old.blockers);
+    assert_eq!(old.method, "trash");
+    assert!(old.facts.iter().any(|f| f.code == "temp_no_session"), "it says it can't name the session");
+    assert_eq!(codes(get(&s, "Claude Code scratch folder 100000000002")), ["recent"]);
+    assert_eq!(codes(get(&s, "Claude Code scratch folder 100000000003")), ["temp_in_use"]);
+    assert_eq!(codes(get(&s, "Claude Code scratch folder 11111111-222")), ["temp_session_open"]);
+    assert!(get(&s, "Claude Code scratch folder aaaaaaaa-bbb").removable);
+    assert!(!s.items.iter().any(|i| i.name.contains("not-a-sessi")), "only session folders are items");
+
+    // It goes to the Trash and comes back whole.
+    let rep = remove(&fx.cfg, std::slice::from_ref(&old.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
+    assert!(!fx.base.join("tmp/s/100000000001").exists());
+    let back = sparekit_core::restore(&fx.cfg, std::slice::from_ref(&old.id), "test").unwrap();
+    assert_eq!(back[0].outcome, "restored", "{:?}", back[0].reason);
+    assert_eq!(fs::read_to_string(fx.base.join("tmp/s/100000000001/scratchpad/old.bin")).unwrap(), "left behind");
+    assert!(back[0].checks.iter().all(|c| c.ok));
+}
