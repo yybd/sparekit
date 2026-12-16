@@ -104,8 +104,9 @@ with their tool's own clean command; general cleaners such as
 
 - **The desktop app** (macOS, first version) shows the same page in its own window, keeps the
   scan fresh, and puts the total that is safe to remove in the menu bar. The MCP server and
-  the CLI are inside it, and while it runs, agents get the link to its page. It only
-  shows; it never deletes.
+  the CLI are inside it, and while it runs, agents get the link to its page. Its window
+  also has a Remove button, for everything safe in a tab or for one item: the app checks
+  again, shows what goes and what it costs in a macOS dialog, and removes only if you say so there.
 
 The plan and the safety rules are in [docs/design.md](docs/design.md).
 

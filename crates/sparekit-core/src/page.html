@@ -97,7 +97,15 @@
   .facts { margin: 4px 0 10px; }
   .empty { color: var(--muted); padding: 24px 0; }
 
+  .go { margin: 0 0 14px; }
+  .go button, .now { background: var(--ink); color: var(--bg); padding: 8px 14px; font-weight: 600; }
+  .go button:disabled, .now:disabled { background: var(--bar); color: var(--bg); }
+  .go:has(+ [hidden]) { margin-bottom: 28px; }
+  .go p { margin: 10px 0 0; }
+  .go ul { margin: 6px 0 0; }
+  .now { margin: 0 0 14px; }
   .remove { margin: 0 0 28px; }
+  .inapp .remove > summary { background: none; color: var(--muted); padding: 0; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
   .remove > summary { display: inline-block; list-style: none; cursor: pointer; background: var(--ink); color: var(--bg); padding: 8px 14px; font-weight: 600; }
   .remove > summary::-webkit-details-marker { display: none; }
   .remove > summary::after { content: "+"; margin-inline-start: 12px; font-weight: 400; }
@@ -169,6 +177,7 @@
   <nav class="tabs" id="tabs" role="tablist"></nav>
   <div class="content">
   <div class="cathead"><div><h2 id="catTitle"></h2><p class="sub" id="catDesc"></p></div></div>
+  <div class="go" id="go" hidden><button id="goAll"></button><p id="goSays" role="status" hidden></p><ul class="plain sub" id="goKept" hidden></ul></div>
   <details class="remove" id="removeBox" hidden>
     <summary id="removeOpen"></summary>
     <p class="sub" id="removeText"></p>
@@ -238,6 +247,13 @@ const T = {
     ifStopped: "If you stop it",
     ifStoppedWould: "If it were stopped",
     whyRunning: "Why it stays running",
+    go_remove: "Remove {n} items ({size})…", go_removeOne: "Remove 1 item ({size})…", go_stopOne: "Stop 1 ({size} of memory)…", go_stop: "Stop {n} ({size} of memory)…", go_remove1: "Remove this one…", go_stop1: "Stop this one…",
+    otherWays: "Or through your agent or the terminal",
+    otherWaysText: "Same checks, and the same question before anything goes.",
+    go_checking: "Checking again what can go…", go_asking: "Waiting for your answer in the window that opened", go_working: "Working: {n} of {of}",
+    go_declined: "Cancelled. Nothing was removed or stopped.", go_error: "Nothing was done: {why}",
+    go_removed: "Removed: {n}. Free space gained, measured: {size}.", go_trashed: "{n} of them went to the Trash: their space comes back when you empty it.", go_allTrashed: "Moved to the Trash: {n}. The space comes back when you empty it.",
+    go_stopped: "Stopped: {n}.", go_kept: "Stayed: {n}, because:",
     stopTitle: "How to stop these {n} ({size} of memory)",
     stopText: "This page never stops anything. Either way below, each process is checked again right before, and nothing stops until you confirm.",
     prompt_procs: "Use sparekit to stop the {n} forgotten process(es) it says can be stopped: {ids}. Before stopping, show me what each one is, and stop only what I confirm.",
@@ -543,6 +559,13 @@ const T = {
     ifStopped: "אם עוצרים אותו",
     ifStoppedWould: "אם היו עוצרים אותו",
     whyRunning: "למה הוא ממשיך לרוץ",
+    go_remove: "הסר {n} פריטים ({size})…", go_removeOne: "הסר פריט אחד ({size})…", go_stopOne: "עצור תהליך אחד ({size} זיכרון)…", go_stop: "עצור {n} תהליכים ({size} זיכרון)…", go_remove1: "הסר את הפריט הזה…", go_stop1: "עצור את התהליך הזה…",
+    otherWays: "או דרך הסוכן או הטרמינל",
+    otherWaysText: "אותן בדיקות, ואותה שאלה לפני שמשהו מוסר.",
+    go_checking: "בודק שוב מה אפשר להסיר…", go_asking: "מחכה לתשובה שלך בחלון שנפתח", go_working: "עובד: {n} מתוך {of}",
+    go_declined: "בוטל. שום דבר לא הוסר ולא נעצר.", go_error: "שום דבר לא נעשה: {why}",
+    go_removed: "הוסרו: {n}. המקום שהתפנה, לפי מדידה: {size}.", go_trashed: "{n} מהם עברו לפח: המקום שלהם מתפנה כשמרוקנים אותו.", go_allTrashed: "עברו לפח: {n}. המקום מתפנה כשמרוקנים אותו.",
+    go_stopped: "נעצרו: {n}.", go_kept: "נשארו: {n}, כי:",
     stopTitle: "איך לעצור את {n} התהליכים האלה ({size} זיכרון)",
     stopText: "הדף הזה אף פעם לא עוצר כלום. בכל אחת משתי הדרכים שלמטה, כל תהליך נבדק שוב רגע לפני, ושום דבר לא נעצר עד שמאשרים.",
     prompt_procs: "השתמש ב-sparekit כדי לעצור את {n} התהליכים שנשכחו ושלפיו אפשר לעצור: {ids}. לפני העצירה הראה לי מה כל אחד, ועצור רק מה שאאשר.",
@@ -1128,10 +1151,74 @@ function removeBox(list, textKey, promptKey) {
   const ids = list.map(x => x.id);
   $("removeBox").hidden = !ids.length;
   const stop = tab === "procs";
-  $("removeOpen").textContent = t(stop ? "stopTitle" : "removeTitle", { n: ids.length, size: (stop ? mem : human)(list.reduce((a, x) => a + ((stop ? x.mem_bytes : gives(data.report, x)) || 0), 0)) });
-  $("removeText").textContent = t(textKey);
+  renderGo(list, stop);
+  $("removeOpen").textContent = inApp ? t("otherWays") : t(stop ? "stopTitle" : "removeTitle", { n: ids.length, size: (stop ? mem : human)(list.reduce((a, x) => a + ((stop ? x.mem_bytes : gives(data.report, x)) || 0), 0)) });
+  $("removeText").textContent = t(inApp ? "otherWaysText" : textKey);
   $("prompt").textContent = t(promptKey, { n: ids.length, ids: ids.join(", ") });
   $("cmd").textContent = (stop ? "sparekit stop " : "sparekit remove ") + ids.join(" ");
+}
+
+// In the desktop app the page can ask for a removal. It only names ids: the app checks them
+// again and asks in a window of its own, which this page can't answer.
+const inApp = window.sparekitApp === true;
+document.body.classList.toggle("inapp", inApp);
+const MOVING = ["checking", "asking", "working"];
+let says = null, goTab = "";
+const moving = () => !!says && MOVING.includes(says.state);
+function act(ids) {
+  if (moving() || !ids.length) return;
+  goTab = tab;
+  says = { state: "checking" };
+  render();
+  location.href = "sparekit:" + (tab === "procs" ? "stop" : "remove") + "?ids=" + ids.join(",") + "&lang=" + lang;
+}
+window.sparekitSays = v => {
+  says = v;
+  if (v.state === "done") for (const id of v.done) gone.add(id);
+  if (data) { dropGone(data.report); render(); }
+};
+// What went stays out of the list until a scan made after it.
+const gone = new Set();
+function dropGone(r) {
+  if (!r || !gone.size) return;
+  const tt = r.totals;
+  for (const k of ["worktrees", "items", "processes"]) r[k] = (r[k] || []).filter(x => {
+    if (!gone.has(x.id)) return true;
+    if (k !== "processes") {
+      tt.removable_count--;
+      tt.removable_bytes -= x.size_bytes || 0;
+      if (measured(r)) tt.removable_frees_bytes -= x.frees_bytes || 0;
+    }
+    return false;
+  });
+}
+function renderGo(list, stop) {
+  const here = says && goTab === tab;
+  $("go").hidden = !inApp || !(list.length || here);
+  if ($("go").hidden) return;
+  const size = list.reduce((a, x) => a + ((stop ? x.mem_bytes : gives(data.report, x)) || 0), 0);
+  $("goAll").hidden = !list.length;
+  $("goAll").disabled = moving();
+  $("goAll").textContent = t((stop ? "go_stop" : "go_remove") + (list.length === 1 ? "One" : ""), { n: list.length, size: (stop ? mem : human)(size) });
+  $("goAll").onclick = () => act(list.map(x => x.id));
+  const kept = (here && says.kept) || [];
+  let line = "";
+  if (here && says.state === "done") {
+    const n = says.done.length;
+    if (n) line = stop ? t("go_stopped", { n }) : says.trashed === n ? t("go_allTrashed", { n }) : t("go_removed", { n, size: human(says.freed) }) + (says.trashed ? " " + t("go_trashed", { n: says.trashed }) : "");
+    if (kept.length) line += " " + t("go_kept", { n: kept.length });
+  } else if (here) line = t("go_" + says.state, says);
+  $("goSays").hidden = !line;
+  $("goSays").textContent = line;
+  $("goKept").hidden = !kept.length;
+  $("goKept").replaceChildren(...kept.map(k => el("li", {}, ltr(k.id), " ", ltr(k.why, ""))));
+}
+function oneButton(id, stop) {
+  if (!inApp) return null;
+  const b = el("button", { class: "now" }, t(stop ? "go_stop1" : "go_remove1"));
+  b.disabled = moving();
+  b.onclick = () => act([id]);
+  return b;
 }
 
 function renderWorktrees(r) {
@@ -1200,6 +1287,8 @@ function itemDetail(i) {
   add(proc ? "k_started" : "lastUsed", i.last_used ? ago(i.last_used) : t("usedNever"));
   add("thKind", t("kind_" + i.kind));
   box.append(kv);
+  const one = i.removable && oneButton(i.id, proc);
+  if (one) box.append(one);
   const facts = i.facts;
   if (facts.length) box.append(el("ul", { class: "plain facts sub" }, facts.map(f => el("li", {}, rich(factText(f))))));
   return el("tr", { class: "detail" }, box);
@@ -1238,6 +1327,8 @@ function detail(w) {
   add("k_source", t("src_" + w.source));
   add("k_repo", ltr(tilde(w.repo)));
   box.append(kv);
+  const one = w.removable && oneButton(w.id, false);
+  if (one) { one.style.marginTop = "14px"; box.append(one); }
   for (const n of notesFor(w)) box.append(el("div", { class: "sub", style: "margin-top:6px" }, n));
   return el("tr", { class: "detail" }, box);
 }
@@ -1255,7 +1346,9 @@ async function load() {
     const next = await res.json();
     const key = d => JSON.stringify([d.report && d.report.scanned_at, d.scanning, d.last_error, d.next_scan_at]);
     const changed = !data || key(data) !== key(next);
+    if (data && data.report && next.report && next.report.scanned_at !== data.report.scanned_at) gone.clear();
     data = next;
+    dropGone(data.report);
     if (data.mcp_command) $("mcpAdd").textContent = data.mcp_command;
     if (changed) render(); else showFree();
   } catch (e) {

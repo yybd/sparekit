@@ -116,7 +116,8 @@ it would delete, and what that costs, before anything is deleted.
    not as the sum of `du`. The log is also what `restore` reads.
 7. **The user confirms, not the agent.** The CLI asks y/N on a terminal and refuses without
    one unless given `--yes`. The MCP server asks through elicitation when the client
-   supports it, and otherwise through a macOS system dialog. It has no argument an agent
+   supports it, and otherwise through a macOS system dialog. The app asks in a native dialog.
+   The MCP server has no argument an agent
    could set to confirm on the user's behalf.
 8. **What no tool brings back is copied out first, or not removed.** Git-ignored files that
    aren't build output are copied before `git worktree remove`; too large to copy means kept.
@@ -211,7 +212,7 @@ words them in English and the page in any language.
 ## The desktop app
 
 **Status: approved by the owner on 2026-12-15; a first macOS version is built**
-(`crates/sparekit-app`, built with `build-app.sh`). It is read-only and not released.
+(`crates/sparekit-app`, built with `build-app.sh`). It can remove, since 2026-12-16; it is not released.
 
 ### The shell: Tauri 2
 
@@ -237,10 +238,15 @@ The app crate stays out of the workspace's `default-members`, so `cargo build` a
 - The page gets **no access to the app's native side**: Tauri gives a page loaded from a
   URL no commands unless they are granted, and none are. The window doesn't leave its own
   address; any other link opens in the browser.
-- **Read-only in the first version**, as the page is today. Removing and restoring from the
-  app come later and only like this: the page asks the app for ids, the app shows a
-  *native* dialog built by the core from a fresh dry run, and only the user's answer there
-  calls `remove`. The HTTP API never gets a remove.
+- **Removing from the window** (asked for by the owner on 2026-12-16; `src/act.rs`). The page
+  only asks: it navigates to `sparekit:remove?ids=…` (or `stop`), which the app catches and
+  never loads. The app runs a fresh dry run, shows a *native* dialog with what is left of
+  the ids, what each one holds and what it costs, and only the user's answer there calls
+  `remove`, which checks each item once more. Return does nothing in the dialog and Escape
+  cancels. The page can't answer it, the same page in a browser has no button, and the HTTP
+  API has no route that removes. Items go one at a time, so quitting waits for the one being
+  removed and starts no other. A dialog in Hebrew is written in the app, per kind of loss; a
+  kind it doesn't know is shown in the core's English.
 
 ### Scans on a timer
 
@@ -282,7 +288,7 @@ bundle, next to the app's own binary, at the same version as the engine.
 
 ### What the first version leaves out
 
-- Removing and restoring from the window, starting at login, automatic updates.
+- Restoring from the window (the CLI and the MCP server do it), starting at login, automatic updates.
 - A public release. The first build is for this machine, signed ad hoc. A release needs a
   Developer ID signature and notarization, which is a separate step. It can't go in the Mac
   App Store: the sandbox forbids `lsof`, `simctl` and reading other apps' folders.

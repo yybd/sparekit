@@ -9,6 +9,14 @@ pub struct Words {
     pub no_scan: &'static str,
     safe: [&'static str; 3],
     scanned: [&'static str; 4],
+    pub remove: &'static str,
+    pub stop: &'static str,
+    pub cancel: &'static str,
+    ask_remove: [&'static str; 2],
+    ask_stop: [&'static str; 2],
+    checked: &'static str,
+    checked_trash: &'static str,
+    kept: [&'static str; 2],
 }
 
 const EN: Words = Words {
@@ -20,6 +28,14 @@ const EN: Words = Words {
     no_scan: "No scan yet",
     safe: ["Nothing to remove safely", "1 item is safe to remove: {size}", "{n} items are safe to remove: {size}"],
     scanned: ["Scanned just now", "Scanned {n} min ago", "Scanned {n} h ago", "Scanned {n} days ago"],
+    remove: "Remove",
+    stop: "Stop",
+    cancel: "Cancel",
+    ask_remove: ["Remove 1 item ({size})?", "Remove {n} items ({size})?"],
+    ask_stop: ["Stop 1 process ({size} of memory)?", "Stop {n} processes ({size} of memory)?"],
+    checked: "Checked again just now. This is what goes and what it costs:",
+    checked_trash: "Checked again just now. What goes to the Trash frees its space when you empty it. This is what goes and what it costs:",
+    kept: ["1 more changed since the scan, and stays.", "{n} more changed since the scan, and stay."],
 };
 
 const HE: Words = Words {
@@ -31,6 +47,14 @@ const HE: Words = Words {
     no_scan: "עוד לא הייתה סריקה",
     safe: ["אין מה להסיר בבטחה", "אפשר להסיר בבטחה פריט אחד: {size}", "אפשר להסיר בבטחה {n} פריטים: {size}"],
     scanned: ["נסרק עכשיו", "נסרק לפני {n} דק׳", "נסרק לפני {n} שע׳", "נסרק לפני {n} ימים"],
+    remove: "הסר",
+    stop: "עצור",
+    cancel: "ביטול",
+    ask_remove: ["להסיר פריט אחד ({size})?", "להסיר {n} פריטים ({size})?"],
+    ask_stop: ["לעצור תהליך אחד ({size} זיכרון)?", "לעצור {n} תהליכים ({size} זיכרון)?"],
+    checked: "נבדק שוב עכשיו. זה מה שיוסר ומה זה עולה:",
+    checked_trash: "נבדק שוב עכשיו. מה שעובר לפח מפנה מקום רק כשמרוקנים אותו. זה מה שיוסר ומה זה עולה:",
+    kept: ["עוד פריט אחד השתנה מאז הסריקה, ונשאר.", "עוד {n} פריטים השתנו מאז הסריקה, ונשארים."],
 };
 
 /// Hebrew for a Hebrew system, English for any other.
@@ -41,7 +65,25 @@ pub fn for_locale(locale: Option<&str>) -> &'static Words {
     }
 }
 
+/// The language of the page the request came from.
+pub fn in_hebrew(yes: bool) -> &'static Words {
+    if yes { &HE } else { &EN }
+}
+
 impl Words {
+    pub fn ask(&self, stop: bool, count: usize, size: &str) -> String {
+        let form = if stop { self.ask_stop } else { self.ask_remove };
+        form[(count > 1) as usize].replace("{n}", &count.to_string()).replace("{size}", &format!("\u{2066}{size}\u{2069}"))
+    }
+
+    pub fn checked(&self, trash: bool, kept: usize) -> String {
+        let s = if trash { self.checked_trash } else { self.checked };
+        match kept {
+            0 => s.to_string(),
+            n => format!("{} {s}", self.kept[(n > 1) as usize].replace("{n}", &n.to_string())),
+        }
+    }
+
     pub fn safe(&self, count: usize, size: &str) -> String {
         self.safe[count.min(2)]
             .replace("{n}", &count.to_string())

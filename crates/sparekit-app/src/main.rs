@@ -2,10 +2,11 @@
 //! menu bar item with the total that is safe to remove.
 //!
 //! The window shows the same page `sparekit serve` does, from the same local server. The
-//! page is given no access to this process (no Tauri commands, no capabilities), and
-//! nothing here removes anything.
+//! page is given no access to this process (no Tauri commands, no capabilities). It can ask
+//! for a removal, which the user confirms in a native dialog: see `act`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod act;
 mod words;
 
 use sparekit_core::util::{human, now_secs};
@@ -56,7 +57,10 @@ fn main() {
         RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } => hidden(app),
         // The last window closed: stay in the menu bar. Quit sends a code, and goes through.
         RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
-        RunEvent::Exit => app.state::<web::Page>().withdraw(),
+        RunEvent::Exit => {
+            act::finish();
+            app.state::<web::Page>().withdraw();
+        }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show(app),
         _ => {}
@@ -94,13 +98,22 @@ fn show(app: &AppHandle) {
         Err(_) => return,
     };
     let home = url.origin();
+    let handle = app.clone();
     let built = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::External(url))
         .title("sparekit")
         .inner_size(1180.0, 800.0)
         .min_inner_size(560.0, 420.0)
+        // Only here does the page offer a button: a browser has nobody to ask.
+        .initialization_script("window.sparekitApp = true;")
         .on_navigation(move |to| {
             if to.origin() == home {
                 return true;
+            }
+            if to.scheme() == act::SCHEME {
+                if let Some(req) = act::parse(to) {
+                    act::start(&handle, req);
+                }
+                return false;
             }
             // Anything else belongs in the browser, not in this window.
             if matches!(to.scheme(), "http" | "https") {

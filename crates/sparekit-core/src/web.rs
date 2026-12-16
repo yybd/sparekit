@@ -2,7 +2,7 @@
 //!
 //! It shows `last-scan.json`, whichever surface wrote it (CLI, MCP, the page itself),
 //! and rescans every few minutes. It cannot remove anything: removal stays in the
-//! CLI and the MCP server, where the user confirms it.
+//! CLI, the MCP server and the desktop app, where the user confirms it.
 
 use crate::config::{home, Config};
 use crate::memory::memory_now;
