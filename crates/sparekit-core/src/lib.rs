@@ -34,5 +34,5 @@ pub use model::{DeviceScope, Fact, Hold, Item, Part, Proc, ScanReport, Totals, W
 pub use procs::{stop, StopResult};
 pub use remove::{remove, ItemResult, RemoveReport};
 pub use restore::{removed, restore, Removed, RestoreResult};
-pub use scan::{explain, removal_summary, scan};
+pub use scan::{explain, frees_en, removal_summary, scan};
 pub use state::State;

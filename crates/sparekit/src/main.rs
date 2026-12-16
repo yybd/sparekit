@@ -462,11 +462,12 @@ fn print_scan(r: &sparekit_core::ScanReport) {
     }
     println!();
     println!(
-        "{} worktree(s), {} other item(s). Removable: {} ({}). Kept: {} ({}).",
+        "{} worktree(s), {} other item(s). Removable: {} ({}{}). Kept: {} ({}).",
         r.worktrees.len(),
         r.items.len(),
         t.removable_count,
         human(t.removable_bytes),
+        sparekit_core::frees_en(Some(t.removable_bytes), t.removable_frees_bytes),
         t.blocked_count,
         human(t.blocked_bytes)
     );

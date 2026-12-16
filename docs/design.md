@@ -40,13 +40,32 @@ State lives in `~/Library/Application Support/sparekit/`: `last-scan.json`, `log
 
 | Field | How |
 |---|---|
-| size | Allocated blocks. The report says that hard-linked and cloned blocks are counted more than once. |
+| size | Allocated blocks. Hard-linked and cloned blocks are counted in every place that has them. |
+| frees at least | What removing it is sure to give back. See "What removing really frees" below. |
 | branch | `git worktree list --porcelain` |
 | merged | `git rev-list --count <default>..HEAD` is 0. Squash merges are caught with `git cherry`. |
 | dirty | `git status --porcelain` is not empty |
 | in use | A process's working directory is inside the worktree (`lsof -d cwd`), plus running Claude Code processes from `~/.claude/sessions/<pid>.json` (which name the session). If processes can't be listed, nothing is removable. |
 | held by a session | See "Sessions that hold a worktree" below. |
 | locked | `git worktree list` says `locked` |
+
+## What removing really frees
+
+A size says how big a thing looks, not what deleting it gives back. pnpm's hard links and
+APFS clones share their blocks with other files, so a folder of gigabytes can free almost
+nothing. For everything that can be removed, the scan also works out **frees at least**:
+
+- a file counts only its private blocks, as the file system reports them
+  (`ATTR_CMNEXT_PRIVATESIZE`): those no other file shares;
+- a hard-linked file counts only when all its names are inside the thing removed.
+
+It is a lower bound. Blocks shared only among the files being removed are freed too, but
+can't be told apart, so they aren't promised. Lower bounds can be added up, unlike sizes:
+the total on the page and in the menu bar is their sum, with the size beside it. An item
+that couldn't be measured adds nothing to that total.
+
+Two things delay it: the Trash holds the space until it is emptied, and Time Machine's local
+snapshots hold it until macOS deletes them. The scan counts those snapshots and says so.
 
 ## Principle: nothing hidden
 

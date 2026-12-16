@@ -469,11 +469,12 @@ fn expand(s: &str) -> PathBuf {
 fn summary(r: &ScanReport) -> String {
     let t = &r.totals;
     let mut out = vec![format!(
-        "{} worktree(s), {} other item(s). Removable: {} ({}). Kept: {} ({}).",
+        "{} worktree(s), {} other item(s). Removable: {} ({}{}). Kept: {} ({}).",
         r.worktrees.len(),
         r.items.len(),
         t.removable_count,
         human(t.removable_bytes),
+        sparekit_core::frees_en(Some(t.removable_bytes), t.removable_frees_bytes),
         t.blocked_count,
         human(t.blocked_bytes)
     )];
@@ -484,7 +485,7 @@ fn summary(r: &ScanReport) -> String {
             None => "merge state unknown".into(),
         };
         let verdict = if w.removable {
-            "removable".to_string()
+            format!("removable{}", sparekit_core::frees_en(w.size_bytes, w.frees_bytes))
         } else {
             format!("kept: {}", w.blockers.join("; "))
         };
@@ -501,7 +502,7 @@ fn summary(r: &ScanReport) -> String {
     for i in &r.items {
         let verdict = if i.removable {
             let loses: Vec<String> = i.loses.iter().map(fact_en).collect();
-            format!("removable; loses {}", loses.join("; "))
+            format!("removable{}; loses {}", sparekit_core::frees_en(i.size_bytes, i.frees_bytes), loses.join("; "))
         } else {
             let why: Vec<String> = i.blockers.iter().map(fact_en).collect();
             format!("kept: {}", why.join("; "))

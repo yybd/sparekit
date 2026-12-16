@@ -11,7 +11,8 @@
 
 use crate::config::Config;
 use crate::model::{AgentDir, DeviceScope, Fact, Item};
-use crate::size::allocated_all;
+use crate::scan::frees_en;
+use crate::size::{measure, measure_all, Tree};
 use crate::util::{human, id_for, newest_mtime, now_secs, parse_iso, pid_alive, processes, tilde};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -145,6 +146,10 @@ pub fn discover(cfg: &Config) -> Found {
     finish(cfg, found, scope, notes, &procs)
 }
 
+fn can_go(it: &Item) -> bool {
+    it.blockers.is_empty() && it.method != "none"
+}
+
 fn finish(
     cfg: &Config,
     mut found: Vec<(Item, Option<PathBuf>)>,
@@ -153,17 +158,25 @@ fn finish(
     procs: &Result<Vec<(i32, String)>, String>,
 ) -> Found {
     if cfg.measure_size {
-        let paths: Vec<PathBuf> = found
+        // Simulators and their runtimes come with a size, so they are walked only to tell
+        // what removing them frees, and only when they can be removed.
+        let paths: Vec<Option<Tree>> = found
             .iter()
-            .filter_map(|(_, p)| p.clone())
+            .map(|(it, p)| {
+                let frees = can_go(it);
+                let path = p.clone().or_else(|| it.path.clone().filter(|_| frees))?;
+                Some(Tree { path, frees })
+            })
             .collect();
-        let mut sizes = allocated_all(&paths).into_iter();
-        for (it, p) in found.iter_mut() {
+        let has: Vec<bool> = paths.iter().map(Option::is_some).collect();
+        let mut sizes = measure_all(&paths.into_iter().flatten().collect::<Vec<_>>()).into_iter();
+        for ((it, p), has) in found.iter_mut().zip(has) {
+            let Some(m) = has.then(|| sizes.next()).flatten() else { continue };
+            let extra: Vec<_> = it.extra_paths.iter().map(|x| measure(x, can_go(it))).collect();
             if p.is_some() {
-                if let Some((n, _)) = sizes.next() {
-                    it.size_bytes = Some(n + it.extra_paths.iter().map(|x| crate::size::allocated(x).0).sum::<u64>());
-                }
+                it.size_bytes = Some(m.bytes + extra.iter().map(|x| x.bytes).sum::<u64>());
             }
+            it.frees_bytes = m.frees.map(|n| n + extra.iter().filter_map(|x| x.frees).sum::<u64>());
         }
     }
     let mut items: Vec<Item> = found
@@ -850,7 +863,7 @@ pub fn explain_item(it: &Item) -> String {
         line(format!("  path:    {}", tilde(p)));
     }
     if let Some(n) = it.size_bytes {
-        line(format!("  size:    {}", human(n)));
+        line(format!("  size:    {}{}", human(n), frees_en(it.size_bytes, it.frees_bytes)));
     }
     if let Some(t) = it.last_used {
         line(format!("  used:    {}", crate::util::iso(t)));
@@ -882,7 +895,7 @@ pub fn item_summary(it: &Item) -> String {
         "Deletes {} {}{} ({}).",
         kind_en(&it.kind),
         it.name,
-        it.size_bytes.map(|n| format!(", {}", human(n))).unwrap_or_default(),
+        it.size_bytes.map(|n| format!(", {}{}", human(n), frees_en(it.size_bytes, it.frees_bytes))).unwrap_or_default(),
         method_en(it)
     ));
     for l in &it.loses {

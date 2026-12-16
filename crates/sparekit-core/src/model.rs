@@ -77,6 +77,10 @@ pub struct Worktree {
     /// Allocated bytes. Hard links inside the worktree count once; blocks shared with
     /// other worktrees (pnpm, APFS clones) count again in each.
     pub size_bytes: Option<u64>,
+    /// The least that removing it gives back: blocks shared with files elsewhere (hard
+    /// links, APFS clones) don't count. Measured only for what can be removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frees_bytes: Option<u64>,
     /// What the size is made of, largest first.
     #[serde(default)]
     pub parts: Vec<Part>,
@@ -105,6 +109,9 @@ pub struct Totals {
     pub count: usize,
     pub removable_count: usize,
     pub removable_bytes: u64,
+    /// The least that removing all of them gives back; None when it wasn't measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removable_frees_bytes: Option<u64>,
     pub blocked_count: usize,
     pub blocked_bytes: u64,
 }
@@ -137,6 +144,9 @@ pub struct ScanReport {
     /// Worktree records whose folders are gone.
     #[serde(default)]
     pub prunable: usize,
+    /// Time Machine's local snapshots: they hold the space of files deleted since.
+    #[serde(default)]
+    pub local_snapshots: usize,
     /// Notes with no structured form (a skipped root, a git error), in English.
     #[serde(default)]
     pub other_notes: Vec<String>,
@@ -219,6 +229,10 @@ pub struct Item {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
     pub size_bytes: Option<u64>,
+    /// The least that removing it gives back: blocks shared with files elsewhere (hard
+    /// links, APFS clones) don't count. Measured only for what can be removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frees_bytes: Option<u64>,
     /// Memory in use: processes only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mem_bytes: Option<u64>,

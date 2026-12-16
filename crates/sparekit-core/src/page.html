@@ -148,7 +148,7 @@
   </header>
   <section class="disk">
     <div class="disk-nums">
-      <div class="safe"><span class="v" id="rem">–</span> <span class="k" data-t="safe"></span> <span class="s" id="remS"></span></div>
+      <div class="safe"><span class="v" id="rem">–</span> <span class="k" id="remK"></span> <span class="s" id="remS"></span></div>
       <div class="keep"><span class="k" data-t="kept"></span> <span class="v" id="kept">–</span> <span class="s" id="keptS" hidden></span></div>
       <div class="other"><span class="k" data-t="restOfDisk"></span> <span class="v" id="other">–</span></div>
       <div class="free"><span class="k" data-t="free"></span> <span class="v" id="free">–</span> <span class="s" id="diskTotal"></span></div>
@@ -314,7 +314,7 @@ const T = {
     justNow: "just now", minAgo: "{n} min ago", hAgo: "{n} h ago", dAgo: "{n} days ago",
     ramUsed: "RAM in use", ramComp: "Of it, compressed", ramFree: "Available", ramSwap: "Moved to disk (swap)", ramPressure: "Memory pressure",
     ram_normal: "normal", ram_warning: "high", ram_critical: "critical",
-    diskOf: "of {size}", restOfDisk: "Other files, not checked", free: "Free on this disk", measuredNow: "measured now", safe: "Safe to remove", kept: "Found, won't be removed", onDisk: "{size} on disk",
+    freesK: "freed at least, safely", freesS: "{n} item(s), {size} by size", freesLeast: "frees {size}+", freesRow: "Frees at least", freesWhy: "{size}. The rest is shared with files that stay, or only between files inside it", diskOf: "of {size}", restOfDisk: "Other files, not checked", free: "Free on this disk", measuredNow: "measured now", safe: "Safe to remove", kept: "Found, won't be removed", onDisk: "{size} on disk",
     looked: "What sparekit looked at", rules_wt_title: "When a worktree is safe to remove",
     rules_wt: [
       "No uncommitted or untracked changes.",
@@ -375,7 +375,8 @@ const T = {
     s_recent: "A worktree no record covers counts as held if touched in the last {d} days",
     notes: "Notes",
     no_prunable: "{n} worktree record(s) point at folders that no longer exist (`git worktree prune` cleans them; they take no space).",
-    no_size: "Sizes are allocated blocks. Blocks shared between worktrees (pnpm hard links, APFS clones) count again in each, so removing them can free less than the sizes add up to. A removal reports the free space it actually measured.",
+    no_size: "Sizes are allocated blocks. Blocks shared between worktrees (pnpm hard links, APFS clones) count again in each, so removing them can free less than the sizes add up to. The amount freed “at least” leaves shared blocks out, and a removal reports the free space it actually measured.",
+    no_snapshots: "Time Machine keeps {n} local snapshot(s) on this disk. Space of files deleted after a snapshot was taken comes back only when macOS deletes it, usually within a day.",
     no_procs: "Couldn't list running processes, so nothing is marked removable.",
     no_desktop: "The Claude desktop app's registry couldn't be used, so its worktrees go by the recency rule.",
     removeTitle: "How to remove the {n} safe ones ({size})",
@@ -618,7 +619,7 @@ const T = {
     justNow: "עכשיו", minAgo: "לפני {n} דק׳", hAgo: "לפני {n} שע׳", dAgo: "לפני {n} ימים",
     ramUsed: "זיכרון RAM בשימוש", ramComp: "מתוכו דחוס", ramFree: "זמין", ramSwap: "הועבר לדיסק (swap)", ramPressure: "עומס על הזיכרון",
     ram_normal: "רגיל", ram_warning: "גבוה", ram_critical: "קריטי",
-    diskOf: "מתוך {size}", restOfDisk: "קבצים אחרים, לא נבדקו", free: "מקום פנוי בדיסק", measuredNow: "נמדד עכשיו", safe: "אפשר להסיר בבטחה", kept: "נמצאו ולא יוסרו", onDisk: "{size} בדיסק",
+    freesK: "לפחות יתפנו בבטחה", freesS: "{n} פריטים, {size} לפי גודל", freesLeast: "יתפנו {size}+", freesRow: "יתפנו לפחות", freesWhy: "{size}. השאר משותף עם קבצים שנשארים, או רק בין קבצים שבתוכו", diskOf: "מתוך {size}", restOfDisk: "קבצים אחרים, לא נבדקו", free: "מקום פנוי בדיסק", measuredNow: "נמדד עכשיו", safe: "אפשר להסיר בבטחה", kept: "נמצאו ולא יוסרו", onDisk: "{size} בדיסק",
     looked: "מה sparekit בדק", rules_wt_title: "מתי מותר להסיר worktree",
     rules_wt: [
       "אין בו שינויים שלא נשמרו בקומיט, וגם לא קבצים שלא נוספו ל-git.",
@@ -691,7 +692,8 @@ const T = {
     s_recent: "worktree שאף רישום לא מכסה נחשב תפוס אם נגעו בו ב-{d} הימים האחרונים",
     notes: "הערות",
     no_prunable: "{n} רישומי worktree מצביעים על תיקיות שכבר לא קיימות (`git worktree prune` מנקה אותם; הם לא תופסים מקום).",
-    no_size: "הגדלים הם בלוקים שהוקצו בדיסק. בלוקים שמשותפים לכמה worktrees (קישורים של pnpm, שכפולים של APFS) נספרים בכל אחד מהם, ולכן הסרה יכולה לפנות פחות מסכום הגדלים. הסרה מדווחת כמה מקום התפנה בפועל.",
+    no_size: "הגדלים הם בלוקים שהוקצו בדיסק. בלוקים שמשותפים לכמה worktrees (קישורים של pnpm, שכפולים של APFS) נספרים בכל אחד מהם, ולכן הסרה יכולה לפנות פחות מסכום הגדלים. הסכום שאחרי ״לפחות״ לא כולל בלוקים משותפים, והסרה מדווחת כמה מקום התפנה בפועל.",
+    no_snapshots: "‏Time Machine שומר {n} snapshots מקומיים בדיסק הזה. המקום של קובץ שנמחק אחרי שצולם snapshot חוזר רק כש-macOS מוחק אותו, בדרך כלל תוך יום.",
     no_procs: "לא הצלחתי לרשום את התהליכים שרצים, ולכן שום worktree לא מסומן כבטוח להסרה.",
     no_desktop: "לא הצלחתי להשתמש ברישום של אפליקציית הדסקטופ, ולכן ה-worktrees שלה נבחנים לפי כלל הזמן.",
     removeTitle: "איך להסיר את {n} הפריטים הבטוחים ({size})",
@@ -984,6 +986,7 @@ function pageNotes(r) {
   if (r.prunable > 0) out.push(rich(t("no_prunable", { n: r.prunable })));
   if (r.scope.processes_checked == null) out.push(rich(t("no_procs")));
   if (["unreadable", "unknown-version"].includes(r.scope.desktop.state)) out.push(rich(t("no_desktop")));
+  if (r.local_snapshots > 0) out.push(rich(t("no_snapshots", { n: r.local_snapshots })));
   if (r.worktrees.length) out.push(rich(t("no_size")));
   return out;
 }
@@ -1016,12 +1019,21 @@ function itemStatus(i) {
 }
 function howText(i) { return rich(t("how_" + i.method, { key: i.key })); }
 
+// Blocks shared with other files (hard links, APFS clones) aren't freed. A scan made before
+// sparekit measured that has sizes only.
+const measured = r => r.totals.removable_frees_bytes != null;
+const gives = (r, i) => measured(r) ? i.frees_bytes || 0 : i.size_bytes || 0;
+const partly = i => i.removable && i.frees_bytes != null && i.size_bytes && i.frees_bytes < 0.95 * i.size_bytes;
+function sizeCell(i) {
+  return el("td", { class: "num" }, human(i.size_bytes), partly(i) ? el("div", { class: "sub" }, t("freesLeast", { size: human(i.frees_bytes) })) : null);
+}
+
 function renderTabs(r) {
-  const parts = Object.fromEntries(TABS.map(k => [k, (k === "wt" ? r.worktrees : itemsOf(r, k)).map(i => [i.removable, k === "procs" ? i.mem_bytes : i.size_bytes])]));
+  const parts = Object.fromEntries(TABS.map(k => [k, (k === "wt" ? r.worktrees : itemsOf(r, k)).map(i => [i.removable, k === "procs" ? i.mem_bytes : i.size_bytes, k === "procs" ? i.mem_bytes : gives(r, i)])]));
   $("tabs").replaceChildren(...TABS.map(k => {
     const all = parts[k], rem = all.filter(x => x[0]);
     const size = all.reduce((a, x) => a + (x[1] || 0), 0);
-    const remSize = rem.reduce((a, x) => a + (x[1] || 0), 0);
+    const remSize = rem.reduce((a, x) => a + (x[2] || 0), 0);
     return el("button", { class: tab === k ? "on" : "", "data-tab": k, role: "tab", "aria-selected": String(tab === k) },
       el("span", { class: "tt" }, t("tab_" + k)),
       k === "vm" || !rem.length
@@ -1067,19 +1079,21 @@ function render() {
   if (!r) { $("rows").replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "empty" }, t("firstScan")))); return; }
 
   const tt = r.totals;
-  $("rem").textContent = human(tt.removable_bytes);
-  $("remS").textContent = t("nItems", { n: tt.removable_count });
+  const freed = measured(r) ? tt.removable_frees_bytes : tt.removable_bytes;
+  $("rem").textContent = human(freed);
+  $("remK").textContent = t(measured(r) ? "freesK" : "safe");
+  $("remS").textContent = t(measured(r) ? "freesS" : "nItems", { n: tt.removable_count, size: human(tt.removable_bytes) });
   $("kept").textContent = human(tt.blocked_bytes);
   $("keptS").textContent = t("nItems", { n: tt.blocked_count });
   // The bar is the whole disk. Shared blocks are counted more than once, so the parts can
   // add up to more than the disk; then nothing is left for "everything else".
-  const known = (data.free_bytes || 0) + tt.removable_bytes + tt.blocked_bytes;
+  const known = (data.free_bytes || 0) + freed + tt.blocked_bytes;
   const other = Math.max(0, (data.disk_bytes || 0) - known), sum = known + other || 1;
   $("other").textContent = human(other);
   document.querySelector(".disk .other").hidden = !other;
   $("mOther").style.width = (100 * other / sum) + "%";
   $("mFree").style.width = (100 * (data.free_bytes || 0) / sum) + "%";
-  $("mSafe").style.width = (100 * tt.removable_bytes / sum) + "%";
+  $("mSafe").style.width = (100 * freed / sum) + "%";
   $("mKeep").style.width = (100 * tt.blocked_bytes / sum) + "%";
   renderTabs(r);
   $("catTitle").textContent = t("tab_" + tab);
@@ -1114,7 +1128,7 @@ function removeBox(list, textKey, promptKey) {
   const ids = list.map(x => x.id);
   $("removeBox").hidden = !ids.length;
   const stop = tab === "procs";
-  $("removeOpen").textContent = t(stop ? "stopTitle" : "removeTitle", { n: ids.length, size: (stop ? mem : human)(list.reduce((a, x) => a + ((stop ? x.mem_bytes : x.size_bytes) || 0), 0)) });
+  $("removeOpen").textContent = t(stop ? "stopTitle" : "removeTitle", { n: ids.length, size: (stop ? mem : human)(list.reduce((a, x) => a + ((stop ? x.mem_bytes : gives(data.report, x)) || 0), 0)) });
   $("removeText").textContent = t(textKey);
   $("prompt").textContent = t(promptKey, { n: ids.length, ids: ids.join(", ") });
   $("cmd").textContent = (stop ? "sparekit stop " : "sparekit remove ") + ids.join(" ");
@@ -1133,7 +1147,7 @@ function renderWorktrees(r) {
     const merged = w.merged === true ? t("merged") : w.merged === false ? t("notMerged", { n: w.ahead || 0 }) : "";
     rows.push(el("tr", { class: "row", "data-id": w.id },
       el("td", {}, el("div", { class: "wt" }, ltr(base(w.path), "")), el("div", { class: "sub" }, ltr(base(w.repo), ""), " · ", t("src_" + w.source))),
-      el("td", { class: "num" }, human(w.size_bytes)),
+      sizeCell(w),
       el("td", {}, el("span", { class: "chip " + k }, t("st_" + k))),
       el("td", {}, el("div", {}, ltr(w.branch || "(detached)")), el("div", { class: "sub" }, merged)),
       el("td", { class: "reason" }, why),
@@ -1157,7 +1171,7 @@ function renderItems(r) {
     rows.push(el("tr", { class: "row", "data-id": i.id },
       el("td", {}, el("div", { class: "wt" }, ltr(i.name, "")), sub ? el("div", { class: "sub" }, rich(fx(sub))) : null),
       el("td", {}, t("kind_" + i.kind)),
-      el("td", { class: "num" }, tab === "procs" ? mem(i.mem_bytes) : human(i.size_bytes)),
+      tab === "procs" ? el("td", { class: "num" }, mem(i.mem_bytes)) : sizeCell(i),
       el("td", {}, el("span", { class: "chip " + k }, t("st_" + k))),
       el("td", { class: "reason" }, why),
       el("td", {}, ltr(i.id))));
@@ -1182,6 +1196,7 @@ function itemDetail(i) {
   add(proc ? "k_stopBack" : "comesBackK", rich(fx(i.comes_back)));
   add(proc ? "k_stopHow" : "howK", howText(i));
   add(proc ? "thMemory" : "thSize", proc ? mem(i.mem_bytes) : human(i.size_bytes));
+  if (partly(i)) add("freesRow", t("freesWhy", { size: human(i.frees_bytes) }));
   add(proc ? "k_started" : "lastUsed", i.last_used ? ago(i.last_used) : t("usedNever"));
   add("thKind", t("kind_" + i.kind));
   box.append(kv);
@@ -1211,6 +1226,7 @@ function detail(w) {
   }
   const kv = el("div", { class: "kv" });
   const add = (k, v) => v != null && v !== "" && kv.append(el("div", {}, t(k)), el("div", {}, v));
+  if (partly(w)) add("freesRow", t("freesWhy", { size: human(w.frees_bytes) }));
   add("k_branch", w.branch ? t("v_branchStays", { b: w.branch }) : t("v_detached"));
   add("k_merged", w.merged === true ? t("v_mergedYes", { base: w.default_branch, how: t("how_" + w.merged_how) })
     : w.merged === false ? t("v_mergedNo", { n: w.ahead || 0, base: w.default_branch }) : t("v_unknown"));

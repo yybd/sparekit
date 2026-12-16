@@ -177,7 +177,7 @@ impl MenuBar {
                 at = totals.as_ref().map(|t| t.0);
                 let (title, line) = match &totals {
                     Some((_, t)) => {
-                        let size = human(t.removable_bytes);
+                        let size = human(t.removable_frees_bytes.unwrap_or(t.removable_bytes));
                         (size.clone(), self.words.safe(t.removable_count, &size))
                     }
                     None => (String::new(), self.words.no_scan.to_string()),

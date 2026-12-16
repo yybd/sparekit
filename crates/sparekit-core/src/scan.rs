@@ -2,14 +2,35 @@ use crate::classify::{classify, Ctx};
 use crate::config::Config;
 use crate::discover::discover;
 use crate::model::{ScanReport, Totals, Worktree};
-use crate::size::allocated_all;
+use crate::size::{measure_all, Tree};
 use crate::state::State;
 use crate::util::{canon, human, iso, now_secs, tilde};
 use std::path::PathBuf;
 
-pub const SIZE_NOTE: &str = "Sizes are allocated blocks. Blocks shared between worktrees \
-(pnpm hard links, APFS clones) count again in each, so removing them can free less than \
-the sizes add up to. A removal reports the free space it actually measured.";
+pub const SIZE_NOTE: &str = "Sizes are allocated blocks. Blocks shared with other files \
+(pnpm hard links, APFS clones) count again in each, so removing can free less than the sizes \
+add up to. \"Frees at least\" leaves shared blocks out. A removal reports the free space it \
+actually measured.";
+
+/// `, frees at least 1.2 GB` when that is clearly less than the size; otherwise nothing.
+pub fn frees_en(size: Option<u64>, frees: Option<u64>) -> String {
+    match (size, frees) {
+        (Some(s), Some(f)) if (f as f64) < s as f64 * 0.95 => format!(", frees at least {}", human(f)),
+        _ => String::new(),
+    }
+}
+
+/// How many local snapshots Time Machine keeps on the data volume; 0 when it can't say.
+fn local_snapshots() -> usize {
+    std::process::Command::new("tmutil")
+        .args(["listlocalsnapshots", "/System/Volumes/Data"])
+        .output()
+        .map(|o| {
+            let s = String::from_utf8_lossy(&o.stdout);
+            s.lines().filter(|l| l.trim_start().starts_with("com.apple.TimeMachine.")).count()
+        })
+        .unwrap_or(0)
+}
 
 /// Find and classify every worktree under `roots`, and save the result as the last scan.
 /// Only ids from this saved scan can be removed.
@@ -30,10 +51,12 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     let mut worktrees: Vec<Worktree> = found.iter().map(|f| classify(&ctx, f)).collect();
 
     if cfg.measure_size {
-        let paths: Vec<PathBuf> = worktrees.iter().map(|w| w.path.clone()).collect();
-        for (w, (n, parts)) in worktrees.iter_mut().zip(allocated_all(&paths)) {
-            w.size_bytes = Some(n);
-            w.parts = parts;
+        let paths: Vec<Tree> =
+            worktrees.iter().map(|w| Tree { path: w.path.clone(), frees: w.removable }).collect();
+        for (w, m) in worktrees.iter_mut().zip(measure_all(&paths)) {
+            w.size_bytes = Some(m.bytes);
+            w.frees_bytes = m.frees;
+            w.parts = m.parts;
         }
     }
     worktrees.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.path.cmp(&b.path)));
@@ -44,9 +67,11 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
 
     let mut builds = crate::worktree_builds::discover(cfg, &worktrees);
     if cfg.measure_size {
-        let paths: Vec<PathBuf> = builds.iter().map(|(_, p)| p.clone()).collect();
-        for ((it, _), (n, _)) in builds.iter_mut().zip(allocated_all(&paths)) {
-            it.size_bytes = Some(n);
+        let paths: Vec<Tree> =
+            builds.iter().map(|(i, p)| Tree { path: p.clone(), frees: i.blockers.is_empty() }).collect();
+        for ((it, _), m) in builds.iter_mut().zip(measure_all(&paths)) {
+            it.size_bytes = Some(m.bytes);
+            it.frees_bytes = m.frees;
         }
         builds.retain(|(i, _)| i.size_bytes.unwrap_or(0) >= cfg.min_build_bytes);
     }
@@ -69,14 +94,18 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             // Its build folders are items of their own: count them once, there.
             let listed: u64 =
                 dev.items.iter().filter(|i| i.in_worktree.as_ref() == Some(&w.id)).filter_map(|i| i.size_bytes).sum();
-            (w.removable, w.size_bytes.map(|n| n.saturating_sub(listed)))
+            (w.removable, w.size_bytes.map(|n| n.saturating_sub(listed)), w.frees_bytes)
         })
-        .chain(dev.items.iter().map(|i| (i.removable, i.size_bytes)));
-    for (removable, size) in all {
+        .chain(dev.items.iter().map(|i| (i.removable, i.size_bytes, i.frees_bytes)));
+    for (removable, size, frees) in all {
         let n = size.unwrap_or(0);
         if removable {
             t.removable_count += 1;
             t.removable_bytes += n;
+            // One that couldn't be measured adds nothing: the total stays a lower bound.
+            if let Some(f) = frees {
+                *t.removable_frees_bytes.get_or_insert(0) += f;
+            }
         } else {
             t.blocked_count += 1;
             t.blocked_bytes += n;
@@ -235,6 +264,14 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         notes.push(SIZE_NOTE.into());
     }
 
+    let local_snapshots = if cfg.measure_size { local_snapshots() } else { 0 };
+    if local_snapshots > 0 {
+        notes.push(format!(
+            "Time Machine keeps {local_snapshots} local snapshot(s) on this disk: space of files \
+             deleted after one was taken comes back only when macOS deletes it, usually within a day."
+        ));
+    }
+
     let now = now_secs();
     let report = ScanReport {
         version: 1,
@@ -251,6 +288,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         scope,
         notes,
         prunable,
+        local_snapshots,
         other_notes,
     };
     let state = State::new(&cfg.state_dir);
@@ -302,7 +340,7 @@ pub fn explain(w: &Worktree) -> String {
         }
     ));
     if let Some(n) = w.size_bytes {
-        line(format!("  size:    {} (allocated; shared blocks count again)", human(n)));
+        line(format!("  size:    {}{} (allocated; shared blocks count again)", human(n), frees_en(w.size_bytes, w.frees_bytes)));
     }
     line(format!(
         "  merged:  {}",
@@ -345,7 +383,7 @@ pub fn explain(w: &Worktree) -> String {
 pub fn removal_summary(w: &Worktree) -> String {
     let mut out = Vec::new();
     match w.size_bytes {
-        Some(n) => out.push(format!("Deletes {} (counted on disk; shared blocks count again):", human(n))),
+        Some(n) => out.push(format!("Deletes {}{} (counted on disk; shared blocks count again):", human(n), frees_en(w.size_bytes, w.frees_bytes))),
         None => out.push("Deletes the folder:".into()),
     }
     for p in w.parts.iter().take(6) {

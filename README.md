@@ -43,7 +43,8 @@ holds uncommitted work, and which one an open agent session is still using. On t
 | A process is working inside it | 5 | 56 GB | No |
 
 Removing 34 of the safe ones raised free space from 29 GB to 85 GB. `du` had said 131 GB,
-because hard links (pnpm) and APFS clones are counted more than once. sparekit measures
+because hard links (pnpm) and APFS clones are counted more than once. So the scan shows,
+beside each size, the least that removing it really frees. And sparekit measures
 free space before and after, and reports that.
 
 ## What it does
