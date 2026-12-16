@@ -889,6 +889,15 @@ pub fn explain_item(it: &Item) -> String {
     for x in &it.facts {
         line(format!("  note:    {}", fact_en(x)));
     }
+    if !it.holders.is_empty() {
+        line("  depends on its checkout:".into());
+        if let Some(m) = crate::holders::mixed_en(&it.holders) {
+            line(format!("    {m}"));
+        }
+        for h in &it.holders {
+            line(format!("    - {}", crate::holders::en(h)));
+        }
+    }
     if it.removable {
         line("  verdict: removable.".into());
         for l in item_summary(it).lines() {

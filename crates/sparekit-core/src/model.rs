@@ -15,6 +15,33 @@ pub struct Proc {
     pub kind: String,
 }
 
+/// One agent, app or session with a claim on a folder.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Holder {
+    /// Cursor, Codex, Claude Code, Terminal…; empty when the process has no known app above it.
+    pub who: String,
+    /// process, session or thread.
+    pub what: String,
+    /// working (a process is in the folder now), open (a session record active today),
+    /// quiet (an open record, no process, not active today) or finished (archived).
+    pub state: String,
+    /// The command, or the session's title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<i32>,
+    /// Days since the session was last active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<u64>,
+    /// How many more processes of the same app are in the folder, beyond this one.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
 /// Why a worktree counts as held by an agent session even though no process is in it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Hold {
@@ -102,6 +129,9 @@ pub struct Worktree {
     /// Part of its build folders couldn't be read, so they may hold one.
     #[serde(default)]
     pub release_files_unknown: bool,
+    /// Everyone who works in it or has it on record, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holders: Vec<Holder>,
     /// What keeps it because sparekit couldn't check something, or because the user's
     /// settings say so. As data, so a page can say it in any language.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -248,6 +278,9 @@ impl Fact {
 /// boot from, or a VM.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Item {
+    /// For build output: everyone who works in its checkout or has it on record, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holders: Vec<Holder>,
     pub id: String,
     /// `sim-device`, `ai-model`, `proc-dev`…: `kind_en` has them all.
     pub kind: String,

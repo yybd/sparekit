@@ -79,6 +79,16 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         it.removable = it.blockers.is_empty();
         dev.items.push(it);
     }
+    // Who depends on each folder, by name. Shown, never decided by.
+    let owners = if cfg.check_processes { crate::holders::Owners::load() } else { Default::default() };
+    for w in worktrees.iter_mut() {
+        w.holders = crate::holders::of(&ctx, &owners, &w.path);
+    }
+    for it in dev.items.iter_mut().filter(|i| i.kind == "build-dir" || i.kind == crate::worktree_builds::KIND) {
+        if let Some(root) = it.path.as_deref().and_then(crate::holders::checkout) {
+            it.holders = crate::holders::of(&ctx, &owners, &crate::util::canon(root));
+        }
+    }
     // The user's own "always keep" covers every kind of item that has a place on disk.
     for it in dev.items.iter_mut() {
         if let Some(k) = it.path.as_ref().and_then(|p| crate::settings::kept(cfg, p)) {
@@ -371,6 +381,15 @@ pub fn explain(w: &Worktree) -> String {
     ));
     if let Some(t) = w.last_touched {
         line(format!("  touched: {}", iso(t)));
+    }
+    if !w.holders.is_empty() {
+        line("  depends on it:".into());
+        if let Some(m) = crate::holders::mixed_en(&w.holders) {
+            line(format!("    {m}"));
+        }
+        for h in &w.holders {
+            line(format!("    - {}", crate::holders::en(h)));
+        }
     }
     if w.removable {
         line("  verdict: removable.".into());

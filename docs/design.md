@@ -148,6 +148,22 @@ it would delete, and what that costs, before anything is deleted.
    Only "not found" means the host isn't there; a record that can't be opened for any
    other reason (permissions, say) is a record that couldn't be read.
 
+## Who depends on a folder
+
+Two agents often share one checkout, and one of them finishing says nothing about the
+other. Every worktree, and every build folder by its checkout, carries `holders`: each
+process whose working folder is inside it, named by the nearest agent or app above it in
+the process tree (Cursor, Claude Code, Codex, Terminal…), each Claude desktop session that
+leases it and each open Codex thread in it. A holder is working (a process is there now),
+open (a session record active today), quiet (an open record, no process, not active
+today) or finished (archived). When one agent is quiet or finished and another is at
+work, the page and `explain` say so in one line.
+
+The list explains; it decides nothing. What keeps a folder is still the rules above, and
+they are stricter: any process in a checkout keeps its build folders, whoever owns it.
+Agents with no record sparekit reads (Cursor, Windsurf) appear only while they have a
+process in the folder.
+
 ## The user's rules
 
 Decided by the owner on 2026-12-16: every rule sparekit decides by is visible, and the

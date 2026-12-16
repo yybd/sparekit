@@ -601,3 +601,34 @@ fn an_unreadable_codex_record_is_reported_and_keeps_every_worktree() {
     assert!(!w.removable);
     assert!(w.blockers.iter().any(|b| b.contains("Codex's thread list couldn't be read")), "{:?}", w.blockers);
 }
+
+#[test]
+fn everyone_who_depends_on_a_worktree_is_named_and_done_is_told_from_working() {
+    let mut f = fx();
+    let wt = f.add("shared");
+    let codex = f.tmp.path().join("codex");
+    fs::create_dir_all(&codex).unwrap();
+    let sql = format!(
+        "create table threads (id text primary key, cwd text not null, title text not null, \
+         updated_at integer not null, archived integer not null default 0);\
+         insert into threads values ('t0', '{}', 'Port the parser', strftime('%s','now') - 3*86400, 0);",
+        wt.display()
+    );
+    assert!(Command::new("sqlite3").arg(codex.join("state_5.sqlite")).arg(sql).status().unwrap().success());
+    f.cfg.codex_dir = Some(codex);
+    f.cfg.check_processes = true;
+    let mut child = Command::new("sleep").arg("30").current_dir(&wt).spawn().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let r = f.scan();
+    child.kill().ok();
+    child.wait().ok();
+    let w = r.worktrees.iter().find(|w| w.path == wt).unwrap();
+    assert!(!w.removable);
+    let proc = w.holders.iter().find(|h| h.pid == Some(child.id() as i32)).expect("the process is a holder");
+    assert_eq!((proc.what.as_str(), proc.state.as_str()), ("process", "working"));
+    let thread = w.holders.iter().find(|h| h.who == "Codex").expect("the thread is a holder");
+    assert_eq!((thread.state.as_str(), thread.days, thread.detail.as_deref()), ("quiet", Some(3), Some("Port the parser")));
+    assert_eq!(w.holders[0].state, "working", "working ones first: {:?}", w.holders);
+    let text = r.explain_id(&w.id).unwrap();
+    assert!(text.contains("depends on it:") && text.contains("Port the parser"), "{text}");
+}

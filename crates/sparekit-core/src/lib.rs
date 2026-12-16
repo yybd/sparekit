@@ -21,6 +21,7 @@ mod release_files;
 mod remove;
 mod restore;
 mod saved;
+mod holders;
 mod scan;
 pub mod settings;
 mod size;

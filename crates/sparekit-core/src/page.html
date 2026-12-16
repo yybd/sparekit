@@ -451,6 +451,18 @@ const T = {
     f_wt_ignored_unlisted: "couldn't list its git-ignored files, which removing it deletes",
     f_wt_build_unreadable: "couldn't read all of {dir}, which may hold files no build brings back",
     f_kept_by_you: "your settings always keep {path}",
+    h_title: "Who depends on it", h_titleRepo: "Who depends on its checkout",
+    h_someProcess: "A process", h_today: ", active today", h_ago: ", last active {d} day(s) ago",
+    h_what_session: "session", h_what_thread: "thread",
+    h_process: "**{who}** is running `{cmd}` here now (pid {pid})",
+    h_processMore: "**{who}** is running `{cmd}` and {n} more here now (pid {pid})",
+    h_running: "**{who}**: the {what} \"{title}\" is running here now (pid {pid})",
+    h_working: "**{who}**: the {what} \"{title}\" is at work here now",
+    h_open: "**{who}**: the {what} \"{title}\" is open",
+    h_quiet: "**{who}**: the {what} \"{title}\" is open but quiet",
+    h_finished: "**{who}**: the {what} \"{title}\" is archived",
+    h_more: "and {n} more",
+    h_mixed: "{done} is done here, but {busy} is still at work in the same folder.",
     yoursTitle: "The rules, and what you changed",
     y_recent_days: "A worktree no session record covers, a simulator, an emulator or a tool version is kept for {v} {unit} after it was last used.",
     y_worktree_build_days: "Build folders in a worktree that stays are kept until it has been quiet for {v} {unit}.",
@@ -804,6 +816,18 @@ const T = {
     f_wt_ignored_unlisted: "לא הצלחנו לקבל מ-git את רשימת הקבצים המוחרגים, וההסרה מוחקת גם אותם",
     f_wt_build_unreadable: "לא הצלחנו לקרוא את כל {dir}, וייתכן שיש בה קבצים שבנייה לא מחזירה",
     f_kept_by_you: "ההגדרות שלך שומרות תמיד על {path}",
+    h_title: "מי תלוי בו", h_titleRepo: "מי תלוי בתיקיית העבודה שלו",
+    h_someProcess: "תהליך", h_today: ", פעיל היום", h_ago: ", פעיל לאחרונה לפני {d} ימים",
+    h_what_session: "הסשן", h_what_thread: "השיחה",
+    h_process: "**{who}** מריץ כאן עכשיו `{cmd}` ‏(pid {pid})",
+    h_processMore: "**{who}** מריץ כאן עכשיו `{cmd}` ועוד {n} ‏(pid {pid})",
+    h_running: "**{who}**: {what} \"{title}\" רץ כאן עכשיו (pid {pid})",
+    h_working: "**{who}**: {what} \"{title}\" עובד כאן עכשיו",
+    h_open: "**{who}**: {what} \"{title}\" פתוח",
+    h_quiet: "**{who}**: {what} \"{title}\" פתוח אבל שקט",
+    h_finished: "**{who}**: {what} \"{title}\" בארכיון",
+    h_more: "ועוד {n}",
+    h_mixed: "{done} סיים כאן, אבל {busy} עדיין עובד באותה תיקייה.",
     yoursTitle: "הכללים, ומה ששינית",
     y_recent_days: "worktree שאף רישום של סשן לא מכסה, סימולטור, אמולטור או גרסה של כלי נשארים {v} {unit} אחרי השימוש האחרון.",
     y_worktree_build_days: "תיקיות בנייה ב-worktree שנשאר נשמרות עד שעברו {v} {unit} של שקט.",
@@ -929,7 +953,8 @@ function rich(s) {
   const out = [];
   s.split("`").forEach((part, i) => {
     if (!part) return;
-    out.push(i % 2 ? el("code", { dir: "ltr" }, part) : part);
+    if (i % 2) return out.push(el("code", { dir: "ltr" }, part));
+    part.split("**").forEach((x, j) => { if (x) out.push(j % 2 ? el("strong", {}, x) : x); });
   });
   return out;
 }
@@ -1344,12 +1369,37 @@ function renderItems(r) {
   removeBox(list.filter(i => i.removable), ({ build: "removeTextBuild", ai: "removeTextAi", procs: "stopText" })[tab] || "removeTextDev", tab === "procs" ? "prompt_procs" : "prompt_dev");
 }
 
+function holderText(h) {
+  const who = h.who || t("h_someProcess"), d = h.detail || "";
+  const ago = h.days == null ? "" : h.days === 0 ? t("h_today") : t("h_ago", { d: h.days });
+  if (h.what === "process") return t(h.more ? "h_processMore" : "h_process", { who, cmd: d, pid: h.pid, n: h.more });
+  const what = t("h_what_" + h.what);
+  if (h.state === "working") return h.pid != null ? t("h_running", { who, what, title: d, pid: h.pid }) : t("h_working", { who, what, title: d }) + ago;
+  return t("h_" + h.state, { who, what, title: d }) + ago;
+}
+function holdersMixed(hs) {
+  const busy = [], done = [];
+  for (const h of hs) { if (!h.who) continue; const l = (h.state === "working" || h.state === "open") ? busy : done; if (!l.includes(h.who)) l.push(h.who); }
+  const d = done.filter(x => !busy.includes(x));
+  return busy.length && d.length ? t("h_mixed", { done: d.join(", "), busy: busy.join(", ") }) : null;
+}
+function holdersBox(box, hs, title) {
+  if (!hs || !hs.length) return;
+  box.append(el("h2", {}, t(title)));
+  const m = holdersMixed(hs);
+  if (m) box.append(el("p", { style: "margin:0 0 6px" }, m));
+  const shown = hs.slice(0, 8).map(h => el("li", {}, rich(holderText(h))));
+  if (hs.length > 8) shown.push(el("li", { class: "sub" }, t("h_more", { n: hs.length - 8 })));
+  box.append(el("ul", { class: "plain", style: "margin-bottom:12px" }, shown));
+}
+
 function itemDetail(i) {
   const box = el("td", { colspan: 6 }), proc = i.kind.startsWith("proc-");
   if (i.path) box.append(el("div", { class: "sub", style: "margin-bottom:8px" }, ltr(tilde(i.path))));
   if (!i.removable) {
     box.append(el("h2", {}, t(proc ? "whyRunning" : "whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, i.blockers.map(b => el("li", {}, rich(fx(b))))));
   }
+  holdersBox(box, i.holders, "h_titleRepo");
   box.append(el("h2", {}, t(proc ? (i.removable ? "ifStopped" : "ifStoppedWould") : i.removable ? "ifRemoved" : "ifRemovedWould")));
   const kv = el("div", { class: "kv", style: "margin-bottom:10px" });
   const add = (k, v, cls) => kv.append(el("div", {}, t(k)), el("div", cls ? { class: cls } : {}, v));
@@ -1373,7 +1423,9 @@ function detail(w) {
   const box = el("td", { colspan: 6 });
   box.append(el("div", { class: "sub", style: "margin-bottom:8px" }, ltr(tilde(w.path))));
   if (w.removable) box.append(el("h2", {}, t("ifRemoved")));
-  else box.append(el("h2", {}, t("whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, blockers(w).map(b => el("li", {}, b))), el("h2", {}, t("madeOf")));
+  else box.append(el("h2", {}, t("whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, blockers(w).map(b => el("li", {}, b))));
+  holdersBox(box, w.holders, "h_title");
+  if (!w.removable) box.append(el("h2", {}, t("madeOf")));
   const max = Math.max(1, ...w.parts.map(p => p.bytes));
   const parts = el("div", { class: "parts" });
   for (const p of w.parts.slice(0, 8)) {
