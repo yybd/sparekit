@@ -205,13 +205,13 @@ fn scan_loop(cfg: &Config, my_id: &str, st: &Mutex<Status>, rx: &Receiver<Wake>)
             }
         }
         st.lock().unwrap().scanning = true;
-        let roots = state
-            .load_scan()
-            .ok()
-            .map(|r| r.roots)
+        let now_cfg = cfg.current();
+        // Roots the user set win; else the last scan's (a CLI scan may have named some).
+        let roots = Some(now_cfg.roots.clone())
             .filter(|r| !r.is_empty())
-            .unwrap_or_else(Config::default_roots);
-        let result = scan(cfg, &roots);
+            .or_else(|| state.load_scan().ok().map(|r| r.roots).filter(|r| !r.is_empty()))
+            .unwrap_or_else(|| now_cfg.scan_roots());
+        let result = scan(&now_cfg, &roots);
         tried = now_secs();
         // Requests made during the scan were answered by it; a new interval is read above.
         while rx.try_recv().is_ok() {}

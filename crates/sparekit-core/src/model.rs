@@ -102,6 +102,10 @@ pub struct Worktree {
     /// Part of its build folders couldn't be read, so they may hold one.
     #[serde(default)]
     pub release_files_unknown: bool,
+    /// What keeps it because sparekit couldn't check something, or because the user's
+    /// settings say so. As data, so a page can say it in any language.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_by: Vec<Fact>,
     pub removable: bool,
     /// Why it isn't removable. Empty when it is.
     pub blockers: Vec<String>,
@@ -157,6 +161,24 @@ pub struct ScanReport {
     /// Notes with no structured form (a skipped root, a git error), in English.
     #[serde(default)]
     pub other_notes: Vec<String>,
+    /// Every threshold this scan decided by, with its default and whether the user changed it.
+    #[serde(default)]
+    pub rules: Vec<crate::settings::Rule>,
+    /// Paths the user's settings always keep.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keep: Vec<PathBuf>,
+    /// Parts of the scan the user's settings turn off.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<String>,
+    /// More names of local files, from the user's settings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_files: Vec<String>,
+    /// Where the user's settings are read from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_file: Option<PathBuf>,
+    /// Why the settings file couldn't be read; while set, nothing is removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_error: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

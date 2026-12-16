@@ -146,6 +146,8 @@ impl Server {
     fn call(&mut self, p: &Value) -> Value {
         let name = p.get("name").and_then(Value::as_str).unwrap_or("");
         let args = p.get("arguments").cloned().unwrap_or(json!({}));
+        // The user may have changed their settings since this server started.
+        self.cfg = self.cfg.current();
         let mut result = match name {
             "scan" => self.scan(&args),
             "explain" => self.explain(&args),
@@ -172,22 +174,24 @@ impl Server {
         result
     }
 
-    fn scan(&self, a: &Value) -> Value {
+    fn scan(&mut self, a: &Value) -> Value {
+        self.cfg = self.cfg.current();
         let mut cfg = self.cfg.clone();
+        // An agent can ask for more caution than the user's settings, never for less.
         if let Some(d) = a.get("recent_days").and_then(Value::as_u64) {
-            cfg.recent_days = d.clamp(1, 3650) as u32;
+            cfg.recent_days = (d.min(3650) as u32).max(cfg.recent_days);
         }
         if let Some(d) = a.get("devices").and_then(Value::as_bool) {
-            cfg.devices = d;
+            cfg.devices &= d;
         }
         if let Some(c) = a.get("caches").and_then(Value::as_bool) {
-            cfg.caches = c;
+            cfg.caches &= c;
         }
         if let Some(x) = a.get("ai").and_then(Value::as_bool) {
-            cfg.ai = x;
+            cfg.ai &= x;
         }
         if let Some(x) = a.get("processes").and_then(Value::as_bool) {
-            cfg.processes = x;
+            cfg.processes &= x;
         }
         let roots: Vec<PathBuf> = match a.get("roots").and_then(Value::as_array) {
             Some(list) if !list.is_empty() => list
@@ -195,7 +199,7 @@ impl Server {
                 .filter_map(Value::as_str)
                 .map(expand)
                 .collect(),
-            _ => Config::default_roots(),
+            _ => cfg.scan_roots(),
         };
         if roots.is_empty() {
             return text("No folder to scan. Pass roots.".into(), true);

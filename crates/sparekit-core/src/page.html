@@ -203,6 +203,7 @@
       <div><h3 data-t="looked"></h3><ul class="plain" id="sources"></ul></div>
       <div><h3 id="rulesTitle"></h3><ul class="plain" id="rules"></ul></div>
     </div>
+    <div id="yoursBox" hidden><h3 data-t="yoursTitle"></h3><ul class="plain" id="yours"></ul><p class="sub" id="yoursFile"></p></div>
   </details>
   <section class="panel" id="notesBox" hidden>
     <h2 data-t="notes"></h2>
@@ -444,6 +445,28 @@ const T = {
     f_not_ignored: "git doesn't ignore it, so it may not be build output",
     f_release_files: "holds {n} finished package(s), which a rebuild doesn't bring back the same ({names}); move them out to free it",
     f_release_files_unknown: "couldn't read all of it, and it may hold finished packages",
+    f_unread_desktop: "the Claude desktop app's list of worktrees couldn't be read, so sparekit can't tell whether one of its sessions uses this",
+    f_unread_codex: "Codex's list of threads couldn't be read, so sparekit can't tell whether one of them uses this",
+    f_unread_sessions: "the list of running Claude Code sessions couldn't be opened, so sparekit can't tell whether one of them uses this",
+    f_wt_ignored_unlisted: "couldn't list its git-ignored files, which removing it deletes",
+    f_wt_build_unreadable: "couldn't read all of {dir}, which may hold files no build brings back",
+    f_kept_by_you: "your settings always keep {path}",
+    yoursTitle: "The rules, and what you changed",
+    y_recent_days: "A worktree no session record covers is kept for {v} {unit} after it was last touched.",
+    y_worktree_build_days: "Build folders in a worktree that stays are kept until it has been quiet for {v} {unit}.",
+    y_build_stale_days: "A repo's build folders are kept until nobody has worked in it for {v} {unit}.",
+    y_min_process_hours: "A forgotten process is kept until it has run for {v} {unit}.",
+    y_save_limit_mb: "A worktree's local files are copied out before it goes, up to {v} {unit}; above that it is kept.",
+    y_min_build_mb: "Build folders under {v} {unit} aren't listed.",
+    y_unit_days: "days", y_unit_hours: "hours", y_unit_MB: "MB",
+    y_default: "(the default)",
+    y_looser: "**You changed this: the default is {d} {unit}, so more is offered.**",
+    y_stricter: "**You changed this: the default is {d} {unit}.**",
+    y_keep: "**You always keep:** {paths}",
+    y_local: "**You also count as local files, copied out of build folders:** {names}",
+    y_skip: "**You turned off:** {parts}",
+    y_file: "You change these in {path}. Only you do: sparekit's agent tools can't.",
+    y_error: "**Your settings can't be read, so nothing is removed until they are fixed.** {e}",
     b_release: "{n} finished package(s) in its build folders, which a rebuild doesn't bring back the same ({names}); move them out first",
     b_releaseUnknown: "couldn't read all of its build folders, which may hold finished packages",
     f_tracked_files: "git tracks files in it, so it isn't only build output",
@@ -772,6 +795,28 @@ const T = {
     f_not_ignored: "git לא מתעלם ממנה, אז ייתכן שהיא לא תוצר בנייה",
     f_release_files: "יש בתוכה {n} חבילות הפצה מוכנות, ובנייה חוזרת לא תחזיר אותן כמו שהן ({names}). כדי לפנות אותה, העבירו אותן קודם למקום אחר",
     f_release_files_unknown: "לא הצלחנו לקרוא את כולה, וייתכן שיש בה חבילות הפצה",
+    f_unread_desktop: "לא הצלחנו לקרוא את רשימת ה-worktrees של אפליקציית Claude, ולכן אי אפשר לדעת אם אחד הסשנים שלה משתמש בזה",
+    f_unread_codex: "לא הצלחנו לקרוא את רשימת השיחות של Codex, ולכן אי אפשר לדעת אם אחת מהן משתמשת בזה",
+    f_unread_sessions: "לא הצלחנו לפתוח את רשימת הסשנים הפעילים של Claude Code, ולכן אי אפשר לדעת אם אחד מהם משתמש בזה",
+    f_wt_ignored_unlisted: "לא הצלחנו לקבל מ-git את רשימת הקבצים המוחרגים, וההסרה מוחקת גם אותם",
+    f_wt_build_unreadable: "לא הצלחנו לקרוא את כל {dir}, וייתכן שיש בה קבצים שבנייה לא מחזירה",
+    f_kept_by_you: "ההגדרות שלך שומרות תמיד על {path}",
+    yoursTitle: "הכללים, ומה ששינית",
+    y_recent_days: "worktree שאף רישום של סשן לא מכסה נשאר {v} {unit} אחרי שנגעו בו.",
+    y_worktree_build_days: "תיקיות בנייה ב-worktree שנשאר נשמרות עד שעברו {v} {unit} של שקט.",
+    y_build_stale_days: "תיקיות בנייה של ריפו נשמרות עד שלא עבדו בו {v} {unit}.",
+    y_min_process_hours: "תהליך שנשכח נשאר עד שהוא רץ {v} {unit}.",
+    y_save_limit_mb: "קבצים מקומיים של worktree מועתקים לפני ההסרה עד {v} {unit}. מעל זה הוא נשאר.",
+    y_min_build_mb: "תיקיות בנייה קטנות מ-{v} {unit} לא מוצגות.",
+    y_unit_days: "ימים", y_unit_hours: "שעות", y_unit_MB: "MB",
+    y_default: "(ברירת המחדל)",
+    y_looser: "**שינית את זה: ברירת המחדל היא {d} {unit}, ולכן מוצע יותר.**",
+    y_stricter: "**שינית את זה: ברירת המחדל היא {d} {unit}.**",
+    y_keep: "**תמיד נשמר לפי בחירתך:** {paths}",
+    y_local: "**נחשבים אצלך גם קבצים מקומיים, ומועתקים מתיקיות בנייה:** {names}",
+    y_skip: "**כיבית:** {parts}",
+    y_file: "משנים את הכללים בקובץ {path}. רק אתה יכול: לכלים של sparekit לסוכנים אין דרך לשנות אותם.",
+    y_error: "**אי אפשר לקרוא את ההגדרות שלך, ולכן שום דבר לא מוסר עד שהן יתוקנו.** {e}",
     b_release: "{n} חבילות הפצה מוכנות בתיקיות הבנייה שלו, ובנייה חוזרת לא תחזיר אותן כמו שהן ({names}). העבירו אותן קודם למקום אחר",
     b_releaseUnknown: "לא הצלחנו לקרוא את כל תיקיות הבנייה שלו, וייתכן שיש בהן חבילות הפצה",
     f_tracked_files: "git עוקב אחרי קבצים בתוכה, אז היא לא רק תוצר בנייה",
@@ -942,6 +987,7 @@ function blockers(w) {
   const rf = w.release_files || [];
   if (rf.length) b.push(t("b_release", { n: rf.length, names: rf.slice(0, 3).join(", ") + (rf.length > 3 ? ` +${rf.length - 3}` : "") }));
   if (w.release_files_unknown) b.push(t("b_releaseUnknown"));
+  for (const f of w.kept_by || []) b.push(fx(f));
   return b;
 }
 function notesFor(w) {
@@ -1137,6 +1183,18 @@ function render() {
   const bd = (devScope(r) && devScope(r).caches && devScope(r).caches.build_stale_days) || 30;
   const rules = (T[lang]["rules_" + tab] || T.en["rules_" + tab]).map(x => x.replace("{d}", r.recent_days).replace("{bd}", bd).replace("{wd}", (devScope(r) && devScope(r).caches && devScope(r).caches.worktree_build_days) || 7).replace("{ph}", (procScope(r) && procScope(r).min_hours) || 24).replace("{limit}", human(r.save_limit_bytes || 104857600)));
   $("rules").replaceChildren(...rules.map(x => el("li", {}, rich(x))));
+  const mine = [];
+  if (r.settings_error) mine.push(t("y_error", { e: r.settings_error }));
+  for (const x of r.rules || []) {
+    const unit = t("y_unit_" + x.unit);
+    mine.push(t("y_" + x.key, { v: x.value, unit }) + " " + (x.changed ? t(x.looser ? "y_looser" : "y_stricter", { d: x.default, unit }) : t("y_default")));
+  }
+  if ((r.keep || []).length) mine.push(t("y_keep", { paths: r.keep.map(tilde).join(", ") }));
+  if ((r.local_files || []).length) mine.push(t("y_local", { names: r.local_files.join(", ") }));
+  if ((r.skipped || []).length) mine.push(t("y_skip", { parts: r.skipped.join(", ") }));
+  $("yoursBox").hidden = !mine.length;
+  $("yours").replaceChildren(...mine.map(x => el("li", {}, rich(x))));
+  $("yoursFile").textContent = r.settings_file ? t("y_file", { path: tilde(r.settings_file) }) : "";
   const src = tab === "wt" ? sources(r) : tab === "dev" ? sourcesDev(r) : ({ build: sourcesBuild, ai: sourcesAi, vm: sourcesVm, procs: sourcesProcs })[tab](r);
   $("sources").replaceChildren(...src.map(x => el("li", {}, x)));
 

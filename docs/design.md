@@ -148,6 +148,44 @@ it would delete, and what that costs, before anything is deleted.
    Only "not found" means the host isn't there; a record that can't be opened for any
    other reason (permissions, say) is a record that couldn't be read.
 
+## The user's rules
+
+Decided by the owner on 2026-12-16: every rule sparekit decides by is visible, and the
+developer can change it. `settings.json` in the state folder holds what they changed:
+
+| Key | Default | What it sets |
+|---|---|---|
+| `recent_days` | 7 | how long a worktree no session record covers is kept after its last touch |
+| `worktree_build_days` | 7 | how long a kept worktree must be quiet before its build folders are offered |
+| `build_stale_days` | 30 | how long a repo must be untouched before its build folders are offered |
+| `min_process_hours` | 24 | how long a forgotten process must have run |
+| `save_limit_mb` | 100 | how much of a worktree's local files is copied out before it goes |
+| `min_build_mb` | 20 | build folders under this aren't listed |
+| `keep` | none | paths that are never offered, whatever else says |
+| `local_files` | none | more names (`*.sqlite`) of files in build folders that are copied out |
+| `roots` | none | the folders to scan when none is named |
+| `skip` | none | parts of the scan to leave out: devices, caches, ai, processes |
+
+Three limits:
+
+1. **Only a person changes them.** The file is edited by hand (the app will get a form).
+   The MCP server has no tool that writes it; its `scan` arguments and the CLI's flags can
+   ask for more caution than the file, never for less. An agent that could lower a rule and
+   then ask for the removal would be confirming for the user (safety rule 7). An agent
+   with shell access can still edit a file: sparekit isn't a sandbox, and says so.
+2. **Three checks have no switch**, because without them there is nothing to restore and
+   nothing to explain: a worktree with uncommitted changes or a process in it is kept, a
+   record that couldn't be read blocks, and nothing is removed without its line in the log.
+3. **Every change stays visible.** Each scan carries all six thresholds with their value,
+   default and whether the user changed it; a change that offers more than the default is
+   marked as such. The page lists them under "How sparekit decided", the CLI in
+   `sparekit rules` and at the end of `scan`.
+
+A settings file that is there and can't be read (bad JSON, an unknown key, a relative path)
+changes nothing and stops every removal: its rules may have been stricter than the defaults.
+
+Not yet settable: which folder names count as build output, and the idle time of AI models.
+
 ## Sessions that hold a worktree
 
 A session can hold a worktree with no process inside it: a Claude desktop session that is
@@ -196,7 +234,7 @@ Every condition has to hold, at the scan and again right before the removal:
   the build folder's own upper levels, and the last activity of the session that holds it. If
   one of them can't be told, the folder is kept. The date of the index isn't proof of work: an
   app running `git status` rewrites it (on the test Mac, in 11 idle worktrees on the same
-  day). It still counts, as in the recency rule, for a worktree no host record covers. No option lowers the 7 days, so an agent can't either.
+  day). It still counts, as in the recency rule, for a worktree no host record covers. No flag and no agent tool lowers the 7 days; only the user's own settings file does, and the scan then says so (see "The user's rules").
 - The worktree isn't locked in git.
 - It holds no finished package. See "Build output and caches".
 

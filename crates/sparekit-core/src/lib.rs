@@ -22,6 +22,7 @@ mod remove;
 mod restore;
 mod saved;
 mod scan;
+pub mod settings;
 mod size;
 mod state;
 mod tools;

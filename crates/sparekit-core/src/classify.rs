@@ -56,12 +56,12 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     // Unquoted, so that names outside ASCII can be opened.
     let mut build_output = Vec::new();
     // What keeps it for a reason of sparekit's own: something it couldn't check.
-    let mut unchecked: Vec<String> = Vec::new();
+    let mut unchecked: Vec<crate::model::Fact> = Vec::new();
     let mut build_rel: Vec<String> = Vec::new();
     let ignored = git::run(p, &["-c", "core.quotePath=false", "status", "--porcelain", "--ignored"]);
     if let Err(e) = &ignored {
         w.errors.push(e.clone());
-        unchecked.push("couldn't list its git-ignored files, which removing it deletes".into());
+        unchecked.push(crate::model::Fact::new("wt_ignored_unlisted", &[]));
     }
     if let Ok(out) = ignored {
         for l in out.lines().filter_map(|l| l.strip_prefix("!! ")) {
@@ -205,8 +205,9 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     }
 
     // A record of sessions that is there and couldn't be read may name this worktree.
-    for u in &ctx.hosts.unread {
-        unchecked.push(format!("{u}, so sparekit can't tell whether a session there uses this worktree"));
+    unchecked.extend(ctx.hosts.unread.iter().cloned());
+    if let Some(k) = crate::settings::kept(ctx.cfg, p) {
+        unchecked.push(crate::model::Fact::new("kept_by_you", &[("path", crate::util::tilde(k))]));
     }
     // A build folder is named for what a tool puts in it, and may hold a key or a `.env`
     // someone put there. Reading them all is slow: only when nothing else keeps the worktree.
@@ -215,9 +216,9 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         verdict(&mut probe, ctx.cfg.save_limit_bytes);
         if probe.removable {
             for d in &build_rel {
-                match crate::local_files::find(p, d) {
+                match crate::local_files::find(p, d, &ctx.cfg.local_files) {
                     Some(found) => w.ignored_other.extend(found),
-                    None => unchecked.push(format!("couldn't read all of {d}, which may hold files no build brings back")),
+                    None => unchecked.push(crate::model::Fact::new("wt_build_unreadable", &[("dir", d.clone())])),
                 }
             }
             measure_ignored(&mut w);
@@ -225,7 +226,8 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     }
     verdict(&mut w, ctx.cfg.save_limit_bytes);
     if !unchecked.is_empty() {
-        w.blockers.extend(unchecked);
+        w.blockers.extend(unchecked.iter().map(crate::items::fact_en));
+        w.kept_by = unchecked;
         w.removable = false;
     }
     // Its build folders go with it, and not to the Trash. Reading them all is slow: only

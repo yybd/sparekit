@@ -26,8 +26,9 @@ enum Cmd {
         json: bool,
         /// Kept if used within this many days: a worktree no host record covers, a simulator,
         /// an emulator or a runtime.
-        #[arg(long, default_value_t = 7)]
-        recent_days: u32,
+        /// It can raise what your settings say, not lower it.
+        #[arg(long)]
+        recent_days: Option<u32>,
         /// Skip measuring sizes (faster).
         #[arg(long)]
         no_size: bool,
@@ -82,6 +83,8 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// The rules sparekit decides by: each value, its default, and what you changed.
+    Rules,
     /// Open a live page with the latest scan, rescanned every few minutes. Read-only.
     Serve {
         /// Port on 127.0.0.1. Taken: any free port.
@@ -110,14 +113,19 @@ fn main() -> ExitCode {
             no_ai,
             no_processes,
         } => {
-            cfg.ai = !no_ai;
-            cfg.processes = !no_processes;
-            cfg.caches = !no_caches;
-            cfg.recent_days = recent_days;
+            cfg.ai &= !no_ai;
+            cfg.processes &= !no_processes;
+            cfg.caches &= !no_caches;
+            if let Some(d) = recent_days {
+                if d < cfg.recent_days {
+                    eprintln!("sparekit: --recent-days {d} is below your settings ({}); the settings stand. Change them in {}", cfg.recent_days, tilde(&sparekit_core::settings::path(&cfg.state_dir)));
+                }
+                cfg.recent_days = d.max(cfg.recent_days);
+            }
             cfg.measure_size = !no_size;
-            cfg.devices = !no_devices;
+            cfg.devices &= !no_devices;
             let roots = if roots.is_empty() {
-                Config::default_roots()
+                cfg.scan_roots()
             } else {
                 roots
             };
@@ -141,6 +149,7 @@ fn main() -> ExitCode {
                 None => return fail(&format!("{id} isn't an id from the last scan")),
             }
         }
+        Cmd::Rules => print_rules(&cfg),
         Cmd::Serve { port, every, no_open } => {
             let page = match sparekit_core::web::start(&cfg, port, Duration::from_secs(every.max(1) * 60)) {
                 Ok(p) => p,
@@ -389,6 +398,40 @@ fn status(w: &Worktree) -> &'static str {
     }
 }
 
+fn rule_en(r: &sparekit_core::settings::Rule) -> String {
+    let what = match r.key.as_str() {
+        "recent_days" => "a worktree no session record covers is kept after it was last touched for",
+        "worktree_build_days" => "build folders in a worktree that stays are kept until it has been quiet for",
+        "build_stale_days" => "a repo's build folders are kept until nobody has worked in it for",
+        "min_process_hours" => "a forgotten process is kept until it has run for",
+        "save_limit_mb" => "a worktree's local files are copied out before it goes, up to",
+        _ => "build folders aren't listed under",
+    };
+    let mark = match (r.changed, r.looser) {
+        (false, _) => "default".to_string(),
+        (true, true) => format!("YOU CHANGED IT: the default is {} {}, so more is offered", r.default, r.unit),
+        (true, false) => format!("you changed it: the default is {} {}", r.default, r.unit),
+    };
+    format!("{:<20} {:>5} {:<5}  {what}  ({mark})", r.key, r.value, r.unit)
+}
+
+fn print_rules(cfg: &Config) {
+    let file = sparekit_core::settings::path(&cfg.state_dir);
+    if let Some(e) = &cfg.settings_error {
+        println!("Your settings can't be read, so nothing is removed until they are fixed:\n  {e}\n");
+    }
+    for r in &cfg.rules {
+        println!("{}", rule_en(r));
+    }
+    let list = |name: &str, v: Vec<String>| println!("{:<20} {}", name, if v.is_empty() { "-".into() } else { v.join(", ") });
+    list("keep", cfg.keep.iter().map(|p| tilde(p)).collect());
+    list("local_files", cfg.local_files.clone());
+    list("roots", cfg.roots.iter().map(|p| tilde(p)).collect());
+    list("skip", cfg.skipped.clone());
+    println!("\nChange them in {} (JSON, the names on the left). Only you can: no flag and no agent tool lowers a rule.", tilde(&file));
+    println!("Example: {{\"build_stale_days\": 60, \"keep\": [\"~/code/atlas\"], \"local_files\": [\"*.sqlite\"]}}");
+}
+
 fn print_scan(r: &sparekit_core::ScanReport) {
     if r.worktrees.is_empty() {
         println!("No agent worktrees found under {}.", join_roots(r));
@@ -478,6 +521,15 @@ fn print_scan(r: &sparekit_core::ScanReport) {
     );
     for n in &r.notes {
         println!("note: {n}");
+    }
+    if let Some(e) = &r.settings_error {
+        println!("Your settings can't be read, so nothing is removed until they are fixed: {e}");
+    }
+    for x in r.rules.iter().filter(|x| x.changed) {
+        println!("rule: {}", rule_en(x));
+    }
+    if !r.keep.is_empty() {
+        println!("rule: you always keep {}", r.keep.iter().map(|p| tilde(p)).collect::<Vec<_>>().join(", "));
     }
     if t.removable_count > 0 {
         println!("Details: sparekit explain <id>. Remove: sparekit remove <id>… (asks first).");

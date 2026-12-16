@@ -119,6 +119,7 @@ sparekit scan ~/work --json
 sparekit explain 1a2b3c4
 sparekit remove 1a2b3c4 5d6e7f8 --dry-run
 sparekit restore                 # what can come back
+sparekit rules                   # every rule it decides by, and what you changed
 sparekit serve                   # the live page
 ```
 
@@ -131,6 +132,12 @@ claude mcp add --scope user sparekit -- ~/.cargo/bin/sparekit-mcp
 
 With the desktop app, copy the command from its menu bar item instead: it points to the
 server inside the app.
+
+Every threshold sparekit decides by is yours to change, in `settings.json` in the state
+folder: how many days keep a worktree or a build folder, what is always kept (`keep`),
+which extra file names are copied out of build folders (`local_files`), and what to scan.
+`sparekit rules` lists them with an example. Only you change them: no flag and no agent
+tool lowers a rule, and every scan says what you changed.
 
 State (the last scan, the removal log, the lock, and copies of git-ignored files from
 removed worktrees under `saved/`) lives in

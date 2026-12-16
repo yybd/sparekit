@@ -738,6 +738,16 @@ pub fn fact_en(x: &Fact) -> String {
             a("n"),
             a("names")
         ),
+        "unread_desktop" if a("how") == "version" => format!(
+            "the Claude desktop app's worktree registry is in a format sparekit doesn't read (version {}), so it can't tell whether a session there uses this worktree",
+            a("v")
+        ),
+        "unread_desktop" => "the Claude desktop app's worktree registry couldn't be read, so sparekit can't tell whether a session there uses this worktree".into(),
+        "unread_codex" => "Codex's thread list couldn't be read, so sparekit can't tell whether a thread there uses this worktree".into(),
+        "unread_sessions" => "the list of running Claude Code sessions couldn't be opened, so sparekit can't tell whether one of them uses this worktree".into(),
+        "wt_ignored_unlisted" => "couldn't list its git-ignored files, which removing it deletes".into(),
+        "wt_build_unreadable" => format!("couldn't read all of {}, which may hold files no build brings back", a("dir")),
+        "kept_by_you" => format!("your settings always keep {}", a("path")),
         "release_files_unknown" => "couldn't read all of it, and it may hold finished packages".into(),
         "tracked_files" => "git tracks files in it, so it isn't only build output".into(),
         "newest_support" => format!("the newest {} device support: the device you use needs it", a("platform")),

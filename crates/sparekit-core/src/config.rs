@@ -50,7 +50,7 @@ pub struct Config {
     /// A repo's build folders are kept if the repo was worked on this recently.
     pub build_stale_days: u32,
     /// The build folders of a worktree that stays are kept until nobody has worked in it, and
-    /// its session has been quiet, for this long. Fixed: no surface lowers it.
+    /// its session has been quiet, for this long. Only the user's settings file changes it.
     pub worktree_build_days: u32,
     /// Build folders smaller than this aren't listed: there would be hundreds.
     pub min_build_bytes: u64,
@@ -72,6 +72,20 @@ pub struct Config {
     pub model_dirs: Vec<(String, PathBuf)>,
     /// Agents' data, shown and never removed: (tool, folder, chats | app | ollama).
     pub ai_data: Vec<(String, PathBuf, String)>,
+    /// From the user's settings: paths that are never offered, whatever else says.
+    pub keep: Vec<PathBuf>,
+    /// From the settings: more names of files in build folders that no build makes.
+    pub local_files: Vec<String>,
+    /// From the settings: the folders to scan when none is named.
+    pub roots: Vec<PathBuf>,
+    /// From the settings: the parts of the scan that are off.
+    pub skipped: Vec<String>,
+    /// Every threshold as it stands, with its default.
+    pub rules: Vec<crate::settings::Rule>,
+    /// Why the settings couldn't be read. While set, nothing is removed.
+    pub settings_error: Option<String>,
+    /// Made by `from_env`: a long-running program reads the settings again with `current`.
+    pub live: bool,
 }
 
 impl Config {
@@ -81,7 +95,7 @@ impl Config {
         let state_dir = std::env::var_os("SPAREKIT_STATE_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| default_state_dir(&home));
-        Self {
+        let mut cfg = Self {
             state_dir,
             claude_desktop_dir: Some(home.join("Library/Application Support/Claude")),
             claude_sessions_dir: Some(home.join(".claude/sessions")),
@@ -183,7 +197,16 @@ impl Config {
             .iter()
             .map(|(t, p, w)| (t.to_string(), home.join(p), w.to_string()))
             .collect(),
-        }
+            keep: vec![],
+            local_files: vec![],
+            roots: vec![],
+            skipped: vec![],
+            rules: vec![],
+            settings_error: None,
+            live: true,
+        };
+        crate::settings::apply(&mut cfg, &home);
+        cfg
     }
 
     /// Nothing from the machine: state in `state_dir`, no host data, no agent dirs.
@@ -220,11 +243,32 @@ impl Config {
             ai: false,
             model_dirs: vec![],
             ai_data: vec![],
+            keep: vec![],
+            local_files: vec![],
+            roots: vec![],
+            skipped: vec![],
+            rules: vec![],
+            settings_error: None,
+            live: false,
         }
+    }
+
+    /// This configuration with the settings as they are on disk now. The app and the MCP
+    /// server run for days; a rule the user changed must count from the next scan.
+    pub fn current(&self) -> Self {
+        if self.live { Self::from_env() } else { self.clone() }
     }
 
     /// Roots scanned when the user names none: the common code folders that exist.
     pub fn default_roots() -> Vec<PathBuf> {
+        Self::from_env().scan_roots()
+    }
+
+    /// The roots from the settings, else the common code folders that exist.
+    pub fn scan_roots(&self) -> Vec<PathBuf> {
+        if !self.roots.is_empty() {
+            return self.roots.clone();
+        }
         let home = home();
         ["Developer", "Projects", "code", "src"]
             .iter()

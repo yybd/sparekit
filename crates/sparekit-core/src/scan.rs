@@ -79,6 +79,13 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         it.removable = it.blockers.is_empty();
         dev.items.push(it);
     }
+    // The user's own "always keep" covers every kind of item that has a place on disk.
+    for it in dev.items.iter_mut() {
+        if let Some(k) = it.path.as_ref().and_then(|p| crate::settings::kept(cfg, p)) {
+            it.blockers.insert(0, crate::model::Fact::new("kept_by_you", &[("path", tilde(k))]));
+            it.removable = false;
+        }
+    }
     dev.items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.name.cmp(&b.name)));
 
     let mut proc_scope = crate::model::ProcScope::default();
@@ -280,6 +287,12 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         roots: good_roots,
         recent_days: cfg.recent_days,
         save_limit_bytes: cfg.save_limit_bytes,
+        rules: cfg.rules.clone(),
+        keep: cfg.keep.clone(),
+        skipped: cfg.skipped.clone(),
+        local_files: cfg.local_files.clone(),
+        settings_file: cfg.live.then(|| crate::settings::path(&cfg.state_dir)),
+        settings_error: cfg.settings_error.clone(),
         worktrees,
         items: dev.items,
         processes,

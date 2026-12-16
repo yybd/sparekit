@@ -93,6 +93,9 @@ pub fn remove_approved(cfg: &Config, approved: &[(String, String)], via: &str) -
 }
 
 fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str) -> Result<RemoveReport, String> {
+    if let Some(e) = &cfg.settings_error {
+        return Err(format!("Your settings can't be read, and they may keep more than the defaults do. Nothing is removed until they read again. {e}"));
+    }
     let state = State::new(&cfg.state_dir);
     let _lock = state.try_lock()?;
     let scan = state.load_scan()?;
@@ -289,6 +292,11 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item
     if !old.removable {
         let why: Vec<String> = old.blockers.iter().map(fact_en).collect();
         r.reason = Some(format!("the scan kept it: {}", why.join("; ")));
+        log_item(state, dry_run, r, via, old);
+        return;
+    }
+    if let Some(k) = old.path.as_ref().and_then(|p| crate::settings::kept(cfg, p)) {
+        r.reason = Some(format!("your settings always keep {}", crate::util::tilde(k)));
         log_item(state, dry_run, r, via, old);
         return;
     }

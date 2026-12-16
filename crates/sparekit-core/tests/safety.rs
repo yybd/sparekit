@@ -340,3 +340,46 @@ fn a_registry_that_is_there_and_cannot_be_opened_keeps_the_worktree() {
     assert_ne!(r.scope.desktop.state, "absent");
     assert!(!w.removable, "{:?}", w.blockers);
 }
+
+// The user's own rules.
+
+#[test]
+fn a_path_the_user_always_keeps_is_never_offered() {
+    let mut f = fx("node_modules/\n");
+    let wt = f.add("mine");
+    let id = f.id(&wt);
+    f.cfg.keep = vec![f.repo.clone()];
+    let r = f.scan();
+    let w = r.worktrees.iter().find(|w| w.path == wt).unwrap();
+    assert!(!w.removable);
+    assert_eq!(w.kept_by[0].code, "kept_by_you");
+    assert!(w.blockers.iter().any(|b| b.contains("your settings always keep")), "{:?}", w.blockers);
+    assert_eq!(r.keep, vec![f.repo.clone()]);
+    let rep = remove(&f.cfg, &[id], false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused");
+    assert!(wt.exists());
+}
+
+#[test]
+fn a_name_the_user_added_is_copied_out_of_a_build_folder() {
+    let mut f = fx("build/\n");
+    let wt = f.add("names");
+    fs::create_dir_all(wt.join("build")).unwrap();
+    fs::write(wt.join("build/app.sqlite"), "rows").unwrap();
+    fs::write(wt.join("build/main.o"), "o").unwrap();
+    assert!(f.scan().worktrees[0].ignored_other.is_empty(), "not known by default");
+    f.cfg.local_files = vec!["*.sqlite".into()];
+    assert_eq!(f.scan().worktrees[0].ignored_other, vec!["build/app.sqlite".to_string()]);
+}
+
+#[test]
+fn settings_that_cannot_be_read_stop_every_removal() {
+    let mut f = fx("node_modules/\n");
+    let wt = f.add("unsure");
+    let id = f.id(&wt);
+    f.cfg.settings_error = Some("settings.json couldn't be read".into());
+    let err = remove(&f.cfg, &[id], false, "test").unwrap_err();
+    assert!(err.contains("settings can't be read"), "{err}");
+    assert!(wt.exists());
+    assert!(f.scan().settings_error.is_some(), "the scan says so too");
+}

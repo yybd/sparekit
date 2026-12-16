@@ -509,6 +509,9 @@ pub struct StopResult {
 /// the same process, still with nothing that keeps it.
 pub fn stop(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<Vec<StopResult>, String> {
     let state = State::new(&cfg.state_dir);
+    if let Some(e) = &cfg.settings_error {
+        return Err(format!("Your settings can't be read, and they may keep more than the defaults do. Nothing is stopped until they read again. {e}"));
+    }
     let _lock = state.try_lock()?;
     let scan = state.load_scan()?;
     if now_secs().saturating_sub(scan.scanned_at) > cfg.max_scan_age_secs {

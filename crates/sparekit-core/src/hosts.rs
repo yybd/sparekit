@@ -63,8 +63,13 @@ pub struct HostData {
     pub codex_threads: Vec<CodexThread>,
     /// Records that are on this machine and couldn't be read. Each one may hold a session
     /// that uses a worktree, so while this isn't empty no worktree is offered for removal.
-    pub unread: Vec<String>,
+    pub unread: Vec<crate::model::Fact>,
     pub codex: crate::model::CodexRecord,
+}
+
+/// A record of sessions that is on the machine and couldn't be read.
+fn unread(which: &str, how: &str, version: &str) -> crate::model::Fact {
+    crate::model::Fact::new(&format!("unread_{which}"), &[("how", how.to_string()), ("v", version.to_string())])
 }
 
 pub fn load(cfg: &Config) -> HostData {
@@ -81,7 +86,7 @@ pub fn load(cfg: &Config) -> HostData {
         if let Err(e) = fs::read_dir(dir) {
             if e.kind() != std::io::ErrorKind::NotFound {
                 h.notes.push(format!("Couldn't open the list of running Claude Code sessions ({e}): no worktree is offered for removal."));
-                h.unread.push("the list of running Claude Code sessions couldn't be opened".into());
+                h.unread.push(unread("sessions", "closed", ""));
             }
         }
         h.claude_procs = load_claude_procs(dir);
@@ -126,7 +131,7 @@ fn load_desktop(dir: &Path, h: &mut HostData) {
             ));
             h.sources.push("Claude desktop app's worktree registry: unreadable".into());
             h.desktop.state = "unreadable".into();
-            h.unread.push("the Claude desktop app's worktree registry couldn't be opened".into());
+            h.unread.push(unread("desktop", "closed", ""));
             return;
         }
     };
@@ -137,7 +142,7 @@ fn load_desktop(dir: &Path, h: &mut HostData) {
                 "Couldn't read the Claude desktop app's worktree registry ({e}), so sparekit \
                  can't tell which worktrees its open sessions use: none is offered for removal."
             ));
-            h.unread.push("the Claude desktop app's worktree registry couldn't be read".into());
+            h.unread.push(unread("desktop", "broken", ""));
             h.sources.push("Claude desktop app's worktree registry: unreadable".into());
             h.desktop.state = "unreadable".into();
             return;
@@ -150,10 +155,7 @@ fn load_desktop(dir: &Path, h: &mut HostData) {
              sessions use: none is offered for removal until sparekit reads this version.",
             reg.schema_version
         ));
-        h.unread.push(format!(
-            "the Claude desktop app's worktree registry is in a format sparekit doesn't read (version {:?})",
-            reg.schema_version
-        ));
+        h.unread.push(unread("desktop", "version", &format!("{:?}", reg.schema_version)));
         h.sources.push("Claude desktop app's worktree registry: unknown version, not used".into());
         h.desktop.state = "unknown-version".into();
         return;
@@ -316,7 +318,7 @@ fn load_codex(dir: &Path, h: &mut HostData) {
         Err(e) => {
             h.codex.state = "unreadable".into();
             h.notes.push(format!("Couldn't open Codex's data folder ({e}): no worktree is offered for removal."));
-            h.unread.push("Codex's data folder couldn't be opened".into());
+            h.unread.push(unread("codex", "closed", ""));
             return;
         }
     };
@@ -354,7 +356,7 @@ fn load_codex(dir: &Path, h: &mut HostData) {
              open threads use: none is offered for removal.",
             crate::util::tilde(&db)
         ));
-        h.unread.push("Codex's thread list couldn't be read".into());
+        h.unread.push(unread("codex", "broken", ""));
         return;
     };
     h.codex.state = "read".into();
