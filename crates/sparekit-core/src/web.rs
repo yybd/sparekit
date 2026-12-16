@@ -95,6 +95,11 @@ fn read_announced(state_dir: &Path) -> Option<(String, String)> {
 /// The desktop app's page, if it really answers now: what listens on that port must know
 /// the id written in the state folder. A leftover file or another program doesn't count.
 pub fn announced(state_dir: &Path) -> Option<String> {
+    answering(state_dir).map(|(url, _)| url)
+}
+
+/// The announced page that answers, and its id.
+fn answering(state_dir: &Path) -> Option<(String, String)> {
     let (url, id) = read_announced(state_dir)?;
     let port: u16 = url.strip_prefix("http://127.0.0.1:")?.strip_suffix('/')?.parse().ok()?;
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
@@ -104,7 +109,7 @@ pub fn announced(state_dir: &Path) -> Option<String> {
     let mut reply = String::new();
     s.take(4096).read_to_string(&mut reply).ok()?;
     let (head, body) = reply.split_once("\r\n\r\n")?;
-    (head.starts_with("HTTP/1.1 200 ") && body == id).then_some(url)
+    (head.starts_with("HTTP/1.1 200 ") && body == id).then_some((url, id))
 }
 
 /// The command that connects Claude Code to the MCP server that came with this program,
@@ -192,8 +197,9 @@ fn scan_loop(cfg: &Config, my_id: &str, st: &Mutex<Status>, rx: &Receiver<Wake>)
                 continue;
             }
             // The desktop app keeps the scan fresh: one timer for the whole machine.
-            let other = read_announced(&cfg.state_dir).is_some_and(|(_, id)| id != my_id);
-            if other && announced(&cfg.state_dir).is_some() {
+            // The id comes from the page that answered: a file left by a killed app can be
+            // replaced by this one's own while it is being checked.
+            if answering(&cfg.state_dir).is_some_and(|(_, id)| id != my_id) {
                 tried = now_secs();
                 continue;
             }
