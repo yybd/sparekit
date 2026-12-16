@@ -166,6 +166,7 @@ fn build_item(cfg: &Config, w: &Worktree, dir: &Path, shared: &[Fact], touched: 
             Some(0) => {}
             Some(n) => it.facts.push(Fact::new("package_copies", &[("n", n.to_string())])),
         }
+        it.blockers.extend(crate::release_files::blocker(dir));
     }
 
     it.facts.push(Fact::new("build_worktree", &[("path", tilde(&w.path))]));

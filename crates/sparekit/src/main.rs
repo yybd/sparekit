@@ -493,7 +493,7 @@ fn item_status(i: &Item) -> &'static str {
         Some("booted" | "emulator_running" | "devices_booted" | "procs_unknown" | "procs_in_repo" | "procs_unknown_repo" | "model_open" | "open_unknown"
             | "wt_in_use" | "wt_in_use_unknown") => "in use",
         Some("recent" | "repo_recent" | "installed_recent" | "wt_recent" | "wt_session_recent") => "recent",
-        Some("used_by_avds" | "devices_with_apps" | "newest_support" | "not_ignored" | "tracked_files" | "version_used"
+        Some("used_by_avds" | "devices_with_apps" | "newest_support" | "not_ignored" | "tracked_files" | "release_files" | "version_used"
             | "version_newest" | "ndk_unclear" | "playwright_used" | "playwright_unclear" | "rust_default" | "rust_no_default") => "needed",
         Some("vm_report_only" | "vm_computer_report_only" | "cache_report_only" | "ai_report_only" | "archive_report_only") => "shown only",
         _ => "kept",

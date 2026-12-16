@@ -150,6 +150,46 @@ fn ignored_build_output_does_not_block() {
 }
 
 #[test]
+fn a_finished_package_in_a_build_folder_keeps_the_worktree() {
+    let f = fx();
+    // A name outside ASCII: git quotes it unless told not to.
+    let dirs = [("plain", "dist"), ("hebrew", "\u{5d0}\u{5d1}/dist")];
+    fs::write(f.repo.join(".gitignore"), "node_modules/\ndist/\n").unwrap();
+    git(&f.repo, &["commit", "-qam", "ignore dist"]);
+    for (name, dist) in dirs {
+        let wt = f.add(name);
+        commit(&wt, "a.txt", "a\n");
+        let d = wt.join(dist);
+        fs::create_dir_all(&d).unwrap();
+        // A committed file beside it, so git names the build folder and not its parent
+        // (a parent with nothing but ignored files is copied out whole instead).
+        fs::write(d.parent().unwrap().join("b.txt"), "b\n").unwrap();
+        git(&wt, &["add", "."]);
+        git(&wt, &["commit", "-qm", "b"]);
+        let s = f.scan();
+        assert!(find(&s, &wt).removable, "{:?}", find(&s, &wt).blockers);
+        let id = find(&s, &wt).id.clone();
+
+        // Made after the scan: the recheck sees it.
+        fs::write(d.join("App-1.0.dmg"), "signed").unwrap();
+        let rep = remove(&f.cfg, std::slice::from_ref(&id), false, "test").unwrap();
+        assert_eq!(rep.results[0].outcome, "refused", "{name}");
+        assert!(d.join("App-1.0.dmg").is_file());
+
+        let s = f.scan();
+        let w = find(&s, &wt);
+        assert!(!w.removable);
+        assert_eq!(w.release_files, ["App-1.0.dmg"]);
+        assert!(w.blockers[0].contains("App-1.0.dmg"), "{:?}", w.blockers);
+
+        // Moved out, the worktree can go.
+        fs::rename(d.join("App-1.0.dmg"), f.tmp.path().join("App-1.0.dmg")).unwrap();
+        let s = f.scan();
+        assert!(find(&s, &wt).removable);
+    }
+}
+
+#[test]
 fn unmerged_branch_is_removable_and_branch_kept() {
     let f = fx();
     let wt = f.add("idea");

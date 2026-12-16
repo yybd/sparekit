@@ -16,6 +16,7 @@ mod items;
 mod memory;
 mod model;
 mod procs;
+mod release_files;
 mod remove;
 mod restore;
 mod saved;

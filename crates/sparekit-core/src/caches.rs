@@ -266,6 +266,10 @@ pub fn build_item(ctx: &Ctx, repo: &Path, dir: &Path) -> Item {
         Err(_) => it.blockers.push(f("procs_unknown_repo")),
     }
     build_output_checks(repo, &rel, &mut it);
+    // It reads the whole folder: last, and only when it could change the answer.
+    if it.blockers.is_empty() {
+        it.blockers.extend(crate::release_files::blocker(dir));
+    }
     it.facts.push(Fact::new("build_repo", &[("repo", crate::util::tilde(repo))]));
     it.loses.push(Fact::new("build_output", &[("name", name.clone())]));
     let how = BUILD_DIRS.iter().find(|(n, _)| *n == name).map(|(_, h)| h.to_string()).unwrap_or_default();

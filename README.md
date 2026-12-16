@@ -64,7 +64,8 @@ with their tool's own clean command; general cleaners such as
   - **VMs** (Colima, Lima, Docker Desktop, OrbStack, Podman, Parallels, UTM), shown and never removed;
   - **build folders** (`node_modules`, `target`, `.build`, `.venv`…) of repos nobody worked
     on in the last 30 days, if git ignores them and tracks nothing in them (the others are
-    listed with their size and kept);
+    listed with their size and kept). One that holds a finished package, such as a `.dmg`,
+    `.pkg` or `.aab`, is kept, and the package is named;
   - **build folders inside worktrees that stay**: a worktree with uncommitted work or an open
     session is kept, but its `target` or `node_modules` can go to the Trash once nobody has
     worked there, and the session has been quiet, for 7 days. The worktree itself isn't touched;

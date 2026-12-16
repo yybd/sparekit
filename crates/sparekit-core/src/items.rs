@@ -733,6 +733,12 @@ pub fn fact_en(x: &Fact) -> String {
         "wt_changes_stay" => format!("the worktree's {} uncommitted or untracked change(s) stay", a("n")),
         "wt_session_stays" => format!("the open session \"{}\" stays, and has to build or install again", a("session")),
         "not_ignored" => "git doesn't ignore it, so it may not be build output".into(),
+        "release_files" => format!(
+            "holds {} finished package(s), which a rebuild doesn't bring back the same ({}); move them out to free it",
+            a("n"),
+            a("names")
+        ),
+        "release_files_unknown" => "couldn't read all of it, and it may hold finished packages".into(),
         "tracked_files" => "git tracks files in it, so it isn't only build output".into(),
         "newest_support" => format!("the newest {} device support: the device you use needs it", a("platform")),
         "cache_report_only" => format!("sparekit doesn't remove package caches: {}'s own command does it safely", a("tool")),

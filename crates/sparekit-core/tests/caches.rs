@@ -154,6 +154,47 @@ fn a_repo_worked_on_after_the_scan_keeps_its_build_folder() {
     assert!(r.join("node_modules/pkg/index.js").is_file());
 }
 
+/// A repo with an ignored `target`, holding `file`.
+fn with_target(fx: &Fx, name: &str, file: &str) -> PathBuf {
+    let r = fx.repo(name);
+    fs::write(r.join(".gitignore"), "node_modules/\ntarget/\n").unwrap();
+    git(&r, &["commit", "-qam", "ignore"]);
+    let f = r.join("target").join(file);
+    fs::create_dir_all(f.parent().unwrap()).unwrap();
+    fs::write(f, "signed").unwrap();
+    fx.age_repo(&r);
+    age(&[r.join("target")]);
+    r
+}
+
+#[test]
+fn a_build_folder_with_a_finished_package_is_kept_and_names_it() {
+    let fx = fx();
+    let r = with_target(&fx, "shipped", "release/bundle/macos/App-1.0.pkg");
+    let d = with_target(&fx, "debug", "debug/bundle/dmg/App.dmg");
+    let s = fx.scan();
+    let it = fx.item(&s, "build-dir", &r.join("target"));
+    assert_eq!(codes(it), ["release_files"]);
+    assert_eq!(it.blockers[0].args["names"], "App-1.0.pkg");
+    assert!(sparekit_core::fact_en(&it.blockers[0]).contains("App-1.0.pkg"));
+    assert!(fx.item(&s, "build-dir", &r.join("node_modules")).removable);
+    assert!(fx.item(&s, "build-dir", &d.join("target")).removable, "a debug build isn't a release");
+}
+
+#[test]
+fn a_package_made_after_the_scan_keeps_the_build_folder() {
+    let fx = fx();
+    let r = with_target(&fx, "late", "release/deps/x.rlib");
+    let s = fx.scan();
+    let it = fx.item(&s, "build-dir", &r.join("target")).clone();
+    assert!(it.removable, "{:?}", it.blockers);
+    fs::write(r.join("target/release/App.dmg"), "signed").unwrap();
+    let rep = remove(&fx.cfg, std::slice::from_ref(&it.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused");
+    assert!(rep.results[0].reason.as_deref().unwrap().contains("App.dmg"), "{:?}", rep.results[0].reason);
+    assert!(r.join("target/release/App.dmg").is_file());
+}
+
 #[test]
 fn small_build_folders_are_not_listed() {
     let mut fx = fx();
@@ -509,4 +550,19 @@ fn a_clean_downloaded_package_copy_does_not_keep_the_build_folder_but_work_in_it
     clone(&co);
     clone(&nm.join("pkg/other"));
     assert_eq!(look(), kept, "a clone somewhere else, beside a clean copy");
+}
+
+#[test]
+fn a_worktree_build_folder_with_a_finished_package_is_kept() {
+    let fx = fx();
+    let r = fx.repo("proj");
+    let w = fx.worktree(&r, "ship");
+    fs::write(w.join("app/node_modules/pkg/x.dmg"), "theirs").unwrap();
+    fs::create_dir_all(w.join("build/out")).unwrap();
+    fs::write(w.join(".gitignore"), "node_modules/\nbuild/\n").unwrap();
+    fs::write(w.join("build/out/app-release.aab"), "signed").unwrap();
+    fx.age_worktree(&r, &w);
+    let s = fx.scan();
+    assert_eq!(codes(fx.item(&s, WB, &w.join("build"))), ["release_files"]);
+    assert!(fx.item(&s, WB, &w.join("app/node_modules")).removable, "a downloaded package isn't yours");
 }

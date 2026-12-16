@@ -95,6 +95,13 @@ pub struct Worktree {
     /// False with a non-empty `ignored_other` means they are too large, and the worktree is kept.
     #[serde(default)]
     pub keeps_copy: bool,
+    /// Finished packages in its build folders (installers, store uploads, archives). Looked
+    /// for only when nothing else keeps the worktree.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub release_files: Vec<String>,
+    /// Part of its build folders couldn't be read, so they may hold one.
+    #[serde(default)]
+    pub release_files_unknown: bool,
     pub removable: bool,
     /// Why it isn't removable. Empty when it is.
     pub blockers: Vec<String>,

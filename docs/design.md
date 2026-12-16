@@ -121,6 +121,7 @@ it would delete, and what that costs, before anything is deleted.
    could set to confirm on the user's behalf.
 8. **What no tool brings back is copied out first, or not removed.** Git-ignored files that
    aren't build output are copied before `git worktree remove`; too large to copy means kept.
+   A build folder that holds a finished package is kept too; see "Build output and caches".
 9. **A process is asked to end, never killed**, and only if it is still the same process
    (pid and start time) and still idle. What can't be checked keeps it running. Its command
    line can hold secrets, so it is never saved, logged or shown.
@@ -174,6 +175,7 @@ Every condition has to hold, at the scan and again right before the removal:
   app running `git status` rewrites it (on the test Mac, in 11 idle worktrees on the same
   day). It still counts, as in the recency rule, for a worktree no host record covers. No option lowers the 7 days, so an agent can't either.
 - The worktree isn't locked in git.
+- It holds no finished package. See "Build output and caches".
 
 Uncommitted changes and an open, quiet session don't keep it: neither is touched, and the
 session builds or installs again. Both are named in the item, so the person deciding sees
@@ -317,7 +319,7 @@ Windows is not part of this; what it needs is in [windows.md](windows.md).
 
 | Item | Kept when | Removed with | Comes back |
 |---|---|---|---|
-| Build folder (`node_modules`, `target`, `.build`, `.venv`, `Pods`…) in a repo under the scan roots | the repo was worked on in the last 30 days (its index, HEAD, HEAD reflog or the folder itself), a process works in the repo, git doesn't ignore the folder, or git tracks a file in it | Trash | the next install or build |
+| Build folder (`node_modules`, `target`, `.build`, `.venv`, `Pods`…) in a repo under the scan roots | the repo was worked on in the last 30 days (its index, HEAD, HEAD reflog or the folder itself), a process works in the repo, git doesn't ignore the folder, git tracks a file in it, or it holds a finished package (below) | Trash | the next install or build |
 | Xcode DerivedData, per project | built or opened in the last 7 days | Trash | the next Xcode build |
 | Xcode device support, per OS version | it is the newest of its platform, or copied in the last 7 days | Trash | Xcode copies it from the device |
 | Package caches (Homebrew, npm, pnpm, Yarn, CocoaPods, pip, uv, Go, Gradle, Cargo) | always | never: each row gives the tool's own command | the next install |
@@ -327,6 +329,14 @@ Windows is not part of this; what it needs is in [windows.md](windows.md).
 - Build folders of repos worked on in the last 30 days are listed as kept, with their size.
   They used to be skipped to save scan time, which hid the largest folders on the test Mac.
 - Build folders under 20 MB aren't listed.
+- **A build folder with a finished package in it is kept**: a `.dmg`, `.pkg`, `.ipa`, `.aab`,
+  `.apk`, `.xcarchive`, `.msi`, `.msix`, `.deb`, `.rpm` or `.AppImage`, at any depth. A rebuild makes
+  another one, not the signed copy that shipped. The item names up to three, and moving them
+  out frees the folder. Debug builds and Gradle's intermediate files don't count, nor does
+  anything in a folder of downloads (`node_modules`, `Pods`, Swift `checkouts`…). A folder that
+  can't be read whole is kept. The same holds for build folders inside worktrees, and for a
+  worktree that would go whole: `git worktree remove` deletes its build folders for good.
+  DerivedData isn't checked: Xcode puts archives elsewhere.
 - Package caches stay report-only: each tool's own clean command knows what is in use,
   and sparekit can't.
 

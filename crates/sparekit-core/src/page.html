@@ -442,6 +442,10 @@ const T = {
     f_procs_in_repo: "{command} (pid {pid}) is working in its repo",
     f_procs_unknown_repo: "couldn't check which processes work in its repo",
     f_not_ignored: "git doesn't ignore it, so it may not be build output",
+    f_release_files: "holds {n} finished package(s), which a rebuild doesn't bring back the same ({names}); move them out to free it",
+    f_release_files_unknown: "couldn't read all of it, and it may hold finished packages",
+    b_release: "{n} finished package(s) in its build folders, which a rebuild doesn't bring back the same ({names}); move them out first",
+    b_releaseUnknown: "couldn't read all of its build folders, which may hold finished packages",
     f_tracked_files: "git tracks files in it, so it isn't only build output",
     f_newest_support: "the newest {platform} device support: the device you use needs it",
     f_cache_report_only: "sparekit doesn't remove package caches: {tool}'s own command does it safely",
@@ -766,6 +770,10 @@ const T = {
     f_procs_in_repo: "{command} ‏(pid {pid}) עובד בריפו שלה",
     f_procs_unknown_repo: "לא הצלחתי לבדוק אילו תהליכים עובדים בריפו שלה",
     f_not_ignored: "git לא מתעלם ממנה, אז ייתכן שהיא לא תוצר בנייה",
+    f_release_files: "יש בתוכה {n} חבילות הפצה מוכנות, ובנייה חוזרת לא תחזיר אותן כמו שהן ({names}). כדי לפנות אותה, העבירו אותן קודם למקום אחר",
+    f_release_files_unknown: "לא הצלחנו לקרוא את כולה, וייתכן שיש בה חבילות הפצה",
+    b_release: "{n} חבילות הפצה מוכנות בתיקיות הבנייה שלו, ובנייה חוזרת לא תחזיר אותן כמו שהן ({names}). העבירו אותן קודם למקום אחר",
+    b_releaseUnknown: "לא הצלחנו לקרוא את כל תיקיות הבנייה שלו, וייתכן שיש בהן חבילות הפצה",
     f_tracked_files: "git עוקב אחרי קבצים בתוכה, אז היא לא רק תוצר בנייה",
     f_newest_support: "ה-device support החדש ביותר של {platform}: המכשיר שלך צריך אותו",
     f_cache_report_only: "sparekit לא מסיר caches של חבילות: הפקודה של {tool} עצמו עושה את זה בבטחה",
@@ -931,6 +939,9 @@ function blockers(w) {
   if (w.detached && w.merged !== true) b.push(t("b_detached"));
   if (!w.head) b.push(t("b_noHead"));
   if (w.ignored_other.length && !w.keeps_copy) b.push(t("b_ignored", { n: w.ignored_other.length, limit: human(data.report.save_limit_bytes || 104857600) }));
+  const rf = w.release_files || [];
+  if (rf.length) b.push(t("b_release", { n: rf.length, names: rf.slice(0, 3).join(", ") + (rf.length > 3 ? ` +${rf.length - 3}` : "") }));
+  if (w.release_files_unknown) b.push(t("b_releaseUnknown"));
   return b;
 }
 function notesFor(w) {
@@ -1035,7 +1046,7 @@ function itemStatus(i) {
   const c = i.blockers.length ? i.blockers[0].code : "";
   if (["booted", "emulator_running", "devices_booted", "procs_unknown", "procs_in_repo", "procs_unknown_repo", "model_open", "open_unknown", "wt_in_use", "wt_in_use_unknown", "proc_window", "proc_connected", "proc_busy", "proc_tty", "proc_agent_inside", "proc_self", "proc_tests"].includes(c)) return "inuse";
   if (["recent", "repo_recent", "installed_recent", "wt_recent", "wt_session_recent", "proc_young"].includes(c)) return "recent";
-  if (["used_by_avds", "devices_with_apps", "not_deletable", "newest_support", "not_ignored", "tracked_files", "version_used", "version_newest", "ndk_unclear", "playwright_used", "playwright_unclear", "rust_default", "rust_no_default"].includes(c)) return "needed";
+  if (["used_by_avds", "devices_with_apps", "not_deletable", "newest_support", "not_ignored", "tracked_files", "release_files", "version_used", "version_newest", "ndk_unclear", "playwright_used", "playwright_unclear", "rust_default", "rust_no_default"].includes(c)) return "needed";
   if (c === "wt_locked") return "locked";
   if (c.endsWith("report_only")) return "shown";
   return "kept";

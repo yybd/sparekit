@@ -53,7 +53,9 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
 
     // `git worktree remove` deletes ignored files too. Build output comes back; a `.env`
     // or a local settings file doesn't. List those so the cost is visible.
-    if let Ok(out) = git::run(p, &["status", "--porcelain", "--ignored"]) {
+    // Unquoted, so that names outside ASCII can be opened.
+    let mut build_output = Vec::new();
+    if let Ok(out) = git::run(p, &["-c", "core.quotePath=false", "status", "--porcelain", "--ignored"]) {
         for l in out.lines().filter_map(|l| l.strip_prefix("!! ")) {
             let path = l.trim_end_matches('/').trim_matches('"');
             let skip = path
@@ -61,6 +63,8 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
                 .any(|c| crate::size::is_build_dir(c) || c == ".DS_Store");
             if !skip {
                 w.ignored_other.push(path.to_string());
+            } else if p.join(path).is_dir() {
+                build_output.push(p.join(path));
             }
         }
     }
@@ -181,6 +185,27 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     }
 
     verdict(&mut w, ctx.cfg.save_limit_bytes);
+    // Its build folders go with it, and not to the Trash. Reading them all is slow: only
+    // when nothing else keeps the worktree.
+    if w.removable {
+        for d in &build_output {
+            match crate::release_files::find(d) {
+                Some(n) => w.release_files.extend(n),
+                None => w.release_files_unknown = true,
+            }
+        }
+        if !w.release_files.is_empty() {
+            w.blockers.push(format!(
+                "{} finished package(s) in its build folders, which a rebuild doesn't bring back the same ({}); move them out first",
+                w.release_files.len(),
+                crate::release_files::shown(&w.release_files)
+            ));
+        }
+        if w.release_files_unknown {
+            w.blockers.push("couldn't read all of its build folders, which may hold finished packages".into());
+        }
+        w.removable = w.blockers.is_empty();
+    }
     w
 }
 
