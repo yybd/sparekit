@@ -25,6 +25,8 @@ static QUITTING: AtomicBool = AtomicBool::new(false);
 pub enum Verb {
     Remove,
     Stop,
+    /// Bring back something sparekit removed.
+    Restore,
 }
 
 #[derive(Debug, PartialEq)]
@@ -39,6 +41,7 @@ pub fn parse(url: &Url) -> Option<Request> {
     let verb = match (url.scheme(), url.path()) {
         (SCHEME, "remove") => Verb::Remove,
         (SCHEME, "stop") => Verb::Stop,
+        (SCHEME, "restore") => Verb::Restore,
         _ => return None,
     };
     let get = |k: &str| url.query_pairs().find(|(q, _)| q == k).map(|(_, v)| v.into_owned());
@@ -69,6 +72,9 @@ pub fn run(
 ) -> Result<Value, String> {
     let w = words::in_hebrew(req.hebrew);
     tell(json!({"state": "checking"}));
+    if req.verb == Verb::Restore {
+        return bring_back(cfg, req, w, ask, tell);
+    }
     let (ok, mut kept) = check(cfg, req)?;
     if ok.is_empty() {
         return Ok(json!({"state": "done", "done": [], "kept": kept}));
@@ -104,6 +110,74 @@ pub fn run(
     Ok(json!({"state": "done", "done": done, "kept": kept, "freed": freed.max(0), "trashed": trashed}))
 }
 
+/// Restore what the page asked for: look again, ask, and bring each one back only if it is
+/// still the removal the dialog described (its time in the log is the token).
+fn bring_back(
+    cfg: &Config,
+    req: &Request,
+    w: &'static Words,
+    ask: impl FnOnce(Question) -> bool,
+    mut tell: impl FnMut(Value),
+) -> Result<Value, String> {
+    let waiting = sparekit_core::removed(cfg)?;
+    let mut ok = Vec::new();
+    let mut kept = Vec::new();
+    let mut details = Vec::new();
+    for id in &req.ids {
+        match waiting.iter().find(|r| &r.id == id) {
+            None => kept.push(json!({"id": id, "why": "nothing with this id is waiting to come back"})),
+            Some(r) if !r.restorable => kept.push(json!({"id": id, "why": r.why_not.clone().unwrap_or_default()})),
+            Some(r) => {
+                let mut d = format!("{}\n{} {}", r.path.as_deref().map(tilde).map(|p| ltr(&p)).unwrap_or(r.name.clone()), w.removed_on, ltr(&r.time));
+                if let Some(b) = &r.branch {
+                    d.push_str(&format!(", {} {}", w.branch, ltr(b)));
+                }
+                if let Some(p) = &r.partly {
+                    d.push_str(&format!("\n{} {p}", w.in_part));
+                }
+                details.push(d);
+                ok.push((id.clone(), r.time.clone()));
+            }
+        }
+    }
+    if ok.is_empty() {
+        return Ok(json!({"state": "done", "verb": "restore", "done": [], "kept": kept}));
+    }
+    tell(json!({"state": "asking"}));
+    let q = Question {
+        title: w.ask_restore(ok.len()),
+        note: w.restore_note.to_string(),
+        details: details.join("\n\n"),
+        yes: w.restore,
+        no: w.cancel,
+        rtl: req.hebrew,
+    };
+    if !ask(q) {
+        return Ok(json!({"state": "declined"}));
+    }
+    WORKING.store(true, SeqCst);
+    let mut done = Vec::new();
+    for (n, (id, time)) in ok.iter().enumerate() {
+        if QUITTING.load(SeqCst) {
+            break;
+        }
+        tell(json!({"state": "working", "n": n + 1, "of": ok.len()}));
+        let same = sparekit_core::removed(cfg)?.iter().find(|r| &r.id == id).is_some_and(|r| &r.time == time);
+        let res = if same {
+            sparekit_core::restore(cfg, std::slice::from_ref(id), "app").map(|mut v| v.remove(0))
+        } else {
+            Err("changed since you were asked about it: look at it again".to_string())
+        };
+        match res {
+            Ok(r) if r.outcome.starts_with("restored") => done.push(id.clone()),
+            Ok(r) => kept.push(json!({"id": id, "why": r.reason.unwrap_or(r.outcome)})),
+            Err(why) => kept.push(json!({"id": id, "why": why})),
+        }
+    }
+    WORKING.store(false, SeqCst);
+    Ok(json!({"state": "done", "verb": "restore", "done": done, "kept": kept}))
+}
+
 /// The ids that can go now, and why the others can't.
 type Approved = (String, Option<String>);
 
@@ -118,6 +192,7 @@ fn check(cfg: &Config, req: &Request) -> Result<(Vec<Approved>, Vec<Value>), Str
             .into_iter()
             .map(|r| (r.id, r.outcome == "would-stop", r.reason, r.token))
             .collect(),
+        Verb::Restore => vec![],
     };
     let (ok, kept): (Vec<_>, Vec<_>) = all.into_iter().partition(|r| r.1);
     Ok((
@@ -144,6 +219,7 @@ fn act(cfg: &Config, verb: Verb, id: &str, token: Option<&str>) -> Result<Done, 
             let r = stop_approved(cfg, &[(id.to_string(), token.to_string())], "app")?.remove(0);
             (r.outcome, r.reason, Done { freed: 0, trashed: false })
         }
+        Verb::Restore => return Err("restore has its own path".into()),
     };
     if outcome == "removed" || outcome == "stopped" {
         Ok(done)
@@ -377,7 +453,7 @@ mod tests {
         assert_eq!(p("sparekit:stop?ids=1a2b3c4").unwrap().verb, Verb::Stop);
         for bad in [
             "sparekit:remove", "sparekit:remove?ids=", "sparekit:remove?ids=a,,b", "sparekit:remove?ids=../x",
-            "sparekit:remove?ids=/etc", "sparekit:restore?ids=a", "https://example.com/remove?ids=a",
+            "sparekit:remove?ids=/etc", "sparekit:undo?ids=a", "https://example.com/remove?ids=a",
         ] {
             assert_eq!(p(bad), None, "{bad}");
         }
@@ -405,6 +481,27 @@ mod tests {
         assert!(!f.a.exists() && f.b.join("new").exists());
         let log = std::fs::read_to_string(f.cfg.state_dir.join("log.jsonl")).unwrap();
         assert!(log.contains("\"via\":\"app\"") && log.contains("\"removed\""), "{log}");
+    }
+
+    #[test]
+    fn what_was_removed_comes_back_only_on_a_yes() {
+        let f = fx();
+        let only = req(&f.ids[..1]);
+        run(&f.cfg, &only, |_| true, |_| {}).unwrap();
+        assert!(!f.a.exists());
+        let back = Request { verb: Verb::Restore, ids: f.ids[..1].to_vec(), hebrew: false };
+        let end = run(&f.cfg, &back, |_| false, |_| {}).unwrap();
+        assert_eq!(end["state"], "declined");
+        assert!(!f.a.exists());
+        let mut asked = None;
+        let end = run(&f.cfg, &back, |q| { asked = Some(q); true }, |_| {}).unwrap();
+        assert!(asked.unwrap().details.contains("wt-a"));
+        assert_eq!((end["verb"].as_str(), &end["done"]), (Some("restore"), &json!([f.ids[0]])));
+        assert!(f.a.join(".git").exists());
+        // Nothing waits any more: a second request has nothing to ask about.
+        let end = run(&f.cfg, &back, |_| panic!("no question"), |_| {}).unwrap();
+        assert_eq!(end["done"], json!([]));
+        assert!(end["kept"][0]["why"].as_str().unwrap().contains("waiting"));
     }
 
     #[test]

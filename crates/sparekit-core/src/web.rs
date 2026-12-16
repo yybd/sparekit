@@ -283,6 +283,8 @@ fn handle(
                 "memory": memory_now(),
                 "mcp_command": mcp_command(),
                 "report": report,
+                // What was removed, what was checked then, and what came back.
+                "history": crate::proof::history(&Config::isolated(state.dir().to_path_buf())).unwrap_or_default(),
             });
             drop(st);
             respond(&mut s, "200 OK", "application/json", &body.to_string())

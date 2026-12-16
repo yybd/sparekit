@@ -17,6 +17,12 @@ pub struct Words {
     checked: &'static str,
     checked_trash: &'static str,
     kept: [&'static str; 2],
+    pub restore: &'static str,
+    ask_restore: [&'static str; 2],
+    pub restore_note: &'static str,
+    pub removed_on: &'static str,
+    pub branch: &'static str,
+    pub in_part: &'static str,
 }
 
 const EN: Words = Words {
@@ -36,6 +42,12 @@ const EN: Words = Words {
     checked: "Checked again just now. This is what goes and what it costs:",
     checked_trash: "Checked again just now. What goes to the Trash frees its space when you empty it. This is what goes and what it costs:",
     kept: ["1 more changed since the scan, and stays.", "{n} more changed since the scan, and stay."],
+    restore: "Bring Back",
+    ask_restore: ["Bring back 1 item?", "Bring back {n} items?"],
+    restore_note: "Checked again just now. A worktree comes back at its commit, with the files that were copied out of it. Build folders don't come back: they are built again. What went to the Trash moves back to its place.",
+    removed_on: "removed",
+    branch: "branch",
+    in_part: "Comes back in part:",
 };
 
 const HE: Words = Words {
@@ -55,6 +67,12 @@ const HE: Words = Words {
     checked: "נבדק שוב עכשיו. זה מה שיוסר ומה זה עולה:",
     checked_trash: "נבדק שוב עכשיו. מה שעובר לפח מפנה מקום רק כשמרוקנים אותו. זה מה שיוסר ומה זה עולה:",
     kept: ["עוד פריט אחד השתנה מאז הסריקה, ונשאר.", "עוד {n} פריטים השתנו מאז הסריקה, ונשארים."],
+    restore: "החזר",
+    ask_restore: ["להחזיר פריט אחד?", "להחזיר {n} פריטים?"],
+    restore_note: "נבדק שוב עכשיו. worktree חוזר לקומיט שלו, עם הקבצים שהועתקו ממנו לפני ההסרה. תיקיות בנייה לא חוזרות: בונים אותן מחדש. מה שעבר לפח חוזר למקומו.",
+    removed_on: "הוסר",
+    branch: "ענף",
+    in_part: "חוזר רק בחלקו:",
 };
 
 /// Hebrew for a Hebrew system, English for any other.
@@ -74,6 +92,10 @@ impl Words {
     pub fn ask(&self, stop: bool, count: usize, size: &str) -> String {
         let form = if stop { self.ask_stop } else { self.ask_remove };
         form[(count > 1) as usize].replace("{n}", &count.to_string()).replace("{size}", &format!("\u{2066}{size}\u{2069}"))
+    }
+
+    pub fn ask_restore(&self, count: usize) -> String {
+        self.ask_restore[(count > 1) as usize].replace("{n}", &count.to_string())
     }
 
     pub fn checked(&self, trash: bool, kept: usize) -> String {
