@@ -168,6 +168,7 @@ fn main() -> ExitCode {
             for r in list.iter().filter(|_| !json) {
                 println!("{}  removed {}  {}  {}", r.id, r.time, kind_en(&r.kind), r.path.as_deref().map(tilde).unwrap_or(r.name.clone()));
                 match r.freed_bytes {
+                    _ if r.trashed => println!("  in the Trash: its space comes back when you empty it"),
                     Some(b) => println!("  free space gained, measured: {}", human(b.max(0) as u64)),
                     None => println!("  free space gained: not measured"),
                 }

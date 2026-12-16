@@ -148,6 +148,28 @@ it would delete, and what that costs, before anything is deleted.
    Only "not found" means the host isn't there; a record that can't be opened for any
    other reason (permissions, say) is a record that couldn't be read.
 
+## Four answers, two ways in
+
+"Kept" used to hide three different things. Every worktree, item and process now carries
+one of four answers (`outcome`), and the page filters by them:
+
+- **candidate**: every check passed; it can go, and the row says what that costs.
+- **protected**: something uses it or it holds work: an agent, a process, a session,
+  uncommitted changes, recent use, or the user's own `keep`.
+- **missing**: sparekit couldn't check something it needs (processes, a session record, a
+  folder it can't read), so it doesn't offer it. Nothing says it is in use.
+- **review**: nothing uses it and nothing is unknown, but removing it isn't sparekit's
+  call: a finished package, a locked worktree, a cache its own tool cleans.
+
+In use wins over unknown, and unknown over review, so an answer never understates.
+
+The page is one screen with two ways in. By type (the default: worktrees, simulators,
+build output, models, VMs, processes) or by project: a repo with its worktrees, its build
+output and the forgotten processes that run in it. A worktree's project is its repo;
+build output in a worktree counts for the worktree's repo. Which default serves people
+better is to be tested with users; the project is always worked out, whichever view is
+open, because that is how shared work is protected.
+
 ## The receipt
 
 "Your work is kept" and "it came back" are checked, not promised. Right after a removal

@@ -150,6 +150,9 @@ pub struct Receipt {
     pub freed_bytes: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size_bytes: Option<u64>,
+    /// It went to the Trash: its space comes back when the Trash is emptied.
+    #[serde(default)]
+    pub trashed: bool,
     /// Checked right after the removal.
     #[serde(default)]
     pub checks: Vec<Check>,
@@ -193,6 +196,7 @@ pub fn history(cfg: &Config) -> Result<Vec<Receipt>, String> {
             freed_bytes: e.get("freed_bytes").and_then(Value::as_i64),
             size_bytes: e.get("size_bytes").and_then(Value::as_u64),
             checks: checks(e, "checks"),
+            trashed: e.get("moves").and_then(Value::as_array).is_some_and(|m| !m.is_empty()),
             path,
             ..Default::default()
         };

@@ -132,6 +132,9 @@ pub struct Worktree {
     /// Everyone who works in it or has it on record, by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holders: Vec<Holder>,
+    /// candidate, protected, missing (sparekit couldn't check something) or review.
+    #[serde(default)]
+    pub outcome: String,
     /// What keeps it because sparekit couldn't check something, or because the user's
     /// settings say so. As data, so a page can say it in any language.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -155,6 +158,9 @@ pub struct Totals {
     pub removable_frees_bytes: Option<u64>,
     pub blocked_count: usize,
     pub blocked_bytes: u64,
+    /// How many of everything (processes included) got each of the four answers.
+    #[serde(default)]
+    pub outcomes: BTreeMap<String, usize>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -281,6 +287,13 @@ pub struct Item {
     /// For build output: everyone who works in its checkout or has it on record, by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holders: Vec<Holder>,
+    /// candidate, protected, missing (sparekit couldn't check something) or review.
+    #[serde(default)]
+    pub outcome: String,
+    /// The repo it belongs to, when it belongs to one: build output and processes. A
+    /// worktree's project is its `repo`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<PathBuf>,
     pub id: String,
     /// `sim-device`, `ai-model`, `proc-dev`…: `kind_en` has them all.
     pub kind: String,

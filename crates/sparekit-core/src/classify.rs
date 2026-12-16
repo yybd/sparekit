@@ -226,7 +226,12 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     }
     verdict(&mut w, ctx.cfg.save_limit_bytes);
     if !unchecked.is_empty() {
-        w.blockers.extend(unchecked.iter().map(crate::items::fact_en));
+        // The user's own rule first: it is why, whatever else is also true.
+        let (mine, rest): (Vec<_>, Vec<_>) = unchecked.iter().partition(|f| f.code == "kept_by_you");
+        for f in mine.into_iter().rev() {
+            w.blockers.insert(0, crate::items::fact_en(f));
+        }
+        w.blockers.extend(rest.into_iter().map(crate::items::fact_en));
         w.kept_by = unchecked;
         w.removable = false;
     }

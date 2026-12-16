@@ -69,6 +69,7 @@
   .cathead p { margin: 0 0 20px; }
   .panel { margin-bottom: 44px; }
   .filters { display: flex; gap: 4px 20px; flex-wrap: wrap; margin-bottom: 10px; }
+  .viewsw { margin-bottom: 6px; }
   .filters button { color: var(--muted); padding: 2px 0; }
   .filters button:hover { color: var(--ink); }
   .filters button.on { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
@@ -177,7 +178,10 @@
     <div class="meter" aria-hidden="true"><span class="m-used" id="mRamUsed"></span><span class="m-comp" id="mRamComp"></span></div>
   </section>
   <div class="layout">
+  <div>
+  <div class="filters viewsw" id="viewsw"></div>
   <nav class="tabs" id="tabs" role="tablist"></nav>
+  </div>
   <div class="content">
   <div class="cathead"><div><h2 id="catTitle"></h2><p class="sub" id="catDesc"></p></div></div>
   <div class="go" id="go" hidden><button id="goAll"></button><p id="goSays" role="status" hidden></p><ul class="plain sub" id="goKept" hidden></ul></div>
@@ -472,9 +476,17 @@ const T = {
     h_finished: "**{who}**: the {what} \"{title}\" is archived",
     h_more: "and {n} more",
     h_mixed: "{done} is done here, but {busy} is still at work in the same folder.",
+    view_type: "By type", view_project: "By project",
+    projNone: "Not in a project", projNoneDesc: "Simulators, models, caches and tools that belong to the whole machine.",
+    projDesc: "its worktrees, build output and forgotten processes",
+    o_candidate: "Can go", o_protected: "Protected", o_missing: "Couldn't check", o_review: "Yours to decide",
+    od_candidate: "Every check passed. Open a row to see what removing it costs.",
+    od_protected: "Something uses it or it holds work: an agent, a process, a session, uncommitted changes or recent use.",
+    od_missing: "sparekit couldn't check something it needs, so it doesn't offer these. Nothing says they are in use.",
+    od_review: "Nothing uses these and nothing is unknown, but removing them isn't sparekit's call: a finished package, a locked worktree, a cache its own tool cleans.",
     histTitle: "What sparekit removed, and what came back",
     histText: "Each line under a removal was checked on disk or asked of git right after it, not assumed.",
-    histRemoved: "removed {ago}", histFreed: "free space gained, measured: {size}", histNotMeasured: "free space not measured",
+    histRemoved: "removed {ago}", histFreed: "free space gained, measured: {size}", histNotMeasured: "free space not measured", histTrash: "in the Trash: its space comes back when you empty it",
     histRestored: "Brought back {ago}:", histCan: "Can come back.", histPartly: "Can come back in part: {why}.", histCant: "Can't come back: {why}", histBack: "Bring back",
     c_ok: "Checked:", c_bad: "Not as expected:",
     c_gone: "the folder is gone", c_gone_no: "the folder is still there",
@@ -853,9 +865,17 @@ const T = {
     h_finished: "**{who}**: {what} \"{title}\" בארכיון",
     h_more: "ועוד {n}",
     h_mixed: "{done} סיים כאן, אבל {busy} עדיין עובד באותה תיקייה.",
+    view_type: "לפי סוג", view_project: "לפי פרויקט",
+    projNone: "לא שייך לפרויקט", projNoneDesc: "סימולטורים, מודלים, caches וכלים ששייכים למחשב כולו.",
+    projDesc: "ה-worktrees שלו, תוצרי הבנייה ותהליכים שנשכחו",
+    o_candidate: "אפשר לפנות", o_protected: "מוגן", o_missing: "לא הצלחנו לבדוק", o_review: "להחלטתך",
+    od_candidate: "כל הבדיקות עברו. פתחו שורה כדי לראות מה ההסרה עולה.",
+    od_protected: "משהו משתמש בזה או שיש בו עבודה: סוכן, תהליך, סשן, שינויים שלא נשמרו או שימוש מהזמן האחרון.",
+    od_missing: "sparekit לא הצליח לבדוק משהו שהוא צריך, ולכן לא מציע אותם. שום דבר לא אומר שהם בשימוש.",
+    od_review: "שום דבר לא משתמש בהם ושום דבר לא חסר, אבל ההסרה היא לא החלטה של sparekit: חבילת הפצה מוכנה, worktree נעול, cache שהכלי שלו מנקה.",
     histTitle: "מה sparekit הסיר, ומה חזר",
     histText: "כל שורה מתחת להסרה נבדקה בדיסק או מול git מיד אחריה. שום דבר כאן אינו הנחה.",
-    histRemoved: "הוסר {ago}", histFreed: "מקום שהתפנה, נמדד: {size}", histNotMeasured: "המקום שהתפנה לא נמדד",
+    histRemoved: "הוסר {ago}", histFreed: "מקום שהתפנה, נמדד: {size}", histNotMeasured: "המקום שהתפנה לא נמדד", histTrash: "בפח: המקום מתפנה כשמרוקנים אותו",
     histRestored: "הוחזר {ago}:", histCan: "אפשר להחזיר.", histPartly: "אפשר להחזיר רק בחלקו: {why}.", histCant: "אי אפשר להחזיר: {why}", histBack: "החזר",
     c_ok: "נבדק:", c_bad: "לא כמצופה:",
     c_gone: "התיקייה נמחקה", c_gone_no: "התיקייה עדיין קיימת",
@@ -1047,6 +1067,8 @@ function heldText(w) {
 }
 function blockers(w) {
   const b = [];
+  // The user's own rule comes first: it is why, whatever else is also true.
+  for (const f of w.kept_by || []) if (f.code === "kept_by_you") b.push(fx(f));
   if (w.dirty == null) b.push(t("b_dirtyUnknown")); else if (w.dirty > 0) b.push(t("b_dirty", { n: w.dirty }));
   for (const p of w.in_use) b.push(procText(p));
   if (w.in_use_unknown) b.push(t("b_procsUnknown"));
@@ -1058,7 +1080,7 @@ function blockers(w) {
   const rf = w.release_files || [];
   if (rf.length) b.push(t("b_release", { n: rf.length, names: rf.slice(0, 3).join(", ") + (rf.length > 3 ? ` +${rf.length - 3}` : "") }));
   if (w.release_files_unknown) b.push(t("b_releaseUnknown"));
-  for (const f of w.kept_by || []) b.push(fx(f));
+  for (const f of w.kept_by || []) if (f.code !== "kept_by_you") b.push(fx(f));
   return b;
 }
 function notesFor(w) {
@@ -1247,7 +1269,8 @@ function render() {
   $("mFree").style.width = (100 * (data.free_bytes || 0) / sum) + "%";
   $("mSafe").style.width = (100 * freed / sum) + "%";
   $("mKeep").style.width = (100 * tt.blocked_bytes / sum) + "%";
-  renderTabs(r);
+  $("viewsw").replaceChildren(...["type", "project"].map(v => el("button", { class: view === v ? "on" : "", "data-view": v }, t("view_" + v))));
+  if (view === "project") renderProjectNav(r); else renderTabs(r);
   $("catTitle").textContent = t("tab_" + tab);
   $("catDesc").textContent = t("tabd_" + tab);
 
@@ -1270,7 +1293,7 @@ function render() {
   const src = tab === "wt" ? sources(r) : tab === "dev" ? sourcesDev(r) : ({ build: sourcesBuild, ai: sourcesAi, vm: sourcesVm, procs: sourcesProcs })[tab](r);
   $("sources").replaceChildren(...src.map(x => el("li", {}, x)));
 
-  if (tab === "wt") renderWorktrees(r); else renderItems(r);
+  if (view === "project") renderProject(r); else if (tab === "wt") renderWorktrees(r); else renderItems(r);
 
   const pn = pageNotes(r);
   $("notesBox").hidden = !pn.length;
@@ -1280,18 +1303,80 @@ function render() {
 function head(keys) {
   $("head").replaceChildren(el("tr", {}, keys.map(([k, num]) => el("th", num ? { class: "num" } : {}, t(k)))));
 }
-function filterButtons(list, statusOf) {
-  const f = filters[tab];
+// The four answers a scan gives. A scan saved before they existed has none: then by the old status.
+const OUTCOMES = ["candidate", "protected", "missing", "review"];
+function outcomeOf(x) { return x.outcome || (x.removable ? "candidate" : "protected"); }
+function shown(x) { const f = filters[place()] || "all"; return f === "all" || f === outcomeOf(x); }
+function filterButtons(list) {
+  const f = filters[place()] || "all";
   const counts = {};
-  for (const x of list) { const k = statusOf(x); counts[k] = (counts[k] || 0) + 1; }
+  for (const x of list) { const k = outcomeOf(x); counts[k] = (counts[k] || 0) + 1; }
   const fb = [el("button", { class: f === "all" ? "on" : "", "data-f": "all" }, t("all", { n: list.length }))];
-  for (const [k, n] of Object.entries(counts)) fb.push(el("button", { class: f === k ? "on" : "", "data-f": k }, t("st_" + k) + " " + n));
+  for (const k of OUTCOMES) if (counts[k]) fb.push(el("button", { class: f === k ? "on" : "", "data-f": k, title: t("od_" + k) }, t("o_" + k) + " " + counts[k]));
   $("filters").replaceChildren(...fb);
+  const said = f !== "all" && T.en["od_" + f] ? t("od_" + f) : "";
+  $("filters").append(el("span", { class: "sub", style: "flex-basis:100%" }, said));
+}
+
+// One screen, two ways in: by what kind of thing it is, or by the project it belongs to.
+let view = localStorage.getItem("sparekit.view") === "project" ? "project" : "type";
+let proj = localStorage.getItem("sparekit.proj") || "";
+function place() { return view === "project" ? "p:" + proj : tab; }
+function projectOf(x) { return x.project || x.repo || ""; }
+function projects(r) {
+  const m = new Map();
+  const add = (x, isProc) => {
+    const p = projectOf(x);
+    if (!m.has(p)) m.set(p, { path: p, things: [], size: 0, safe: 0, n: 0 });
+    const g = m.get(p);
+    g.things.push(x); g.n++;
+    if (!isProc) { g.size += x.size_bytes || 0; if (x.removable) g.safe += gives(r, x); }
+  };
+  for (const w of r.worktrees) add(w);
+  for (const i of r.items || []) add(i);
+  for (const i of r.processes || []) add(i, true);
+  const list = [...m.values()].sort((a, b) => (a.path === "") - (b.path === "") || b.safe - a.safe || b.size - a.size);
+  return list;
+}
+function renderProjectNav(r) {
+  const list = projects(r);
+  if (!list.some(g => g.path === proj)) proj = list.length ? list[0].path : "";
+  $("tabs").replaceChildren(...list.map(g => el("button", { class: proj === g.path ? "on" : "", "data-proj": g.path, role: "tab", "aria-selected": String(proj === g.path) },
+    el("span", { class: "tt" }, g.path ? ltr(base(g.path), "") : t("projNone")),
+    g.safe ? el("span", { class: "big ok" }, human(g.safe)) : el("span", { class: "big" }, "—"),
+    el("span", { class: "n" }, t(g.safe ? "tabSafe" : "tabNone") + " · " + t("tabTotal", { n: g.n, size: human(g.size) })))));
+}
+function renderProject(r) {
+  const g = projects(r).find(x => x.path === proj) || { things: [], path: "" };
+  $("catTitle").textContent = g.path ? base(g.path) : t("projNone");
+  $("catDesc").textContent = g.path ? tilde(g.path) + " · " + t("projDesc") : t("projNoneDesc");
+  head([["thName"], ["thKind"], ["thSize", 1], ["thStatus"], ["thWhy"], ["thId"]]);
+  filterButtons(g.things);
+  const rows = [];
+  for (const x of g.things) {
+    if (!shown(x)) continue;
+    const isWt = !x.kind, proc = !isWt && x.kind.startsWith("proc-");
+    const k = isWt ? status(x) : itemStatus(x);
+    const why = isWt
+      ? (x.removable ? (x.ignored_other.length ? t("whyIgnored", { n: x.ignored_other.length }) : t("whyClean")) : (blockers(x)[0] || ""))
+      : (x.removable ? rich(t(proc ? "k_stopLoses" : "loses") + ": " + x.loses.map(fx).join("; ")) : rich(fx(x.blockers[0])));
+    rows.push(el("tr", { class: "row", "data-id": x.id },
+      el("td", {}, el("div", { class: "wt" }, ltr(isWt ? base(x.path) : x.name, "")), isWt ? el("div", { class: "sub" }, ltr(x.branch || "(detached)")) : null),
+      el("td", {}, isWt ? t("kind_worktree") : t("kind_" + x.kind)),
+      proc ? el("td", { class: "num" }, mem(x.mem_bytes), el("div", { class: "sub" }, t("thMemory"))) : sizeCell(x),
+      el("td", {}, el("span", { class: "chip " + k }, t("st_" + k))),
+      el("td", { class: "reason" }, why),
+      el("td", {}, ltr(x.id))));
+    if (open.has(x.id)) rows.push(isWt ? detail(x) : itemDetail(x));
+  }
+  $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 6, class: "empty" }, t("nothing")))]));
+  // Removing and stopping are two different requests: the one button here removes.
+  removeBox(g.things.filter(x => x.removable && !(x.kind || "").startsWith("proc-")), "removeTextDev", "prompt_dev");
 }
 function removeBox(list, textKey, promptKey) {
   const ids = list.map(x => x.id);
   $("removeBox").hidden = !ids.length;
-  const stop = tab === "procs";
+  const stop = tab === "procs" && view === "type";
   renderGo(list, stop);
   $("removeOpen").textContent = inApp ? t("otherWays") : t(stop ? "stopTitle" : "removeTitle", { n: ids.length, size: (stop ? mem : human)(list.reduce((a, x) => a + ((stop ? x.mem_bytes : gives(data.report, x)) || 0), 0)) });
   $("removeText").textContent = t(inApp ? "otherWaysText" : textKey);
@@ -1308,7 +1393,7 @@ let says = null, goTab = "";
 const moving = () => !!says && MOVING.includes(says.state);
 function bringBack(id) {
   if (moving()) return;
-  goTab = tab;
+  goTab = place();
   says = { state: "checking" };
   render();
   location.href = "sparekit:restore?ids=" + id + "&lang=" + lang;
@@ -1325,7 +1410,7 @@ function renderHistory() {
   const secs = iso => Math.floor(Date.parse(iso) / 1000);
   $("history").replaceChildren(...h.slice(0, 30).map(r => {
     const box = el("div", { class: "receipt" });
-    const freed = r.freed_bytes == null ? t("histNotMeasured") : t("histFreed", { size: human(Math.max(0, r.freed_bytes)) });
+    const freed = r.trashed ? t("histTrash") : r.freed_bytes == null ? t("histNotMeasured") : t("histFreed", { size: human(Math.max(0, r.freed_bytes)) });
     box.append(el("div", {}, el("strong", {}, ltr(r.path ? tilde(r.path) : r.name)), " · ", t("kind_" + r.kind), " · ", t("histRemoved", { ago: ago(secs(r.time)) }), " · ", freed));
     if (r.checks.length) box.append(el("ul", { class: "plain sub" }, r.checks.map(checkLine)));
     if (r.restored_at) {
@@ -1344,12 +1429,12 @@ function renderHistory() {
     return box;
   }));
 }
-function act(ids) {
+function act(ids, stop) {
   if (moving() || !ids.length) return;
-  goTab = tab;
+  goTab = place();
   says = { state: "checking" };
   render();
-  location.href = "sparekit:" + (tab === "procs" ? "stop" : "remove") + "?ids=" + ids.join(",") + "&lang=" + lang;
+  location.href = "sparekit:" + (stop ? "stop" : "remove") + "?ids=" + ids.join(",") + "&lang=" + lang;
 }
 window.sparekitSays = v => {
   says = v;
@@ -1373,14 +1458,14 @@ function dropGone(r) {
   });
 }
 function renderGo(list, stop) {
-  const here = says && goTab === tab;
+  const here = says && goTab === place();
   $("go").hidden = !inApp || !(list.length || here);
   if ($("go").hidden) return;
   const size = list.reduce((a, x) => a + ((stop ? x.mem_bytes : gives(data.report, x)) || 0), 0);
   $("goAll").hidden = !list.length;
   $("goAll").disabled = moving();
   $("goAll").textContent = t((stop ? "go_stop" : "go_remove") + (list.length === 1 ? "One" : ""), { n: list.length, size: (stop ? mem : human)(size) });
-  $("goAll").onclick = () => act(list.map(x => x.id));
+  $("goAll").onclick = () => act(list.map(x => x.id), stop);
   const kept = (here && says.kept) || [];
   let line = "";
   if (here && says.state === "done") {
@@ -1397,17 +1482,17 @@ function oneButton(id, stop) {
   if (!inApp) return null;
   const b = el("button", { class: "now" }, t(stop ? "go_stop1" : "go_remove1"));
   b.disabled = moving();
-  b.onclick = () => act([id]);
+  b.onclick = () => act([id], stop);
   return b;
 }
 
 function renderWorktrees(r) {
   head([["thWorktree"], ["thSize", 1], ["thStatus"], ["thBranch"], ["thWhy"], ["thId"]]);
-  filterButtons(r.worktrees, status);
+  filterButtons(r.worktrees);
   const rows = [];
   for (const w of r.worktrees) {
     const k = status(w);
-    if (filters.wt !== "all" && filters.wt !== k) continue;
+    if (!shown(w)) continue;
     const why = w.removable
       ? (w.ignored_other.length ? t("whyIgnored", { n: w.ignored_other.length }) : t("whyClean"))
       : (blockers(w)[0] || "");
@@ -1428,11 +1513,11 @@ function renderWorktrees(r) {
 function renderItems(r) {
   const list = itemsOf(r, tab);
   head([["thName"], ["thKind"], [tab === "procs" ? "thMemory" : "thSize", 1], ["thStatus"], ["thWhy"], ["thId"]]);
-  filterButtons(list, itemStatus);
+  filterButtons(list);
   const rows = [];
   for (const i of list) {
     const k = itemStatus(i);
-    if (filters[tab] !== "all" && filters[tab] !== k) continue;
+    if (!shown(i)) continue;
     const why = i.removable ? rich(t(tab === "procs" ? "k_stopLoses" : "loses") + ": " + i.loses.map(fx).join("; ")) : rich(fx(i.blockers[0]));
     const sub = i.facts.find(f => ["device_runtime", "avd_image", "model_from", "proc_cwd", "archive_uploaded"].includes(f.code));
     rows.push(el("tr", { class: "row", "data-id": i.id },
@@ -1575,9 +1660,15 @@ $("rows").addEventListener("click", e => {
   const tr = e.target.closest("tr.row"); if (!tr) return;
   const id = tr.dataset.id; open.has(id) ? open.delete(id) : open.add(id); render();
 });
-$("filters").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { filters[tab] = b.dataset.f; render(); } });
+$("filters").addEventListener("click", e => { const b = e.target.closest("button"); if (b && b.dataset.f) { filters[place()] = b.dataset.f; render(); } });
+$("viewsw").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  view = b.dataset.view; localStorage.setItem("sparekit.view", view);
+  if (data) render();
+});
 $("tabs").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.proj != null) { proj = b.dataset.proj; localStorage.setItem("sparekit.proj", proj); if (data) render(); return; }
   tab = b.dataset.tab; localStorage.setItem("sparekit.tab", tab); history.replaceState(null, "", "#" + tab);
   if (data) render();
 });

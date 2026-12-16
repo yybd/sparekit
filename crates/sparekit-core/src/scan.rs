@@ -107,10 +107,31 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     let mut proc_scope = crate::model::ProcScope::default();
     let processes = crate::procs::discover(cfg, &mut proc_scope);
 
+    let mut processes = processes;
+    // The project each thing belongs to: a checkout that is a worktree counts for its repo.
+    let project = |p: &std::path::Path| -> Option<PathBuf> {
+        let c = crate::util::canon(crate::holders::checkout(p)?);
+        Some(worktrees.iter().find(|w| w.path == c).map(|w| w.repo.clone()).unwrap_or(c))
+    };
+    for it in dev.items.iter_mut().filter(|i| i.kind == "build-dir" || i.kind == crate::worktree_builds::KIND) {
+        it.project = it.path.as_deref().and_then(project);
+    }
+    for it in processes.iter_mut() {
+        let cwd = it.facts.iter().find(|f| f.code == "proc_cwd").and_then(|f| f.args.get("path")).map(PathBuf::from);
+        it.project = cwd.as_deref().and_then(project);
+    }
     let mut t = Totals {
         count: worktrees.len() + dev.items.len(),
         ..Default::default()
     };
+    for w in worktrees.iter_mut() {
+        w.outcome = crate::outcome::of_worktree(w).into();
+        *t.outcomes.entry(w.outcome.clone()).or_default() += 1;
+    }
+    for it in dev.items.iter_mut().chain(processes.iter_mut()) {
+        it.outcome = crate::outcome::of_item(it).into();
+        *t.outcomes.entry(it.outcome.clone()).or_default() += 1;
+    }
     let all = worktrees
         .iter()
         .map(|w| {
