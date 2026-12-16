@@ -65,7 +65,9 @@ impl State {
             .append(true)
             .open(&f)
             .map_err(|e| format!("can't open {}: {e}", f.display()))?;
-        writeln!(file, "{entry}").map_err(|e| format!("can't write {}: {e}", f.display()))
+        writeln!(file, "{entry}").map_err(|e| format!("can't write {}: {e}", f.display()))?;
+        // On the disk before anything is removed on its word.
+        file.sync_data().map_err(|e| format!("can't write {}: {e}", f.display()))
     }
 
     /// One removal at a time, across the CLI, the MCP server and anything else.

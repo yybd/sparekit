@@ -1,6 +1,6 @@
 use clap::{Parser, Subcommand};
 use sparekit_core::util::{human, human_mem, tilde};
-use sparekit_core::{fact_en, kind_en, remove, removed, restore, scan, stop, Config, Item, State, Worktree};
+use sparekit_core::{fact_en, kind_en, remove, remove_approved, removed, restore, scan, stop, Config, Item, State, Worktree};
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -170,7 +170,10 @@ fn main() -> ExitCode {
                         let path = r.path.as_deref().map(tilde).unwrap_or_default();
                         println!("{}  {}  {}  {path}", r.id, &r.time[..r.time.len().min(16)], kind_en(&r.kind));
                         match &r.why_not {
-                            None => println!("  can come back: sparekit restore {}", r.id),
+                            None => match &r.partly {
+                                None => println!("  can come back: sparekit restore {}", r.id),
+                                Some(p) => println!("  can come back in part: sparekit restore {}\n  {p}", r.id),
+                            },
                             Some(w) => println!("  can't come back: {w}"),
                         }
                     }
@@ -225,15 +228,17 @@ fn main() -> ExitCode {
             }
         }
         Cmd::Remove { ids, dry_run, yes, json } => {
-            let mut ids = ids;
-            if !dry_run && !yes {
+            // Asked: only what was shown is removed. --yes: whatever passes the recheck.
+            let done = if !dry_run && !yes {
                 match ask(&cfg, &ids) {
-                    Ok(Some(chosen)) => ids = chosen,
+                    Ok(Some(chosen)) => remove_approved(&cfg, &chosen, "cli"),
                     Ok(None) => return ExitCode::from(1),
                     Err(e) => return fail(&e),
                 }
-            }
-            let rep = match remove(&cfg, &ids, dry_run, "cli") {
+            } else {
+                remove(&cfg, &ids, dry_run, "cli")
+            };
+            let rep = match done {
                 Ok(r) => r,
                 Err(e) => return fail(&e),
             };
@@ -286,7 +291,7 @@ fn main() -> ExitCode {
 }
 
 /// Recheck the ids (dry run), show what would go, and ask. Some(ids that pass) on yes.
-fn ask(cfg: &Config, ids: &[String]) -> Result<Option<Vec<String>>, String> {
+fn ask(cfg: &Config, ids: &[String]) -> Result<Option<Vec<(String, String)>>, String> {
     if !std::io::stdin().is_terminal() {
         return Err("not run from a terminal, so there's no one to ask. \
                     Pass --yes to remove without asking, or --dry-run to look first."
@@ -304,7 +309,7 @@ fn ask(cfg: &Config, ids: &[String]) -> Result<Option<Vec<String>>, String> {
                     println!("  {l}");
                 }
             }
-            ok.push(r.id.clone());
+            ok.push((r.id.clone(), r.token.clone().unwrap_or_default()));
         } else {
             println!("  kept {}  {path}: {}", r.id, r.reason.as_deref().unwrap_or(""));
         }

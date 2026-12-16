@@ -9,7 +9,7 @@
 use crate::words::{self, Words};
 use serde_json::{json, Value};
 use sparekit_core::util::{human, human_mem, tilde};
-use sparekit_core::{fact_en, remove, stop, Config, Item, ScanReport, State, Worktree};
+use sparekit_core::{fact_en, remove, remove_approved, stop, Config, Item, ScanReport, State, Worktree};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use tauri::{AppHandle, Manager, Url};
 
@@ -75,21 +75,23 @@ pub fn run(
     }
     let scan = State::new(&cfg.state_dir).load_scan()?;
     tell(json!({"state": "asking"}));
-    if !ask(question(w, req, &scan, &ok, kept.len())) {
+    let ids: Vec<String> = ok.iter().map(|o| o.0.clone()).collect();
+    if !ask(question(w, req, &scan, &ids, kept.len())) {
         return Ok(json!({"state": "declined"}));
     }
 
     WORKING.store(true, SeqCst);
     let mut done = Vec::new();
     let (mut freed, mut trashed) = (0i64, 0usize);
-    for (n, id) in ok.iter().enumerate() {
+    for (n, (id, token)) in ok.iter().enumerate() {
         if QUITTING.load(SeqCst) {
             break;
         }
         tell(json!({"state": "working", "n": n + 1, "of": ok.len()}));
         // One call for each, so quitting waits for one item and not for all of them. Each
-        // call checks its item once more.
-        match act(cfg, req.verb, id) {
+        // call checks its item once more, and removes it only if it is still what the
+        // dialog described: a scan may have come in while the dialog was open.
+        match act(cfg, req.verb, id, token.as_deref()) {
             Ok(r) => {
                 freed += r.freed;
                 trashed += r.trashed as usize;
@@ -103,21 +105,23 @@ pub fn run(
 }
 
 /// The ids that can go now, and why the others can't.
-fn check(cfg: &Config, req: &Request) -> Result<(Vec<String>, Vec<Value>), String> {
-    let all: Vec<(String, bool, Option<String>)> = match req.verb {
+type Approved = (String, Option<String>);
+
+fn check(cfg: &Config, req: &Request) -> Result<(Vec<Approved>, Vec<Value>), String> {
+    let all: Vec<(String, bool, Option<String>, Option<String>)> = match req.verb {
         Verb::Remove => remove(cfg, &req.ids, true, "app")?
             .results
             .into_iter()
-            .map(|r| (r.id, r.outcome == "would-remove", r.reason))
+            .map(|r| (r.id, r.outcome == "would-remove", r.reason, r.token))
             .collect(),
         Verb::Stop => stop(cfg, &req.ids, true, "app")?
             .into_iter()
-            .map(|r| (r.id, r.outcome == "would-stop", r.reason))
+            .map(|r| (r.id, r.outcome == "would-stop", r.reason, None))
             .collect(),
     };
     let (ok, kept): (Vec<_>, Vec<_>) = all.into_iter().partition(|r| r.1);
     Ok((
-        ok.into_iter().map(|r| r.0).collect(),
+        ok.into_iter().map(|r| (r.0, r.3)).collect(),
         kept.into_iter().map(|r| json!({"id": r.0, "why": r.2.unwrap_or_default()})).collect(),
     ))
 }
@@ -127,11 +131,13 @@ struct Done {
     trashed: bool,
 }
 
-fn act(cfg: &Config, verb: Verb, id: &str) -> Result<Done, String> {
+fn act(cfg: &Config, verb: Verb, id: &str, token: Option<&str>) -> Result<Done, String> {
     let ids = [id.to_string()];
     let (outcome, reason, done) = match verb {
         Verb::Remove => {
-            let r = remove(cfg, &ids, false, "app")?.results.remove(0);
+            // No token is no approval: a dry run always gives one.
+            let token = token.ok_or("couldn't tie the answer to what was shown")?;
+            let r = remove_approved(cfg, &[(id.to_string(), token.to_string())], "app")?.results.remove(0);
             let d = Done { freed: r.freed_bytes.unwrap_or(0), trashed: !r.trashed.is_empty() };
             (r.outcome, r.reason, d)
         }

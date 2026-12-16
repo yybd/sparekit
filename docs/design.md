@@ -103,7 +103,11 @@ it would delete, and what that costs, before anything is deleted.
 
 1. **Remove only ids from the last scan.** An agent can't pass a path.
 2. **Recheck right before removing.** The item must still be clean, still not in use, and
-   unchanged since the scan.
+   unchanged since the scan. And unchanged since the user was asked: every dry run gives a
+   token of what it saw (the commit, the branch, the ignored files that would be copied;
+   for other items their path and fingerprint), and a removal the user approved runs only
+   if a fresh look gives the same token. A scan that came in while the question was open
+   can't move the approval to something else. `--yes` has no question, so no token.
 3. **Use the owner's own tool to remove.** `git worktree remove` without `--force`, so git
    refuses anything it would lose. For other modules: Trash, or the vendor's command
    (`xcrun simctl`).
@@ -113,7 +117,10 @@ it would delete, and what that costs, before anything is deleted.
    folders inside worktrees".
 5. **One removal at a time** across the CLI, the MCP and the app. That's what the lock is for.
 6. **Log everything, and report freed space as measured** (free space before and after),
-   not as the sum of `du`. The log is also what `restore` reads.
+   not as the sum of `du`. The log is also what `restore` reads, so it comes first: a line
+   saying what is about to be removed is written and synced to disk, and if that fails
+   nothing is removed. The result is a second line. A first line with no second, whose
+   worktree is gone, is a removal that was cut off; `restore` lists it like any other.
 7. **The user confirms, not the agent.** The CLI asks y/N on a terminal and refuses without
    one unless given `--yes`. The MCP server asks through elicitation when the client
    supports it, and otherwise through a macOS system dialog. The app asks in a native dialog.
@@ -121,10 +128,20 @@ it would delete, and what that costs, before anything is deleted.
    could set to confirm on the user's behalf.
 8. **What no tool brings back is copied out first, or not removed.** Git-ignored files that
    aren't build output are copied before `git worktree remove`; too large to copy means kept.
+   A folder named `build` or `dist` is build output by its name only, so the build folders
+   of a worktree that would otherwise go are read for what no build makes (a `.env`, a
+   signing key, a keystore, `local.properties`), and those are copied with the rest.
+   Folders a package manager fills (`node_modules`, `.venv`, `Pods`) aren't read. Each
+   copied file is checked for its size. If git can't list the ignored files, or a build
+   folder can't be read, the worktree is kept.
    A build folder that holds a finished package is kept too; see "Build output and caches".
 9. **A process is asked to end, never killed**, and only if it is still the same process
    (pid and start time) and still idle. What can't be checked keeps it running. Its command
    line can hold secrets, so it is never saved, logged or shown.
+10. **A record that couldn't be read is not an empty record.** When a host's record of
+   sessions is on the machine and can't be read (broken, or a version sparekit doesn't
+   know), one of its sessions may be using any worktree, so none is offered until it reads
+   again. A machine without that host has no record, and nothing is kept on its account.
 
 ## Sessions that hold a worktree
 
@@ -140,15 +157,16 @@ open but idle has no running process, and removing its worktree breaks it.
   not been touched for more than 7 days: a recency rule alone would have offered them
   for removal.
 - This is the app's private data, not a published API. sparekit reads it only at schema
-  version 2. Another version, or a file it can't parse, is reported in the scan, and its
-  worktrees fall back to the recency rule.
+  version 2. Another version, or a file it can't parse, is reported in the scan, and
+  keeps every worktree (safety rule 10). Before 2026-12-16 they fell back to the recency
+  rule, which offered a worktree of an open session once its files were a week old.
 - **Codex:** its data folder holds `state_<n>.sqlite`, whose `threads` table gives each
   thread's `cwd`, `title`, `updated_at` and `archived`. A thread that isn't archived and
   works inside a worktree **holds** it, however old. sparekit reads the newest
   `state_<n>.sqlite` with the system's `sqlite3`, read-only; when that open fails it reads
   the file as it stands (`immutable=1`), which can miss the last writes still in the
-  write-ahead log. So the record only ever adds holds: a thread it can't see, or a file it
-  can't read (reported in the scan), leaves the worktree to the recency rule. Private data
+  write-ahead log. A thread it can't see for that reason leaves the worktree to the
+  recency rule; a file it can't read at all (reported in the scan) keeps every worktree. Private data
   like the desktop registry: read only while the columns above exist.
 - **Everything else** (Claude Code CLI worktrees, Cursor): no host record was found.
   A worktree touched in the last N days (default 7, `--recent-days`) counts as held, and
@@ -393,6 +411,10 @@ and the log gets the program's name only.
 
 `sparekit restore` reads the log. Nothing is overwritten: if anything is at the original
 path, it refuses.
+
+The log says how many ignored files were copied out. When the copy is gone or holds fewer,
+the list says the worktree can come back in part, and restoring it reports
+`restored-partly` with what is missing, never `restored`.
 
 | Removed | Comes back | How |
 |---|---|---|

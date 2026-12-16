@@ -55,7 +55,15 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     // or a local settings file doesn't. List those so the cost is visible.
     // Unquoted, so that names outside ASCII can be opened.
     let mut build_output = Vec::new();
-    if let Ok(out) = git::run(p, &["-c", "core.quotePath=false", "status", "--porcelain", "--ignored"]) {
+    // What keeps it for a reason of sparekit's own: something it couldn't check.
+    let mut unchecked: Vec<String> = Vec::new();
+    let mut build_rel: Vec<String> = Vec::new();
+    let ignored = git::run(p, &["-c", "core.quotePath=false", "status", "--porcelain", "--ignored"]);
+    if let Err(e) = &ignored {
+        w.errors.push(e.clone());
+        unchecked.push("couldn't list its git-ignored files, which removing it deletes".into());
+    }
+    if let Ok(out) = ignored {
         for l in out.lines().filter_map(|l| l.strip_prefix("!! ")) {
             let path = l.trim_end_matches('/').trim_matches('"');
             let skip = path
@@ -65,13 +73,17 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
                 w.ignored_other.push(path.to_string());
             } else if p.join(path).is_dir() {
                 build_output.push(p.join(path));
+                build_rel.push(path.to_string());
             }
         }
     }
-    if !w.ignored_other.is_empty() {
-        w.ignored_bytes = crate::size::allocated_capped(p, &w.ignored_other, ctx.cfg.save_limit_bytes);
-        w.keeps_copy = w.ignored_bytes.is_some();
-    }
+    let measure_ignored = |w: &mut Worktree| {
+        if !w.ignored_other.is_empty() {
+            w.ignored_bytes = crate::size::allocated_capped(p, &w.ignored_other, ctx.cfg.save_limit_bytes);
+            w.keeps_copy = w.ignored_bytes.is_some();
+        }
+    };
+    measure_ignored(&mut w);
 
     let refs = default_refs(&f.repo);
     if let Some((merged, how, ahead, into)) = merged(p, &refs) {
@@ -184,7 +196,30 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         }
     }
 
+    // A record of sessions that is there and couldn't be read may name this worktree.
+    for u in &ctx.hosts.unread {
+        unchecked.push(format!("{u}, so sparekit can't tell whether a session there uses this worktree"));
+    }
+    // A build folder is named for what a tool puts in it, and may hold a key or a `.env`
+    // someone put there. Reading them all is slow: only when nothing else keeps the worktree.
+    if unchecked.is_empty() && !build_rel.is_empty() {
+        let mut probe = w.clone();
+        verdict(&mut probe, ctx.cfg.save_limit_bytes);
+        if probe.removable {
+            for d in &build_rel {
+                match crate::local_files::find(p, d) {
+                    Some(found) => w.ignored_other.extend(found),
+                    None => unchecked.push(format!("couldn't read all of {d}, which may hold files no build brings back")),
+                }
+            }
+            measure_ignored(&mut w);
+        }
+    }
     verdict(&mut w, ctx.cfg.save_limit_bytes);
+    if !unchecked.is_empty() {
+        w.blockers.extend(unchecked);
+        w.removable = false;
+    }
     // Its build folders go with it, and not to the Trash. Reading them all is slow: only
     // when nothing else keeps the worktree.
     if w.removable {

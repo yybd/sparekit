@@ -4,7 +4,7 @@
 //!
 //! The desktop registry is the app's private data, not a published interface. sparekit
 //! reads it only at the schema version it was written against; any other version, or
-//! a file it can't parse, falls back to the recency rule and the scan says so.
+//! a file it can't parse, keeps every worktree (`unread`) and the scan says so.
 
 use crate::config::Config;
 use crate::util::{canon, pid_alive};
@@ -61,6 +61,9 @@ pub struct HostData {
     pub sources: Vec<String>,
     pub desktop: crate::model::DesktopRegistry,
     pub codex_threads: Vec<CodexThread>,
+    /// Records that are on this machine and couldn't be read. Each one may hold a session
+    /// that uses a worktree, so while this isn't empty no worktree is offered for removal.
+    pub unread: Vec<String>,
     pub codex: crate::model::CodexRecord,
 }
 
@@ -111,9 +114,10 @@ fn load_desktop(dir: &Path, h: &mut HostData) {
         Ok(r) => r,
         Err(e) => {
             h.notes.push(format!(
-                "Couldn't read the Claude desktop app's worktree registry ({e}); \
-                 its worktrees fall back to the recency rule."
+                "Couldn't read the Claude desktop app's worktree registry ({e}), so sparekit \
+                 can't tell which worktrees its open sessions use: none is offered for removal."
             ));
+            h.unread.push("the Claude desktop app's worktree registry couldn't be read".into());
             h.sources.push("Claude desktop app's worktree registry: unreadable".into());
             h.desktop.state = "unreadable".into();
             return;
@@ -122,7 +126,12 @@ fn load_desktop(dir: &Path, h: &mut HostData) {
     if reg.schema_version != Some(DESKTOP_SCHEMA) {
         h.notes.push(format!(
             "The Claude desktop app's worktree registry is at schema version {:?}; sparekit \
-             reads version {DESKTOP_SCHEMA} only. Its worktrees fall back to the recency rule.",
+             reads version {DESKTOP_SCHEMA} only, so it can't tell which worktrees its open \
+             sessions use: none is offered for removal until sparekit reads this version.",
+            reg.schema_version
+        ));
+        h.unread.push(format!(
+            "the Claude desktop app's worktree registry is in a format sparekit doesn't read (version {:?})",
             reg.schema_version
         ));
         h.sources.push("Claude desktop app's worktree registry: unknown version, not used".into());
@@ -275,8 +284,8 @@ fn lsof(which: &[&str]) -> Result<Vec<CwdProc>, String> {
 
 /// Codex keeps its threads in `state_<n>.sqlite` (private data, like the desktop registry).
 /// Read with the system's `sqlite3`, read-only; if the open fails (the folder can't take a
-/// lock file), read the file as it stands, without its write-ahead log. An open thread only
-/// adds a hold: a thread sparekit can't see leaves the worktree to the recency rule.
+/// lock file), read the file as it stands, without its write-ahead log. A list that is
+/// there and can't be read keeps every worktree: one of its threads may work in it.
 fn load_codex(dir: &Path, h: &mut HostData) {
     let Ok(rd) = fs::read_dir(dir) else {
         h.codex.state = "absent".into();
@@ -312,9 +321,11 @@ fn load_codex(dir: &Path, h: &mut HostData) {
     let Some(rows) = rows else {
         h.codex.state = "unreadable".into();
         h.notes.push(format!(
-            "Couldn't read Codex's thread list ({}), so its worktrees go by the recency rule.",
+            "Couldn't read Codex's thread list ({}), so sparekit can't tell which worktrees its \
+             open threads use: none is offered for removal.",
             crate::util::tilde(&db)
         ));
+        h.unread.push("Codex's thread list couldn't be read".into());
         return;
     };
     h.codex.state = "read".into();

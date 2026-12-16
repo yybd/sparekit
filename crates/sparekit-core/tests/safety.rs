@@ -1,0 +1,282 @@
+//! The cases from the review of 2026-12-16, kept as tests. Each builds its own throwaway
+//! repo and state folder in a temp dir. No real repo is touched.
+
+use sparekit_core::{remove, remove_approved, removed, restore, scan, Config, ScanReport};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use tempfile::TempDir;
+
+struct Fx {
+    _tmp: TempDir,
+    root: PathBuf,
+    repo: PathBuf,
+    cfg: Config,
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+fn commit(dir: &Path, file: &str, text: &str) {
+    fs::write(dir.join(file), text).unwrap();
+    git(dir, &["add", file]);
+    git(dir, &["commit", "-q", "-m", "edit"]);
+}
+
+fn fx(ignore: &str) -> Fx {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(tmp.path()).unwrap();
+    let root = base.join("root");
+    let repo = root.join("proj");
+    fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    commit(&repo, ".gitignore", ignore);
+    let cfg = Config::isolated(base.join("state"));
+    Fx { _tmp: tmp, root, repo, cfg }
+}
+
+impl Fx {
+    fn add(&self, name: &str) -> PathBuf {
+        let p = self.repo.join(".claude/worktrees").join(name);
+        git(&self.repo, &["worktree", "add", "-q", "-b", name, p.to_str().unwrap()]);
+        p
+    }
+    fn scan(&self) -> ScanReport {
+        scan(&self.cfg, std::slice::from_ref(&self.root)).unwrap()
+    }
+    fn id(&self, p: &Path) -> String {
+        self.scan().worktrees.iter().find(|w| w.path == p).expect("in the scan").id.clone()
+    }
+    fn log(&self) -> PathBuf {
+        self.cfg.state_dir.join("log.jsonl")
+    }
+}
+
+// Finding 3: a scan between the preview and the answer must not move the approval.
+
+#[test]
+fn an_approval_holds_only_for_what_was_shown() {
+    let f = fx("node_modules/\n");
+    let wt = f.add("shown");
+    let id = f.id(&wt);
+    let preview = remove(&f.cfg, std::slice::from_ref(&id), true, "test").unwrap();
+    assert_eq!(preview.results[0].outcome, "would-remove");
+    let token = preview.results[0].token.clone().expect("a dry run gives a token");
+
+    // The worktree moves on, and a new scan makes that the state `remove` compares with.
+    commit(&wt, "later.txt", "later\n");
+    f.scan();
+    let plain = remove(&f.cfg, std::slice::from_ref(&id), true, "test").unwrap();
+    assert_eq!(plain.results[0].outcome, "would-remove", "the new scan alone would allow it");
+
+    let rep = remove_approved(&f.cfg, &[(id.clone(), token)], "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused");
+    assert!(rep.results[0].reason.as_deref().unwrap().contains("changed since you were asked"));
+    assert!(wt.exists());
+
+    // Asked again about what is there now, it goes.
+    let token = plain.results[0].token.clone().unwrap();
+    let rep = remove_approved(&f.cfg, &[(id, token)], "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
+}
+
+#[test]
+fn an_approval_does_not_cover_a_file_that_appeared_later() {
+    let f = fx("node_modules/\n.env\n");
+    let wt = f.add("env-later");
+    let id = f.id(&wt);
+    let token = remove(&f.cfg, std::slice::from_ref(&id), true, "test").unwrap().results[0].token.clone().unwrap();
+    fs::write(wt.join(".env"), "TOKEN=x\n").unwrap();
+    f.scan();
+    let rep = remove_approved(&f.cfg, &[(id, token)], "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused", "the user wasn't told about .env");
+    assert!(wt.join(".env").is_file());
+}
+
+#[test]
+fn a_made_up_token_removes_nothing() {
+    let f = fx("node_modules/\n");
+    let wt = f.add("guess");
+    let id = f.id(&wt);
+    for t in ["", "0000000000000000"] {
+        let rep = remove_approved(&f.cfg, &[(id.clone(), t.to_string())], "test").unwrap();
+        assert_eq!(rep.results[0].outcome, "refused");
+    }
+    assert!(wt.exists());
+}
+
+// Finding 4: no line in the log, no removal.
+
+#[test]
+fn a_log_that_cannot_be_written_stops_the_removal() {
+    let f = fx("node_modules/\n.env\n");
+    let wt = f.add("nolog");
+    fs::write(wt.join(".env"), "TOKEN=x\n").unwrap();
+    let id = f.id(&wt);
+    fs::create_dir_all(f.log()).unwrap(); // a folder where the log file should be
+
+    let rep = remove(&f.cfg, std::slice::from_ref(&id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused");
+    assert!(rep.results[0].reason.as_deref().unwrap().contains("log can't be written"));
+    assert!(wt.join(".env").is_file(), "nothing was removed");
+    let saved = f.cfg.state_dir.join("saved");
+    assert!(!saved.exists() || fs::read_dir(&saved).unwrap().next().is_none(), "no copy is left behind");
+}
+
+#[test]
+fn a_removal_cut_off_before_its_result_was_logged_can_still_be_restored() {
+    let f = fx("node_modules/\n.env\n");
+    let wt = f.add("cut");
+    fs::write(wt.join(".env"), "TOKEN=x\n").unwrap();
+    let id = f.id(&wt);
+    let rep = remove(&f.cfg, std::slice::from_ref(&id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
+
+    // As if sparekit died right after `git worktree remove`: only the first line is there.
+    let log = fs::read_to_string(f.log()).unwrap();
+    let first: Vec<&str> = log.lines().filter(|l| l.contains("\"outcome\":\"removing\"")).collect();
+    assert_eq!(first.len(), 1, "the intent is written before the removal: {log}");
+    fs::write(f.log(), format!("{}\n", first[0])).unwrap();
+
+    let list = removed(&f.cfg).unwrap();
+    assert_eq!(list.len(), 1);
+    assert!(list[0].restorable && list[0].partly.is_none(), "{:?}", list[0]);
+    let back = restore(&f.cfg, std::slice::from_ref(&id), "test").unwrap();
+    assert_eq!(back[0].outcome, "restored", "{:?}", back[0].reason);
+    assert_eq!(fs::read_to_string(wt.join(".env")).unwrap(), "TOKEN=x\n");
+    assert!(removed(&f.cfg).unwrap().is_empty());
+}
+
+#[test]
+fn an_intent_whose_worktree_is_still_there_is_not_a_removal() {
+    let f = fx("node_modules/\n");
+    let wt = f.add("stayed");
+    let id = f.id(&wt);
+    let line = serde_json::json!({
+        "op": "x-1", "time": "2026-01-01T00:00:00Z", "id": id, "kind": "worktree",
+        "outcome": "removing", "path": wt, "repo": f.repo, "branch": "stayed",
+    });
+    fs::create_dir_all(&f.cfg.state_dir).unwrap();
+    fs::write(f.log(), format!("{line}\n")).unwrap();
+    assert!(removed(&f.cfg).unwrap().is_empty());
+}
+
+// Finding 5: restore never says "restored" when the copied-out files didn't come back.
+
+#[test]
+fn restore_says_so_when_the_copy_is_gone() {
+    let f = fx("node_modules/\n.env\n");
+    let wt = f.add("lost");
+    fs::write(wt.join(".env"), "TOKEN=x\n").unwrap();
+    let id = f.id(&wt);
+    let rep = remove(&f.cfg, std::slice::from_ref(&id), false, "test").unwrap();
+    let saved = rep.results[0].saved.clone().expect("a copy");
+    fs::rename(&saved, saved.with_extension("moved")).unwrap();
+
+    let list = removed(&f.cfg).unwrap();
+    assert!(list[0].restorable);
+    assert!(list[0].partly.as_deref().unwrap().contains("is gone"), "{:?}", list[0].partly);
+
+    let back = restore(&f.cfg, std::slice::from_ref(&id), "test").unwrap();
+    assert_eq!(back[0].outcome, "restored-partly");
+    assert!(back[0].reason.as_deref().unwrap().contains("don't come back"));
+    assert!(wt.join(".gitignore").is_file() && !wt.join(".env").exists());
+}
+
+#[test]
+fn restore_says_so_when_part_of_the_copy_is_gone() {
+    let f = fx("node_modules/\n.env\nlocal/\n");
+    let wt = f.add("short");
+    fs::write(wt.join(".env"), "TOKEN=x\n").unwrap();
+    fs::create_dir_all(wt.join("local")).unwrap();
+    fs::write(wt.join("local/a.txt"), "a\n").unwrap();
+    fs::write(wt.join("local/b.txt"), "b\n").unwrap();
+    let id = f.id(&wt);
+    let rep = remove(&f.cfg, std::slice::from_ref(&id), false, "test").unwrap();
+    let saved = rep.results[0].saved.clone().unwrap();
+    fs::remove_file(saved.join("local/b.txt")).unwrap();
+
+    let back = restore(&f.cfg, std::slice::from_ref(&id), "test").unwrap();
+    assert_eq!(back[0].outcome, "restored-partly");
+    assert!(back[0].reason.as_deref().unwrap().contains("only 2 of the 3"), "{:?}", back[0].reason);
+    assert!(wt.join("local/a.txt").is_file() && !wt.join("local/b.txt").exists());
+}
+
+// Finding 1: a folder's name doesn't prove that a build brings back what is in it.
+
+#[test]
+fn a_local_file_in_a_build_folder_is_copied_out_and_comes_back() {
+    let f = fx("build/\n");
+    let wt = f.add("buildenv");
+    fs::create_dir_all(wt.join("build/obj")).unwrap();
+    fs::write(wt.join("build/.env"), "TOKEN=x\n").unwrap();
+    fs::write(wt.join("build/obj/main.o"), "o").unwrap();
+
+    let r = f.scan();
+    let w = r.worktrees.iter().find(|w| w.path == wt).unwrap();
+    assert_eq!(w.ignored_other, vec!["build/.env".to_string()]);
+    assert!(w.removable && w.keeps_copy, "{:?}", w.blockers);
+
+    let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
+    let saved = rep.results[0].saved.clone().expect("a copy");
+    assert_eq!(fs::read_to_string(saved.join("build/.env")).unwrap(), "TOKEN=x\n");
+    assert!(!saved.join("build/obj").exists(), "build output isn't copied");
+
+    let back = restore(&f.cfg, std::slice::from_ref(&w.id), "test").unwrap();
+    assert_eq!(back[0].outcome, "restored", "{:?}", back[0].reason);
+    assert_eq!(fs::read_to_string(wt.join("build/.env")).unwrap(), "TOKEN=x\n");
+}
+
+#[test]
+fn a_build_folder_that_cannot_be_read_keeps_the_worktree() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fx("build/\n");
+    let wt = f.add("closed");
+    fs::create_dir_all(wt.join("build/shut")).unwrap();
+    fs::write(wt.join("build/shut/x.o"), "o").unwrap();
+    fs::write(wt.join("build/seen.o"), "o").unwrap(); // git lists a folder only if it sees a file in it
+    fs::set_permissions(wt.join("build/shut"), fs::Permissions::from_mode(0o000)).unwrap();
+    let r = f.scan();
+    let w = r.worktrees.iter().find(|w| w.path == wt).unwrap().clone();
+    fs::set_permissions(wt.join("build/shut"), fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(!w.removable, "{:?} {:?} {:?}", w.blockers, w.ignored_other, w.errors);
+    assert!(w.blockers.iter().any(|b| b.contains("couldn't read all of")), "{:?}", w.blockers);
+}
+
+// Finding 2: a record of sessions that is there and can't be read keeps every worktree.
+
+#[test]
+fn an_unknown_registry_version_keeps_the_worktree_however_old() {
+    let mut f = fx("node_modules/\n");
+    let wt = f.add("unknown");
+    let desktop = f.root.parent().unwrap().join("desktop");
+    fs::create_dir_all(&desktop).unwrap();
+    fs::write(desktop.join("git-worktrees.json"), r#"{"schemaVersion": 99, "worktrees": {}}"#).unwrap();
+    f.cfg.claude_desktop_dir = Some(desktop.clone());
+
+    let r = f.scan();
+    let w = r.worktrees.iter().find(|w| w.path == wt).unwrap();
+    assert!(!w.removable);
+    assert!(w.blockers.iter().any(|b| b.contains("format sparekit doesn't read")), "{:?}", w.blockers);
+    let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused");
+    assert!(wt.exists());
+
+    // Broken JSON is the same; no registry at all is a machine without the app.
+    fs::write(desktop.join("git-worktrees.json"), "{").unwrap();
+    assert!(!f.scan().worktrees[0].removable);
+    fs::remove_file(desktop.join("git-worktrees.json")).unwrap();
+    let r = f.scan();
+    assert!(r.worktrees[0].removable, "{:?}", r.worktrees[0].blockers);
+}

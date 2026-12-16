@@ -35,6 +35,18 @@ pub fn save(state_dir: &Path, id: &str, stamp: u64, root: &Path, paths: &[String
     }
 }
 
+/// How many files and links a saved folder holds. What can't be read counts as missing.
+pub fn count_files(dir: &Path) -> usize {
+    let Ok(rd) = fs::read_dir(dir) else { return 0 };
+    rd.flatten()
+        .map(|e| match fs::symlink_metadata(e.path()) {
+            Ok(m) if m.is_dir() => count_files(&e.path()),
+            Ok(_) => 1,
+            Err(_) => 0,
+        })
+        .sum()
+}
+
 /// Copy a saved folder's contents back into `root`, never over a file that is there.
 /// Returns how many were put back and how many were skipped because something was there.
 pub fn put_back(saved: &Path, root: &Path) -> Result<(usize, usize), String> {
@@ -44,7 +56,8 @@ pub fn put_back(saved: &Path, root: &Path) -> Result<(usize, usize), String> {
     while let Some(rel) = stack.pop() {
         let from = saved.join(&rel);
         let rd = fs::read_dir(&from).map_err(|e| format!("can't read {}: {e}", from.display()))?;
-        for e in rd.flatten() {
+        for e in rd {
+            let e = e.map_err(|e| format!("can't read {}: {e}", from.display()))?;
             let rel = rel.join(e.file_name());
             let to = root.join(&rel);
             let m = fs::symlink_metadata(e.path()).map_err(|e| e.to_string())?;
@@ -76,12 +89,20 @@ fn copy_tree(from: &Path, to: &Path, keep_existing: bool) -> Result<(), String> 
         symlink(&target, to).map_err(|e| format!("can't link {}: {e}", to.display()))
     } else if ft.is_dir() {
         fs::create_dir_all(to).map_err(|e| format!("can't create {}: {e}", to.display()))?;
-        for e in fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
+        for e in fs::read_dir(from).map_err(|e| e.to_string())? {
+            // An entry that can't be read is a file that wouldn't be copied.
+            let e = e.map_err(|e| format!("can't read {}: {e}", from.display()))?;
             copy_tree(&e.path(), &to.join(e.file_name()), keep_existing)?;
         }
         Ok(())
     } else if ft.is_file() {
-        fs::copy(from, to).map(|_| ()).map_err(|e| format!("can't copy {}: {e}", from.display()))
+        let n = fs::copy(from, to).map_err(|e| format!("can't copy {}: {e}", from.display()))?;
+        // The copy is all that is left of the file once the worktree goes.
+        let there = fs::metadata(to).map(|m| m.len()).map_err(|e| format!("can't read {}: {e}", to.display()))?;
+        if n != m.len() || there != m.len() {
+            return Err(format!("the copy of {} came out short", from.display()));
+        }
+        Ok(())
     } else {
         Ok(()) // sockets and fifos: nothing to keep
     }

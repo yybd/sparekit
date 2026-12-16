@@ -2,6 +2,10 @@
 //! ids from the last scan only, a fresh recheck right before each removal,
 //! `git worktree remove` without `--force`, one removal at a time, everything logged,
 //! and freed space measured as free space before and after.
+//!
+//! Two more, from the review of 2026-12-16: nothing is removed unless the log took a line
+//! saying it is about to be (so `restore` always knows), and an approval holds only for
+//! the state the user was shown (a token), whatever scan came in between.
 
 use crate::classify::{classify, Ctx};
 use crate::config::Config;
@@ -39,6 +43,32 @@ pub struct ItemResult {
     /// (from, to) for each move to the Trash, so restore can move it back.
     #[serde(skip)]
     pub moves: Vec<(PathBuf, PathBuf)>,
+    /// What a dry run saw. `remove_approved` removes only if a fresh look gives the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    /// Ties the log's "removing" line to the line with the result.
+    #[serde(skip)]
+    pub op: Option<String>,
+    #[serde(skip)]
+    pub saved_files: Option<usize>,
+}
+
+/// FNV-1a over the parts, so a token says nothing about what it was made from.
+fn token_of(parts: &[&str]) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in parts.iter().flat_map(|p| p.bytes().chain(std::iter::once(0))) {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+const CHANGED_SINCE_ASKED: &str = "changed since you were asked about it: look at it again";
+const NO_LOG: &str = "the log can't be written, so restore couldn't know about it; nothing was removed";
+
+fn new_op(id: &str) -> String {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{id}-{nanos}")
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -51,6 +81,18 @@ pub struct RemoveReport {
 
 /// Remove worktrees and other items by id from the last scan. `via` names the surface, for the log.
 pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<RemoveReport, String> {
+    let list: Vec<(String, Option<String>)> = ids.iter().map(|i| (i.clone(), None)).collect();
+    run(cfg, &list, dry_run, via)
+}
+
+/// Remove what the user approved: each (id, token) from a dry run they were shown. An item
+/// that no longer gives that token is refused, even when a newer scan would allow it.
+pub fn remove_approved(cfg: &Config, approved: &[(String, String)], via: &str) -> Result<RemoveReport, String> {
+    let list: Vec<(String, Option<String>)> = approved.iter().map(|(i, t)| (i.clone(), Some(t.clone()))).collect();
+    run(cfg, &list, false, via)
+}
+
+fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str) -> Result<RemoveReport, String> {
     let state = State::new(&cfg.state_dir);
     let _lock = state.try_lock()?;
     let scan = state.load_scan()?;
@@ -71,8 +113,9 @@ pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<
 
     let mut results = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    for id in ids {
+    for (id, want) in ids {
         let id = id.trim().to_string();
+        let want = want.as_deref();
         let mut r = ItemResult {
             id: id.clone(),
             path: None,
@@ -83,6 +126,9 @@ pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<
             trashed: vec![],
             saved: None,
             moves: vec![],
+            token: None,
+            op: None,
+            saved_files: None,
         };
         if !seen.insert(id.clone()) {
             r.reason = Some("listed twice".into());
@@ -90,7 +136,7 @@ pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<
             continue;
         }
         if let Some(old) = scan.items.iter().find(|i| i.id == id) {
-            remove_item(&recheck_cfg, &state, dry_run, via, old, &mut r);
+            remove_item(&recheck_cfg, &state, dry_run, via, old, want, &mut r);
             results.push(r);
             continue;
         }
@@ -145,6 +191,20 @@ pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<
             continue;
         }
 
+        let token = token_of(&[
+            &id,
+            &fresh.head,
+            fresh.branch.as_deref().unwrap_or(""),
+            &fresh.repo.to_string_lossy(),
+            &fresh.ignored_other.join("\n"),
+        ]);
+        if want.is_some_and(|w| w != token) {
+            r.reason = Some(CHANGED_SINCE_ASKED.into());
+            log(&state, dry_run, &r, via, Some(old));
+            results.push(r);
+            continue;
+        }
+        r.token = Some(token);
         if dry_run {
             r.outcome = "would-remove".into();
             results.push(r);
@@ -160,7 +220,10 @@ pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<
                 continue;
             }
             match crate::saved::save(&cfg.state_dir, &id, now_secs(), &old.path, &fresh.ignored_other) {
-                Ok(d) => r.saved = Some(d),
+                Ok(d) => {
+                    r.saved_files = Some(crate::saved::count_files(&d));
+                    r.saved = Some(d);
+                }
                 Err(e) => {
                     r.reason = Some(format!("couldn't copy its git-ignored files first: {e}"));
                     log(&state, dry_run, &r, via, Some(old));
@@ -169,6 +232,21 @@ pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<
                 }
             }
         }
+
+        // Say it first: a removal the log doesn't know is one restore can't undo.
+        r.op = Some(new_op(&id));
+        r.outcome = "removing".into();
+        if let Err(e) = try_log(&state, &r, via, Some(old)) {
+            eprintln!("sparekit: {e}");
+            r.outcome = "refused".into();
+            r.reason = Some(NO_LOG.into());
+            if let Some(d) = r.saved.take() {
+                let _ = std::fs::remove_dir_all(d);
+            }
+            results.push(r);
+            continue;
+        }
+        r.outcome = "refused".into();
 
         let before = free_bytes(&old.repo);
         let path = old.path.to_string_lossy().into_owned();
@@ -205,7 +283,7 @@ pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<
 /// The same rules for a simulator, emulator, runtime or image: kept by the scan means
 /// refused; a fresh look must find it unchanged and still removable; the removal command
 /// comes from that fresh look, never from the saved scan.
-fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item, r: &mut ItemResult) {
+fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item, want: Option<&str>, r: &mut ItemResult) {
     r.path = old.path.clone();
     r.size_bytes = old.size_bytes;
     if !old.removable {
@@ -235,10 +313,27 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item
         log_item(state, dry_run, r, via, old);
         return;
     }
+    let place = fresh.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let token = token_of(&[&fresh.id, &fresh.kind, &fresh.key, &place, &fresh.fingerprint, &fresh.method]);
+    if want.is_some_and(|w| w != token) {
+        r.reason = Some(CHANGED_SINCE_ASKED.into());
+        log_item(state, dry_run, r, via, old);
+        return;
+    }
+    r.token = Some(token);
     if dry_run {
         r.outcome = "would-remove".into();
         return;
     }
+    r.op = Some(new_op(&r.id));
+    r.outcome = "removing".into();
+    if let Err(e) = try_log_item(state, r, via, old) {
+        eprintln!("sparekit: {e}");
+        r.outcome = "refused".into();
+        r.reason = Some(NO_LOG.into());
+        return;
+    }
+    r.outcome = "refused".into();
     let probe = old
         .path
         .as_ref()
@@ -269,7 +364,14 @@ fn log_item(state: &State, dry_run: bool, r: &ItemResult, via: &str, it: &Item) 
     if dry_run {
         return;
     }
+    if let Err(e) = try_log_item(state, r, via, it) {
+        eprintln!("sparekit: {e}");
+    }
+}
+
+fn try_log_item(state: &State, r: &ItemResult, via: &str, it: &Item) -> Result<(), String> {
     let entry = json!({
+        "op": r.op,
         "time": iso(now_secs()),
         "via": via,
         "id": r.id,
@@ -285,17 +387,24 @@ fn log_item(state: &State, dry_run: bool, r: &ItemResult, via: &str, it: &Item) 
         "size_bytes": r.size_bytes,
         "freed_bytes": r.freed_bytes,
     });
-    if let Err(e) = state.append_log(&entry) {
-        eprintln!("sparekit: {e}");
-    }
+    state.append_log(&entry)
 }
 
 fn log(state: &State, dry_run: bool, r: &ItemResult, via: &str, w: Option<&crate::model::Worktree>) {
     if dry_run {
         return; // The log records what was done, not what was looked at.
     }
+    // A result that can't be written is still on record as "removing"; say so.
+    if let Err(e) = try_log(state, r, via, w) {
+        eprintln!("sparekit: {e}");
+    }
+}
+
+fn try_log(state: &State, r: &ItemResult, via: &str, w: Option<&crate::model::Worktree>) -> Result<(), String> {
     let now = now_secs();
     let entry = json!({
+        "op": r.op,
+        "saved_files": r.saved_files,
         "time": iso(now),
         "via": via,
         "id": r.id,
@@ -310,8 +419,5 @@ fn log(state: &State, dry_run: bool, r: &ItemResult, via: &str, w: Option<&crate
         "size_bytes": r.size_bytes,
         "freed_bytes": r.freed_bytes,
     });
-    // A log that can't be written must not hide a removal that happened; report it.
-    if let Err(e) = state.append_log(&entry) {
-        eprintln!("sparekit: {e}");
-    }
+    state.append_log(&entry)
 }

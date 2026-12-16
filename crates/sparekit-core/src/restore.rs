@@ -32,6 +32,12 @@ pub struct Removed {
     pub head: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saved: Option<PathBuf>,
+    /// How many files were copied out before the removal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_files: Option<u64>,
+    /// Why it can only come back in part: the copy of its git-ignored files is gone or short.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partly: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moves: Vec<(PathBuf, PathBuf)>,
     /// Whether restore can bring it back now, and if not, why.
@@ -43,7 +49,7 @@ pub struct Removed {
 #[derive(Clone, Debug, Serialize)]
 pub struct RestoreResult {
     pub id: String,
-    /// restored, refused or failed.
+    /// restored, restored-partly (the reason says what is missing), refused or failed.
     pub outcome: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
@@ -71,7 +77,16 @@ pub fn removed(cfg: &Config) -> Result<Vec<Removed>, String> {
         .filter_map(|e| Some((s(e, "id")?, s(e, "removed_at")?)))
         .collect();
     let mut out = Vec::new();
-    for e in entries.iter().filter(|e| s(e, "outcome").as_deref() == Some("removed")) {
+    // A "removing" line with no result after it: sparekit stopped in the middle, or the
+    // result couldn't be written. If the worktree is gone, it was removed.
+    let unfinished = |e: &Value| {
+        let Some(op) = s(e, "op") else { return false };
+        s(e, "outcome").as_deref() == Some("removing")
+            && s(e, "kind").as_deref() == Some("worktree")
+            && !entries.iter().any(|x| s(x, "op").as_deref() == Some(&op) && s(x, "outcome").as_deref() != Some("removing"))
+            && s(e, "path").is_some_and(|p| fs::symlink_metadata(p).is_err())
+    };
+    for e in entries.iter().filter(|e| s(e, "outcome").as_deref() == Some("removed") || unfinished(e)) {
         let (Some(id), Some(time)) = (s(e, "id"), s(e, "time")) else { continue };
         if restored.contains(&(id.clone(), time.clone())) {
             continue;
@@ -94,16 +109,29 @@ pub fn removed(cfg: &Config) -> Result<Vec<Removed>, String> {
             branch: s(e, "branch"),
             head: s(e, "head"),
             saved: s(e, "saved").map(PathBuf::from),
+            saved_files: e.get("saved_files").and_then(Value::as_u64),
+            partly: None,
             moves,
             restorable: false,
             why_not: None,
         };
         r.why_not = why_not(&r);
+        r.partly = missing_copy(&r);
         r.restorable = r.why_not.is_none();
         out.push(r);
     }
     out.reverse();
     Ok(out)
+}
+
+/// What of the copied-out files is no longer there to put back.
+fn missing_copy(r: &Removed) -> Option<String> {
+    let saved = r.saved.as_ref()?;
+    if !saved.is_dir() {
+        return Some(format!("the copy of its git-ignored files is gone from {}, so they don't come back", tilde(saved)));
+    }
+    let (have, had) = (crate::saved::count_files(saved) as u64, r.saved_files?);
+    (have < had).then(|| format!("only {have} of the {had} git-ignored files copied to {} are still there", tilde(saved)))
 }
 
 fn why_not(r: &Removed) -> Option<String> {
@@ -168,18 +196,26 @@ pub fn restore(cfg: &Config, ids: &[String], via: &str) -> Result<Vec<RestoreRes
             out.push(res);
             continue;
         }
+        // Looked at before anything is put back: afterwards the copy is used up.
+        let partly = missing_copy(r);
         let done = if r.kind == "worktree" { restore_worktree(r, &mut res.notes) } else { restore_moves(r) };
         match done {
-            Ok(()) => res.outcome = "restored".into(),
+            Ok(()) => match &partly {
+                None => res.outcome = "restored".into(),
+                Some(p) => {
+                    res.outcome = "restored-partly".into();
+                    res.reason = Some(p.clone());
+                }
+            },
             Err(e) => {
                 res.outcome = "failed".into();
                 res.reason = Some(e);
             }
         }
-        if res.outcome == "restored" {
+        if res.outcome.starts_with("restored") {
             let entry = json!({
                 "time": iso(now_secs()), "via": via, "id": r.id, "outcome": "restored",
-                "removed_at": r.time, "kind": r.kind, "path": r.path, "notes": res.notes,
+                "removed_at": r.time, "kind": r.kind, "path": r.path, "notes": res.notes, "partly": partly,
             });
             if let Err(e) = state.append_log(&entry) {
                 eprintln!("sparekit: {e}");

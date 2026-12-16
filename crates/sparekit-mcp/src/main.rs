@@ -9,7 +9,7 @@
 
 use serde_json::{json, Value};
 use sparekit_core::util::{human, human_mem, tilde};
-use sparekit_core::{fact_en, kind_en, remove, scan, stop, web, Config, ScanReport, State};
+use sparekit_core::{fact_en, kind_en, remove, remove_approved, scan, stop, web, Config, ScanReport, State};
 use std::io::{BufRead, Lines, StdinLock, Write};
 use std::path::PathBuf;
 
@@ -271,8 +271,11 @@ impl Server {
             Err(e) => return text(format!("Couldn't ask the user ({e}). Nothing was removed."), true),
         }
 
-        let chosen: Vec<String> = ok.iter().map(|r| r.id.clone()).collect();
-        match remove(&self.cfg, &chosen, false, "mcp") {
+        // Only what the user was just shown: an item that changed while they were asked
+        // is refused, whatever a newer scan says.
+        let chosen: Vec<(String, String)> =
+            ok.iter().map(|r| (r.id.clone(), r.token.clone().unwrap_or_default())).collect();
+        match remove_approved(&self.cfg, &chosen, "mcp") {
             Ok(rep) => {
                 let mut t: Vec<String> = rep
                     .results
@@ -365,7 +368,11 @@ impl Server {
                                 r.time,
                                 sparekit_core::kind_en(&r.kind),
                                 r.path.as_deref().map(tilde).unwrap_or_default(),
-                                r.why_not.as_deref().map(|w| format!("can't come back ({w})")).unwrap_or("can come back".into())
+                                match (&r.why_not, &r.partly) {
+                                    (Some(w), _) => format!("can't come back ({w})"),
+                                    (None, Some(p)) => format!("can come back in part ({p})"),
+                                    (None, None) => "can come back".into(),
+                                }
                             )
                         })
                         .collect::<Vec<_>>()

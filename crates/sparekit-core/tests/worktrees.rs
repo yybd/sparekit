@@ -406,7 +406,7 @@ fn archived_desktop_session_releases_its_worktree() {
 }
 
 #[test]
-fn unknown_registry_schema_falls_back_to_recency() {
+fn unknown_registry_schema_keeps_the_worktree() {
     let mut f = fx();
     let wt = f.add("future");
     desktop(&mut f, 3, &wt, true);
@@ -586,7 +586,7 @@ fn an_open_codex_thread_holds_its_worktree_and_an_archived_one_does_not() {
 }
 
 #[test]
-fn an_unreadable_codex_record_is_reported_and_holds_nothing() {
+fn an_unreadable_codex_record_is_reported_and_keeps_every_worktree() {
     let mut f = fx();
     let wt = f.add("codex-x");
     let codex = f.tmp.path().join("codex");
@@ -596,5 +596,8 @@ fn an_unreadable_codex_record_is_reported_and_holds_nothing() {
     let r = f.scan();
     assert_eq!(r.scope.codex.state, "unreadable");
     assert!(r.notes.iter().chain(&r.other_notes).any(|n| n.contains("Codex")), "{:?} {:?}", r.notes, r.other_notes);
-    assert!(find(&r, &wt).removable);
+    // A thread in it may work in this worktree: what couldn't be checked counts as in use.
+    let w = find(&r, &wt);
+    assert!(!w.removable);
+    assert!(w.blockers.iter().any(|b| b.contains("Codex's thread list couldn't be read")), "{:?}", w.blockers);
 }
