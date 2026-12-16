@@ -1482,7 +1482,8 @@ function act(ids, stop) {
 window.sparekitSays = v => {
   says = v;
   if (v.state === "done" && v.verb !== "restore") for (const id of v.done) gone.add(id);
-  if (v.state === "done" && v.verb === "restore") load();
+  // The receipt of what was just done is in the history: fetch it now, not at the next poll.
+  if (v.state === "done") load();
   if (data) { dropGone(data.report); render(); }
 };
 // What went stays out of the list until a scan made after it.
