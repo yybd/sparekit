@@ -82,12 +82,14 @@ fn judge(cfg: &Config, now: u64, open: &Result<Vec<CwdProc>, String>, it: &mut I
     it.last_used = paths.iter().filter_map(|p| last_used(p, 6)).max();
     if let Some(last) = it.last_used {
         let d = now.saturating_sub(last) / 86_400;
-        if cfg.recent_days > 0 && d < cfg.recent_days as u64 {
-            it.blockers.push(Fact::new("recent", &[("days", d.to_string()), ("limit", cfg.recent_days.to_string())]));
+        let limit = cfg.model_idle_days.max(cfg.recent_days) as u64;
+        if d < limit {
+            it.blockers.push(Fact::new("recent", &[("days", d.to_string()), ("limit", limit.to_string())]));
         }
     }
     it.fingerprint = format!("{:?}|{}", it.last_used, paths.len());
     it.loses.push(f("downloaded_only"));
+    it.loses.push(f("model_setup"));
     it.method = "trash".into();
     it.facts.push(f("trash_note"));
     if !cfg.trash_dir.as_ref().is_some_and(|d| d.is_dir()) {

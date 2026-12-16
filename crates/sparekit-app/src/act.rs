@@ -9,7 +9,7 @@
 use crate::words::{self, Words};
 use serde_json::{json, Value};
 use sparekit_core::util::{human, human_mem, tilde};
-use sparekit_core::{fact_en, remove, remove_approved, stop, Config, Item, ScanReport, State, Worktree};
+use sparekit_core::{fact_en, remove, remove_approved, stop, stop_approved, Config, Item, ScanReport, State, Worktree};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use tauri::{AppHandle, Manager, Url};
 
@@ -116,7 +116,7 @@ fn check(cfg: &Config, req: &Request) -> Result<(Vec<Approved>, Vec<Value>), Str
             .collect(),
         Verb::Stop => stop(cfg, &req.ids, true, "app")?
             .into_iter()
-            .map(|r| (r.id, r.outcome == "would-stop", r.reason, None))
+            .map(|r| (r.id, r.outcome == "would-stop", r.reason, r.token))
             .collect(),
     };
     let (ok, kept): (Vec<_>, Vec<_>) = all.into_iter().partition(|r| r.1);
@@ -132,17 +132,16 @@ struct Done {
 }
 
 fn act(cfg: &Config, verb: Verb, id: &str, token: Option<&str>) -> Result<Done, String> {
-    let ids = [id.to_string()];
+    // No token is no approval: a dry run always gives one.
+    let token = token.ok_or("couldn't tie the answer to what was shown")?;
     let (outcome, reason, done) = match verb {
         Verb::Remove => {
-            // No token is no approval: a dry run always gives one.
-            let token = token.ok_or("couldn't tie the answer to what was shown")?;
             let r = remove_approved(cfg, &[(id.to_string(), token.to_string())], "app")?.results.remove(0);
             let d = Done { freed: r.freed_bytes.unwrap_or(0), trashed: !r.trashed.is_empty() };
             (r.outcome, r.reason, d)
         }
         Verb::Stop => {
-            let r = stop(cfg, &ids, false, "app")?.remove(0);
+            let r = stop_approved(cfg, &[(id.to_string(), token.to_string())], "app")?.remove(0);
             (r.outcome, r.reason, Done { freed: 0, trashed: false })
         }
     };

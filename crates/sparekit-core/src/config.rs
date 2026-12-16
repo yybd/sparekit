@@ -72,6 +72,9 @@ pub struct Config {
     pub model_dirs: Vec<(String, PathBuf)>,
     /// Agents' data, shown and never removed: (tool, folder, chats | app | ollama).
     pub ai_data: Vec<(String, PathBuf, String)>,
+    /// A downloaded model is kept this long after its files were last read. Longer than
+    /// `recent_days`: a tool can be set up to use a model and not touch it for weeks.
+    pub model_idle_days: u32,
     /// From the user's settings: paths that are never offered, whatever else says.
     pub keep: Vec<PathBuf>,
     /// From the settings: more names of files in build folders that no build makes.
@@ -197,6 +200,7 @@ impl Config {
             .iter()
             .map(|(t, p, w)| (t.to_string(), home.join(p), w.to_string()))
             .collect(),
+            model_idle_days: 30,
             keep: vec![],
             local_files: vec![],
             roots: vec![],
@@ -243,6 +247,7 @@ impl Config {
             ai: false,
             model_dirs: vec![],
             ai_data: vec![],
+            model_idle_days: 0,
             keep: vec![],
             local_files: vec![],
             roots: vec![],

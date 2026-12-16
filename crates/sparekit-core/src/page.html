@@ -452,7 +452,7 @@ const T = {
     f_wt_build_unreadable: "couldn't read all of {dir}, which may hold files no build brings back",
     f_kept_by_you: "your settings always keep {path}",
     yoursTitle: "The rules, and what you changed",
-    y_recent_days: "A worktree no session record covers is kept for {v} {unit} after it was last touched.",
+    y_recent_days: "A worktree no session record covers, a simulator, an emulator or a tool version is kept for {v} {unit} after it was last used.",
     y_worktree_build_days: "Build folders in a worktree that stays are kept until it has been quiet for {v} {unit}.",
     y_build_stale_days: "A repo's build folders are kept until nobody has worked in it for {v} {unit}.",
     y_min_process_hours: "A forgotten process is kept until it has run for {v} {unit}.",
@@ -523,6 +523,9 @@ const T = {
     f_vm_computer: "the whole machine: its system, its apps and every file in it",
     f_vm_report_only: "sparekit doesn't remove virtual machines: the {tool} disk holds every image, container and volume",
     f_downloaded_only: "nothing of yours: only downloaded files",
+    f_model_setup: "a tool set up to use this model downloads it again, or fails until you do",
+    f_frees_nothing: "removing it frees nothing: all of it is shared with files that stay (hard links or clones)",
+    y_model_idle_days: "A downloaded model is kept for {v} {unit} after its files were last read.",
     f_device_apps: "the simulator's {n} app(s) and everything they stored: {apps}",
     f_device_empty: "the simulator's settings (it has no apps installed)",
     f_avd_data: "the emulator's data: installed apps, what they stored, its snapshots",
@@ -802,7 +805,7 @@ const T = {
     f_wt_build_unreadable: "לא הצלחנו לקרוא את כל {dir}, וייתכן שיש בה קבצים שבנייה לא מחזירה",
     f_kept_by_you: "ההגדרות שלך שומרות תמיד על {path}",
     yoursTitle: "הכללים, ומה ששינית",
-    y_recent_days: "worktree שאף רישום של סשן לא מכסה נשאר {v} {unit} אחרי שנגעו בו.",
+    y_recent_days: "worktree שאף רישום של סשן לא מכסה, סימולטור, אמולטור או גרסה של כלי נשארים {v} {unit} אחרי השימוש האחרון.",
     y_worktree_build_days: "תיקיות בנייה ב-worktree שנשאר נשמרות עד שעברו {v} {unit} של שקט.",
     y_build_stale_days: "תיקיות בנייה של ריפו נשמרות עד שלא עבדו בו {v} {unit}.",
     y_min_process_hours: "תהליך שנשכח נשאר עד שהוא רץ {v} {unit}.",
@@ -873,6 +876,9 @@ const T = {
     f_vm_computer: "המכונה כולה: המערכת, האפליקציות וכל קובץ שבה",
     f_vm_report_only: "sparekit לא מסיר מכונות וירטואליות: הדיסק של {tool} מחזיק כל image, container ו-volume",
     f_downloaded_only: "שום דבר שלך: רק קבצים שהורדו",
+    f_model_setup: "כלי שמוגדר להשתמש במודל הזה יוריד אותו שוב, או ייכשל עד שתורידו",
+    f_frees_nothing: "ההסרה לא מפנה כלום: כולו משותף עם קבצים שנשארים (hard links או clones)",
+    y_model_idle_days: "מודל שהורד נשאר {v} {unit} אחרי שקראו את הקבצים שלו.",
     f_device_apps: "{n} האפליקציות של הסימולטור וכל מה שהן שמרו: {apps}",
     f_device_empty: "ההגדרות של הסימולטור (אין בו אפליקציות)",
     f_avd_data: "הנתונים של האמולטור: אפליקציות מותקנות, מה שהן שמרו, ה-snapshots שלו",
@@ -1347,7 +1353,7 @@ function itemDetail(i) {
   box.append(el("h2", {}, t(proc ? (i.removable ? "ifStopped" : "ifStoppedWould") : i.removable ? "ifRemoved" : "ifRemovedWould")));
   const kv = el("div", { class: "kv", style: "margin-bottom:10px" });
   const add = (k, v, cls) => kv.append(el("div", {}, t(k)), el("div", cls ? { class: cls } : {}, v));
-  const losesMine = i.loses.some(f => !["downloaded_only", "build_output", "derived_data", "cache_downloads", "proc_state", "proc_device_state"].includes(f.code));
+  const losesMine = i.loses.some(f => !["downloaded_only", "model_setup", "build_output", "derived_data", "cache_downloads", "proc_state", "proc_device_state"].includes(f.code));
   add(proc ? "k_stopLoses" : "loses", i.loses.map(f => el("div", {}, rich(fx(f)))), losesMine ? "lost" : null);
   add(proc ? "k_stopBack" : "comesBackK", rich(fx(i.comes_back)));
   add(proc ? "k_stopHow" : "howK", howText(i));

@@ -1,6 +1,6 @@
 use clap::{Parser, Subcommand};
 use sparekit_core::util::{human, human_mem, tilde};
-use sparekit_core::{fact_en, kind_en, remove, remove_approved, removed, restore, scan, stop, Config, Item, State, Worktree};
+use sparekit_core::{fact_en, kind_en, remove, remove_approved, removed, restore, scan, stop, stop_approved, Config, Item, State, Worktree};
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -212,15 +212,20 @@ fn main() -> ExitCode {
             }
         }
         Cmd::Stop { ids, dry_run, yes, json } => {
-            let mut ids = ids;
-            if !dry_run && !yes {
+            let asked = if !dry_run && !yes {
                 match ask_stop(&cfg, &ids) {
-                    Ok(Some(chosen)) => ids = chosen,
+                    Ok(Some(chosen)) => Some(chosen),
                     Ok(None) => return ExitCode::from(1),
                     Err(e) => return fail(&e),
                 }
-            }
-            let res = match stop(&cfg, &ids, dry_run, "cli") {
+            } else {
+                None
+            };
+            let res = match asked {
+                Some(chosen) => stop_approved(&cfg, &chosen, "cli"),
+                None => stop(&cfg, &ids, dry_run, "cli"),
+            };
+            let res = match res {
                 Ok(r) => r,
                 Err(e) => return fail(&e),
             };
@@ -340,7 +345,7 @@ fn ask(cfg: &Config, ids: &[String]) -> Result<Option<Vec<(String, String)>>, St
 }
 
 /// The same for processes.
-fn ask_stop(cfg: &Config, ids: &[String]) -> Result<Option<Vec<String>>, String> {
+fn ask_stop(cfg: &Config, ids: &[String]) -> Result<Option<Vec<(String, String)>>, String> {
     if !std::io::stdin().is_terminal() {
         return Err("not run from a terminal, so there's no one to ask. \
                     Pass --yes to stop without asking, or --dry-run to look first."
@@ -352,7 +357,9 @@ fn ask_stop(cfg: &Config, ids: &[String]) -> Result<Option<Vec<String>>, String>
     for r in preview {
         if r.outcome == "would-stop" {
             println!("\n{}  {}", r.id, last.summary_id(&r.id).unwrap_or_default().replace('\n', "\n  "));
-            ok.push(r.id);
+            if let Some(t) = r.token {
+                ok.push((r.id, t));
+            }
         } else {
             println!("  left running {}  {}: {}", r.id, r.name, r.reason.as_deref().unwrap_or(""));
         }
@@ -400,7 +407,8 @@ fn status(w: &Worktree) -> &'static str {
 
 fn rule_en(r: &sparekit_core::settings::Rule) -> String {
     let what = match r.key.as_str() {
-        "recent_days" => "a worktree no session record covers is kept after it was last touched for",
+        "recent_days" => "a worktree no session record covers, a simulator or a tool version is kept after its last use for",
+        "model_idle_days" => "a downloaded model is kept after its files were last read for",
         "worktree_build_days" => "build folders in a worktree that stays are kept until it has been quiet for",
         "build_stale_days" => "a repo's build folders are kept until nobody has worked in it for",
         "min_process_hours" => "a forgotten process is kept until it has run for",

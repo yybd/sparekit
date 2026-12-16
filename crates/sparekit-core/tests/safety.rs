@@ -383,3 +383,35 @@ fn settings_that_cannot_be_read_stop_every_removal() {
     assert!(wt.exists());
     assert!(f.scan().settings_error.is_some(), "the scan says so too");
 }
+
+#[test]
+fn a_model_read_three_weeks_ago_is_kept_by_its_own_longer_rule() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path().join("whisper");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("large.pt");
+    fs::write(&file, vec![0u8; 4096]).unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(21 * 86_400);
+    let f = fs::File::options().write(true).open(&file).unwrap();
+    f.set_times(fs::FileTimes::new().set_accessed(old).set_modified(old)).unwrap();
+    drop(f); // An open file keeps the model, rightly.
+    let mut cfg = Config::isolated(t.path().join("state"));
+    cfg.ai = true;
+    cfg.recent_days = 7;
+    cfg.model_dirs = vec![("Whisper".into(), dir.clone())];
+    let root = t.path().join("code");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(t.path().join("trash")).unwrap();
+    cfg.trash_dir = Some(t.path().join("trash"));
+    cfg.min_build_bytes = 1;
+    let model = |cfg: &Config| {
+        let r = scan(cfg, std::slice::from_ref(&root)).unwrap();
+        r.items.iter().find(|i| i.kind == "ai-model").cloned().unwrap_or_else(|| panic!("{:?} {:?}", r.items, r.scope))
+    };
+    assert!(model(&cfg).removable, "seven days alone would offer it: {:?}", model(&cfg).blockers);
+    cfg.model_idle_days = 30;
+    let m = model(&cfg);
+    assert!(!m.removable);
+    assert_eq!(m.blockers[0].code, "recent");
+    assert_eq!(m.blockers[0].args["limit"], "30");
+}

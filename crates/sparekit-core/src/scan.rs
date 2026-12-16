@@ -85,6 +85,12 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             it.blockers.insert(0, crate::model::Fact::new("kept_by_you", &[("path", tilde(k))]));
             it.removable = false;
         }
+        // Measured, and every block of it is shared with files that stay: removing it
+        // costs a rebuild or an install and gives back nothing.
+        if it.removable && it.frees_bytes == Some(0) && it.size_bytes.unwrap_or(0) > 0 {
+            it.blockers.push(crate::model::Fact::new("frees_nothing", &[]));
+            it.removable = false;
+        }
     }
     dev.items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.name.cmp(&b.name)));
 

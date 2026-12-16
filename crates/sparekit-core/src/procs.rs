@@ -503,11 +503,35 @@ pub struct StopResult {
     /// What it took at the scan.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mem_bytes: Option<u64>,
+    /// What a dry run saw, to hand back to `stop_approved`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
 }
 
 /// Stop processes by id from the last scan. Each is judged again right before, and must be
 /// the same process, still with nothing that keeps it.
 pub fn stop(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<Vec<StopResult>, String> {
+    let ids: Vec<(String, Option<String>)> = ids.iter().map(|i| (i.clone(), None)).collect();
+    stop_run(cfg, &ids, dry_run, via)
+}
+
+/// Stop what the user was asked about: each id with the token its dry run gave. A process
+/// that isn't what they were shown any more (another scan ran, it got busy) is left running.
+pub fn stop_approved(cfg: &Config, approved: &[(String, String)], via: &str) -> Result<Vec<StopResult>, String> {
+    let ids: Vec<(String, Option<String>)> = approved.iter().map(|(i, t)| (i.clone(), Some(t.clone()))).collect();
+    stop_run(cfg, &ids, false, via)
+}
+
+fn token_of(i: &Item) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in [&i.id, &i.kind, &i.key, &i.fingerprint, &i.method].iter().flat_map(|p| p.bytes().chain(std::iter::once(0))) {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str) -> Result<Vec<StopResult>, String> {
     let state = State::new(&cfg.state_dir);
     if let Some(e) = &cfg.settings_error {
         return Err(format!("Your settings can't be read, and they may keep more than the defaults do. Nothing is stopped until they read again. {e}"));
@@ -520,7 +544,7 @@ pub fn stop(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<Ve
     let look = Config { measure_size: false, processes: true, ..cfg.clone() };
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for id in ids {
+    for (id, want) in ids {
         let id = id.trim().to_string();
         let old = scan.processes.iter().find(|i| i.id == id);
         let mut r = StopResult {
@@ -529,6 +553,7 @@ pub fn stop(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<Ve
             outcome: "refused".into(),
             reason: None,
             mem_bytes: old.and_then(|i| i.mem_bytes),
+            token: None,
         };
         let why = |i: &Item| i.blockers.iter().map(fact_en).collect::<Vec<_>>().join("; ");
         r.reason = match old {
@@ -539,8 +564,12 @@ pub fn stop(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<Ve
                 None => Some("changed since the scan: it isn't running any more".into()),
                 Some(n) if n.fingerprint != o.fingerprint => Some("changed since the scan".into()),
                 Some(n) if !n.removable => Some(format!("not idle now: {}", why(&n))),
-                Some(_) if dry_run => {
+                Some(n) if want.as_ref().is_some_and(|w| *w != token_of(&n)) => {
+                    Some("changed since you were asked about it: look at it again".into())
+                }
+                Some(n) if dry_run => {
                     r.outcome = "would-stop".into();
+                    r.token = Some(token_of(&n));
                     None
                 }
                 Some(n) => match stop_one(cfg, &n) {

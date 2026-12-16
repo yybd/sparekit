@@ -9,7 +9,7 @@
 
 use serde_json::{json, Value};
 use sparekit_core::util::{human, human_mem, tilde};
-use sparekit_core::{fact_en, kind_en, remove, remove_approved, scan, stop, web, Config, ScanReport, State};
+use sparekit_core::{fact_en, kind_en, remove, remove_approved, scan, stop, stop_approved, web, Config, ScanReport, State};
 use std::io::{BufRead, Lines, StdinLock, Write};
 use std::path::PathBuf;
 
@@ -339,8 +339,9 @@ impl Server {
             Ok(false) => return text(format!("{message}\n\nThe user declined. Nothing was stopped."), false),
             Err(e) => return text(format!("Couldn't ask the user ({e}). Nothing was stopped."), true),
         }
-        let chosen: Vec<String> = ok.iter().map(|r| r.id.clone()).collect();
-        match stop(&self.cfg, &chosen, false, "mcp") {
+        let chosen: Vec<(String, String)> =
+            ok.iter().filter_map(|r| r.token.clone().map(|t| (r.id.clone(), t))).collect();
+        match stop_approved(&self.cfg, &chosen, "mcp") {
             Ok(res) => {
                 let t: Vec<String> = res.iter().chain(kept).map(line).collect();
                 text(t.join("\n"), res.iter().any(|r| r.outcome != "stopped"))

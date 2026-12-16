@@ -32,6 +32,7 @@ struct File {
     worktree_build_days: Option<u64>,
     build_stale_days: Option<u64>,
     min_process_hours: Option<u64>,
+    model_idle_days: Option<u64>,
     save_limit_mb: Option<u64>,
     min_build_mb: Option<u64>,
     #[serde(default)]
@@ -95,6 +96,9 @@ pub fn apply(cfg: &mut Config, home: &Path) {
     if let Some(v) = f.build_stale_days {
         cfg.build_stale_days = v.min(u32::MAX as u64) as u32;
     }
+    if let Some(v) = f.model_idle_days {
+        cfg.model_idle_days = v.min(u32::MAX as u64) as u32;
+    }
     if let Some(v) = f.min_process_hours {
         cfg.min_process_hours = v;
     }
@@ -134,6 +138,7 @@ fn rules(cfg: &Config, f: &File) -> Vec<Rule> {
         rule("recent_days", cfg.recent_days as u64, 7, "days", f.recent_days.is_some(), true),
         rule("worktree_build_days", cfg.worktree_build_days as u64, 7, "days", f.worktree_build_days.is_some(), true),
         rule("build_stale_days", cfg.build_stale_days as u64, 30, "days", f.build_stale_days.is_some(), true),
+        rule("model_idle_days", cfg.model_idle_days as u64, 30, "days", f.model_idle_days.is_some(), true),
         rule("min_process_hours", cfg.min_process_hours, 24, "hours", f.min_process_hours.is_some(), true),
         rule("save_limit_mb", cfg.save_limit_bytes / MB, 100, "MB", f.save_limit_mb.is_some(), false),
         rule("min_build_mb", cfg.min_build_bytes / MB, 20, "MB", f.min_build_mb.is_some(), true),
@@ -184,9 +189,10 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let mut cfg = Config::isolated(t.path().to_path_buf());
         cfg.recent_days = 7;
+        cfg.model_idle_days = 30;
         apply(&mut cfg, Path::new("/home/x"));
         assert!(cfg.settings_error.is_none());
-        assert_eq!(cfg.rules.len(), 6);
+        assert_eq!(cfg.rules.len(), 7);
         assert!(cfg.rules.iter().all(|r| !r.changed && !r.looser && r.value == r.default), "{:?}", cfg.rules);
     }
 

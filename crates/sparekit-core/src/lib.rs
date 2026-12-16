@@ -34,7 +34,7 @@ pub use config::Config;
 pub use items::{fact_en, kind_en, method_en};
 pub use memory::{memory_now, Memory};
 pub use model::{DeviceScope, Fact, Hold, Item, Part, Proc, ScanReport, Totals, Worktree};
-pub use procs::{stop, StopResult};
+pub use procs::{stop, stop_approved, StopResult};
 pub use remove::{remove, remove_approved, ItemResult, RemoveReport};
 pub use restore::{removed, restore, Removed, RestoreResult};
 pub use scan::{explain, frees_en, removal_summary, scan};

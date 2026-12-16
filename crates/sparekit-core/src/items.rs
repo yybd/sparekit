@@ -678,6 +678,8 @@ pub fn fact_en(x: &Fact) -> String {
             a("tool")
         ),
         "downloaded_only" => "nothing of yours: only downloaded files".into(),
+        "model_setup" => "a tool set up to use this model downloads it again, or fails until you do".into(),
+        "frees_nothing" => "removing it frees nothing: all of it is shared with files that stay (hard links or clones)".into(),
         "device_apps" => format!("the simulator's apps and everything they stored: {}", a("apps")),
         "device_empty" => "the simulator's settings (it has no apps installed)".into(),
         "avd_data" => "the emulator's data: installed apps, what they stored, its snapshots".into(),

@@ -158,6 +158,7 @@ developer can change it. `settings.json` in the state folder holds what they cha
 | `recent_days` | 7 | how long a worktree no session record covers is kept after its last touch |
 | `worktree_build_days` | 7 | how long a kept worktree must be quiet before its build folders are offered |
 | `build_stale_days` | 30 | how long a repo must be untouched before its build folders are offered |
+| `model_idle_days` | 30 | how long a downloaded model is kept after its files were last read |
 | `min_process_hours` | 24 | how long a forgotten process must have run |
 | `save_limit_mb` | 100 | how much of a worktree's local files is copied out before it goes |
 | `min_build_mb` | 20 | build folders under this aren't listed |
@@ -176,7 +177,7 @@ Three limits:
 2. **Three checks have no switch**, because without them there is nothing to restore and
    nothing to explain: a worktree with uncommitted changes or a process in it is kept, a
    record that couldn't be read blocks, and nothing is removed without its line in the log.
-3. **Every change stays visible.** Each scan carries all six thresholds with their value,
+3. **Every change stays visible.** Each scan carries every threshold with their value,
    default and whether the user changed it; a change that offers more than the default is
    marked as such. The page lists them under "How sparekit decided", the CLI in
    `sparekit rules` and at the end of `scan`.
@@ -184,7 +185,7 @@ Three limits:
 A settings file that is there and can't be read (bad JSON, an unknown key, a relative path)
 changes nothing and stops every removal: its rules may have been stricter than the defaults.
 
-Not yet settable: which folder names count as build output, and the idle time of AI models.
+Not yet settable: which folder names count as build output.
 
 ## Sessions that hold a worktree
 
