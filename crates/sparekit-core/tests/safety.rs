@@ -280,3 +280,63 @@ fn an_unknown_registry_version_keeps_the_worktree_however_old() {
     let r = f.scan();
     assert!(r.worktrees[0].removable, "{:?}", r.worktrees[0].blockers);
 }
+
+// A build folder with a tracked file in it: git then lists its ignored files one by one.
+
+fn mixed(ignored: &str) -> (Fx, PathBuf) {
+    let f = fx(&format!("build/{ignored}\n"));
+    fs::create_dir_all(f.repo.join("build")).unwrap();
+    commit(&f.repo, "build/README", "kept in git\n");
+    let wt = f.add("mixed");
+    (f, wt)
+}
+
+#[test]
+fn a_local_file_ignored_on_its_own_in_a_build_folder_is_copied_out() {
+    let (f, wt) = mixed(".env");
+    fs::write(wt.join("build/.env"), "TOKEN=x\n").unwrap();
+    let r = f.scan();
+    let w = r.worktrees.iter().find(|w| w.path == wt).unwrap();
+    assert_eq!(w.ignored_other, vec!["build/.env".to_string()], "{:?}", w.blockers);
+    let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
+    let saved = rep.results[0].saved.clone().expect("a copy");
+    assert_eq!(fs::read_to_string(saved.join("build/.env")).unwrap(), "TOKEN=x\n");
+}
+
+#[test]
+fn a_package_ignored_on_its_own_in_a_build_folder_keeps_the_worktree() {
+    let (f, wt) = mixed("release.pkg");
+    fs::write(wt.join("build/release.pkg"), "signed").unwrap();
+    let r = f.scan();
+    let w = r.worktrees.iter().find(|w| w.path == wt).unwrap();
+    assert!(!w.removable, "a rebuild doesn't bring back that package");
+    assert!(w.blockers.iter().any(|b| b.contains("release.pkg")), "{:?}", w.blockers);
+}
+
+#[test]
+fn any_other_file_ignored_on_its_own_in_a_build_folder_is_copied_out() {
+    let (f, wt) = mixed("notes.txt");
+    fs::write(wt.join("build/notes.txt"), "mine\n").unwrap();
+    let r = f.scan();
+    let w = r.worktrees.iter().find(|w| w.path == wt).unwrap();
+    assert_eq!(w.ignored_other, vec!["build/notes.txt".to_string()]);
+}
+
+#[test]
+fn a_registry_that_is_there_and_cannot_be_opened_keeps_the_worktree() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut f = fx("node_modules/\n");
+    let wt = f.add("denied");
+    let desktop = f.root.parent().unwrap().join("desktop");
+    fs::create_dir_all(&desktop).unwrap();
+    let reg = desktop.join("git-worktrees.json");
+    fs::write(&reg, r#"{"schemaVersion": 2, "worktrees": {}}"#).unwrap();
+    fs::set_permissions(&reg, fs::Permissions::from_mode(0o000)).unwrap();
+    f.cfg.claude_desktop_dir = Some(desktop);
+    let r = f.scan();
+    fs::set_permissions(&reg, fs::Permissions::from_mode(0o644)).unwrap();
+    let w = r.worktrees.iter().find(|w| w.path == wt).unwrap();
+    assert_ne!(r.scope.desktop.state, "absent");
+    assert!(!w.removable, "{:?}", w.blockers);
+}

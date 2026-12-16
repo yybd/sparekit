@@ -24,6 +24,16 @@ pub fn find(dir: &Path) -> Option<Vec<String>> {
     Some(out)
 }
 
+/// The one entry at `root/rel`, when it is a package itself: its name.
+pub fn single(root: &Path, rel: &str) -> Option<String> {
+    let rel = Path::new(rel);
+    let name = rel.file_name()?.to_string_lossy().into_owned();
+    let ext = rel.extension()?.to_string_lossy().to_lowercase();
+    let m = fs::symlink_metadata(root.join(rel)).ok()?;
+    let package = PACKAGES.contains(&ext.as_str()) && m.is_dir() == (ext == "xcarchive") && !m.file_type().is_symlink();
+    (package && !scrap(rel.parent().unwrap_or(Path::new("")), &name, &ext)).then_some(name)
+}
+
 fn downloaded(name: &str) -> bool {
     DOWNLOADED.contains(&name)
 }

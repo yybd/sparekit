@@ -131,7 +131,10 @@ it would delete, and what that costs, before anything is deleted.
    A folder named `build` or `dist` is build output by its name only, so the build folders
    of a worktree that would otherwise go are read for what no build makes (a `.env`, a
    signing key, a keystore, `local.properties`), and those are copied with the rest.
-   Folders a package manager fills (`node_modules`, `.venv`, `Pods`) aren't read. Each
+   Folders a package manager fills (`node_modules`, `.venv`, `Pods`) aren't read. Only a
+   folder git ignores as a whole counts as build output on its name: when the folder has
+   tracked files, git lists its ignored files one by one, and each is copied like any other
+   ignored file (a finished package among them keeps the worktree). Each
    copied file is checked for its size. If git can't list the ignored files, or a build
    folder can't be read, the worktree is kept.
    A build folder that holds a finished package is kept too; see "Build output and caches".
@@ -142,6 +145,8 @@ it would delete, and what that costs, before anything is deleted.
    sessions is on the machine and can't be read (broken, or a version sparekit doesn't
    know), one of its sessions may be using any worktree, so none is offered until it reads
    again. A machine without that host has no record, and nothing is kept on its account.
+   Only "not found" means the host isn't there; a record that can't be opened for any
+   other reason (permissions, say) is a record that couldn't be read.
 
 ## Sessions that hold a worktree
 

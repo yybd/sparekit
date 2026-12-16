@@ -78,6 +78,12 @@ pub fn load(cfg: &Config) -> HostData {
         load_codex(dir, &mut h);
     }
     if let Some(dir) = &cfg.claude_sessions_dir {
+        if let Err(e) = fs::read_dir(dir) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                h.notes.push(format!("Couldn't open the list of running Claude Code sessions ({e}): no worktree is offered for removal."));
+                h.unread.push("the list of running Claude Code sessions couldn't be opened".into());
+            }
+        }
         h.claude_procs = load_claude_procs(dir);
         h.sources.push(format!(
             "Running Claude Code sessions ({}): {} found",
@@ -105,10 +111,24 @@ struct RegEntry {
 
 fn load_desktop(dir: &Path, h: &mut HostData) {
     let file = dir.join("git-worktrees.json");
-    let Ok(text) = fs::read_to_string(&file) else {
-        h.sources.push("Claude desktop app's worktree registry: not on this machine".into());
-        h.desktop.state = "absent".into();
-        return;
+    let text = match fs::read_to_string(&file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            h.sources.push("Claude desktop app's worktree registry: not on this machine".into());
+            h.desktop.state = "absent".into();
+            return;
+        }
+        // There and closed to us (permissions, a folder in its place) is not absent.
+        Err(e) => {
+            h.notes.push(format!(
+                "Couldn't open the Claude desktop app's worktree registry ({e}), so sparekit \
+                 can't tell which worktrees its open sessions use: none is offered for removal."
+            ));
+            h.sources.push("Claude desktop app's worktree registry: unreadable".into());
+            h.desktop.state = "unreadable".into();
+            h.unread.push("the Claude desktop app's worktree registry couldn't be opened".into());
+            return;
+        }
     };
     let reg: Registry = match serde_json::from_str(&text) {
         Ok(r) => r,
@@ -287,9 +307,18 @@ fn lsof(which: &[&str]) -> Result<Vec<CwdProc>, String> {
 /// lock file), read the file as it stands, without its write-ahead log. A list that is
 /// there and can't be read keeps every worktree: one of its threads may work in it.
 fn load_codex(dir: &Path, h: &mut HostData) {
-    let Ok(rd) = fs::read_dir(dir) else {
-        h.codex.state = "absent".into();
-        return;
+    let rd = match fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            h.codex.state = "absent".into();
+            return;
+        }
+        Err(e) => {
+            h.codex.state = "unreadable".into();
+            h.notes.push(format!("Couldn't open Codex's data folder ({e}): no worktree is offered for removal."));
+            h.unread.push("Codex's data folder couldn't be opened".into());
+            return;
+        }
     };
     let newest = rd
         .flatten()

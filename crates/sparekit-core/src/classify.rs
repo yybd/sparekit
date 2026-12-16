@@ -71,9 +71,17 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
                 .any(|c| crate::size::is_build_dir(c) || c == ".DS_Store");
             if !skip {
                 w.ignored_other.push(path.to_string());
+            } else if path.rsplit('/').next() == Some(".DS_Store") {
+            } else if let Some(name) = crate::release_files::single(p, path) {
+                // A package git lists by itself, in a build folder that has tracked files.
+                w.release_files.push(name);
             } else if p.join(path).is_dir() {
                 build_output.push(p.join(path));
                 build_rel.push(path.to_string());
+            } else {
+                // A file ignored by itself: only a whole ignored folder is taken for
+                // build output on its name. This one is copied out like any other.
+                w.ignored_other.push(path.to_string());
             }
         }
     }
