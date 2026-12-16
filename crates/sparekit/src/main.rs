@@ -83,6 +83,11 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// What sparekit removed, what it checked then, and what came back.
+    Receipt {
+        #[arg(long)]
+        json: bool,
+    },
     /// The rules sparekit decides by: each value, its default, and what you changed.
     Rules,
     /// Open a live page with the latest scan, rescanned every few minutes. Read-only.
@@ -150,6 +155,37 @@ fn main() -> ExitCode {
             }
         }
         Cmd::Rules => print_rules(&cfg),
+        Cmd::Receipt { json } => {
+            let list = match sparekit_core::proof::history(&cfg) {
+                Ok(l) => l,
+                Err(e) => return fail(&e),
+            };
+            if json {
+                println!("{}", serde_json::to_string_pretty(&list).unwrap());
+            } else if list.is_empty() {
+                println!("sparekit hasn't removed anything.");
+            }
+            for r in list.iter().filter(|_| !json) {
+                println!("{}  removed {}  {}  {}", r.id, r.time, kind_en(&r.kind), r.path.as_deref().map(tilde).unwrap_or(r.name.clone()));
+                match r.freed_bytes {
+                    Some(b) => println!("  free space gained, measured: {}", human(b.max(0) as u64)),
+                    None => println!("  free space gained: not measured"),
+                }
+                for c in &r.checks {
+                    println!("  {}", sparekit_core::proof::en(c));
+                }
+                match (&r.restored_at, r.restorable) {
+                    (Some(t), _) => {
+                        println!("  restored {t}");
+                        for c in &r.restored_checks {
+                            println!("    {}", sparekit_core::proof::en(c));
+                        }
+                    }
+                    (None, true) => println!("  can come back{}: sparekit restore {}", r.partly.as_ref().map(|p| format!(" in part ({p})")).unwrap_or_default(), r.id),
+                    (None, false) => println!("  can't come back: {}", r.why_not.as_deref().unwrap_or("")),
+                }
+            }
+        }
         Cmd::Serve { port, every, no_open } => {
             let page = match sparekit_core::web::start(&cfg, port, Duration::from_secs(every.max(1) * 60)) {
                 Ok(p) => p,
@@ -204,6 +240,9 @@ fn main() -> ExitCode {
                     }
                     for n in &r.notes {
                         println!("  {n}");
+                    }
+                    for c in &r.checks {
+                        println!("  {}", sparekit_core::proof::en(c));
                     }
                 }
             }
@@ -277,6 +316,13 @@ fn main() -> ExitCode {
                                 println!("  its git-ignored files were copied to {} first: sparekit restore {} puts it back", tilde(d), r.id);
                             }
                         }
+                        _ => {}
+                    }
+                    for c in &r.checks {
+                        println!("  {}", sparekit_core::proof::en(c));
+                    }
+                    match r.outcome.as_str() {
+                        "removed" => {}
                         "would-remove" => println!("would remove  {}  {path}", r.id),
                         other => println!(
                             "{other}  {}  {path}: {}",

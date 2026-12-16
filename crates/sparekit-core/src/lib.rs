@@ -22,6 +22,7 @@ mod remove;
 mod restore;
 mod saved;
 mod holders;
+pub mod proof;
 mod scan;
 pub mod settings;
 mod size;

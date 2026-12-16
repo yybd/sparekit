@@ -291,11 +291,12 @@ impl Server {
                             r.path.as_deref().map(tilde).unwrap_or_default()
                         ),
                         "removed" => format!(
-                            "removed {} {} (free space +{}){}",
+                            "removed {} {} (free space +{}){}{}",
                             r.id,
                             r.path.as_deref().map(tilde).unwrap_or_default(),
                             r.freed_bytes.map(|b| human(b.max(0) as u64)).unwrap_or("?".into()),
-                            if r.saved.is_some() { "; its git-ignored files were copied out first, and restore puts them back" } else { "" }
+                            if r.saved.is_some() { "; its git-ignored files were copied out first, and restore puts them back" } else { "" },
+                            r.checks.iter().map(|c| format!("\n  {}", sparekit_core::proof::en(c))).collect::<String>()
                         ),
                         o => format!("{o} {}: {}", r.id, r.reason.as_deref().unwrap_or("")),
                     })
@@ -399,6 +400,9 @@ impl Server {
                         }
                         for n in &r.notes {
                             l.push_str(&format!("\n  {n}"));
+                        }
+                        for c in &r.checks {
+                            l.push_str(&format!("\n  {}", sparekit_core::proof::en(c)));
                         }
                         l
                     })

@@ -51,6 +51,9 @@ pub struct ItemResult {
     pub op: Option<String>,
     #[serde(skip)]
     pub saved_files: Option<usize>,
+    /// What was checked right after the removal: the proof of what is kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<crate::proof::Check>,
 }
 
 /// FNV-1a over the parts, so a token says nothing about what it was made from.
@@ -132,6 +135,7 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
             token: None,
             op: None,
             saved_files: None,
+            checks: vec![],
         };
         if !seen.insert(id.clone()) {
             r.reason = Some("listed twice".into());
@@ -263,6 +267,14 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
                     (Some(b), Some(a)) => Some(a as i64 - b as i64),
                     _ => None,
                 };
+                r.checks = crate::proof::worktree_removed(
+                    &old.path,
+                    &old.repo,
+                    fresh.branch.as_deref(),
+                    &fresh.head,
+                    r.saved.as_deref(),
+                    r.saved_files,
+                );
             }
             Err(e) => {
                 r.outcome = "failed".into();
@@ -348,8 +360,15 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item
         .and_then(|p| p.parent().map(|x| x.to_path_buf()))
         .unwrap_or_else(|| PathBuf::from("/"));
     let before = free_bytes(&probe);
+    // For build output: what git sees in the checkout, to show after that it is the same.
+    let build = fresh.kind == "build-dir" || fresh.kind == crate::worktree_builds::KIND;
+    let checkout = fresh.path.as_deref().filter(|_| build).and_then(crate::holders::checkout).map(|p| p.to_path_buf());
+    let seen = checkout.as_deref().and_then(crate::proof::status);
     match items::remove_one(cfg, &fresh) {
         Ok(moved) => {
+            if let Some(p) = fresh.path.as_deref().filter(|_| build) {
+                r.checks = crate::proof::build_removed(p, checkout.as_deref(), seen.as_deref());
+            }
             std::thread::sleep(Duration::from_millis(300));
             let after = free_bytes(&probe);
             r.outcome = "removed".into();
@@ -394,6 +413,7 @@ fn try_log_item(state: &State, r: &ItemResult, via: &str, it: &Item) -> Result<(
         "moves": r.moves,
         "size_bytes": r.size_bytes,
         "freed_bytes": r.freed_bytes,
+        "checks": r.checks,
     });
     state.append_log(&entry)
 }
@@ -426,6 +446,8 @@ fn try_log(state: &State, r: &ItemResult, via: &str, w: Option<&crate::model::Wo
         "saved": r.saved,
         "size_bytes": r.size_bytes,
         "freed_bytes": r.freed_bytes,
+        "checks": r.checks,
+        "name": w.and_then(|w| w.path.file_name()).map(|n| n.to_string_lossy().into_owned()),
     });
     state.append_log(&entry)
 }

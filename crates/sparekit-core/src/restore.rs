@@ -57,6 +57,9 @@ pub struct RestoreResult {
     pub reason: Option<String>,
     /// What came back and what didn't, in plain words.
     pub notes: Vec<String>,
+    /// What was checked on disk and in git right after: the proof of what came back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<crate::proof::Check>,
 }
 
 fn s(v: &Value, k: &str) -> Option<String> {
@@ -183,7 +186,7 @@ pub fn restore(cfg: &Config, ids: &[String], via: &str) -> Result<Vec<RestoreRes
     let mut out = Vec::new();
     for id in ids {
         let id = id.trim();
-        let mut res = RestoreResult { id: id.into(), outcome: "refused".into(), path: None, reason: None, notes: vec![] };
+        let mut res = RestoreResult { id: id.into(), outcome: "refused".into(), path: None, reason: None, notes: vec![], checks: vec![] };
         let Some(r) = all.iter().find(|r| r.id == id) else {
             res.reason = Some("nothing removed by sparekit with this id is waiting to be restored".into());
             out.push(res);
@@ -198,7 +201,17 @@ pub fn restore(cfg: &Config, ids: &[String], via: &str) -> Result<Vec<RestoreRes
         }
         // Looked at before anything is put back: afterwards the copy is used up.
         let partly = missing_copy(r);
-        let done = if r.kind == "worktree" { restore_worktree(r, &mut res.notes) } else { restore_moves(r) };
+        let done = if r.kind == "worktree" {
+            restore_worktree(r, &mut res.notes).map(|copied| {
+                let path = r.path.as_deref().unwrap_or(std::path::Path::new(""));
+                // A branch that is gone comes back detached: that is said, not a failed check.
+                let branch = r.branch.as_deref().filter(|_| !res.notes.iter().any(|n| n.contains("is gone")));
+                crate::proof::worktree_restored(path, branch, r.head.as_deref(), r.saved_files, &copied)
+            })
+        } else {
+            restore_moves(r).map(|()| crate::proof::moved_back(&r.moves))
+        };
+        let done = done.map(|c| res.checks = c);
         match done {
             Ok(()) => match &partly {
                 None => res.outcome = "restored".into(),
@@ -215,7 +228,7 @@ pub fn restore(cfg: &Config, ids: &[String], via: &str) -> Result<Vec<RestoreRes
         if res.outcome.starts_with("restored") {
             let entry = json!({
                 "time": iso(now_secs()), "via": via, "id": r.id, "outcome": "restored",
-                "removed_at": r.time, "kind": r.kind, "path": r.path, "notes": res.notes, "partly": partly,
+                "removed_at": r.time, "kind": r.kind, "path": r.path, "notes": res.notes, "partly": partly, "checks": res.checks,
             });
             if let Err(e) = state.append_log(&entry) {
                 eprintln!("sparekit: {e}");
@@ -226,7 +239,8 @@ pub fn restore(cfg: &Config, ids: &[String], via: &str) -> Result<Vec<RestoreRes
     Ok(out)
 }
 
-fn restore_worktree(r: &Removed, notes: &mut Vec<String>) -> Result<(), String> {
+/// Puts it back; gives the files of the copy as they were before it was used up.
+fn restore_worktree(r: &Removed, notes: &mut Vec<String>) -> Result<Vec<(PathBuf, u64)>, String> {
     let path = r.path.as_ref().ok_or("no path")?;
     let repo = r.repo.as_ref().ok_or("no repo")?;
     let p = path.to_string_lossy().into_owned();
@@ -248,8 +262,10 @@ fn restore_worktree(r: &Removed, notes: &mut Vec<String>) -> Result<(), String> 
             });
         }
     }
+    let mut back = Vec::new();
     if let Some(saved) = &r.saved {
         if saved.is_dir() {
+            back = crate::proof::listing(saved);
             let (put, skipped) = crate::saved::put_back(saved, path)?;
             notes.push(format!("Put back {put} git-ignored item(s) sparekit had copied out."));
             if skipped > 0 {
@@ -262,7 +278,7 @@ fn restore_worktree(r: &Removed, notes: &mut Vec<String>) -> Result<(), String> 
         }
     }
     notes.push("Build folders (node_modules, target, …) don't come back: build or install again.".into());
-    Ok(())
+    Ok(back)
 }
 
 fn restore_moves(r: &Removed) -> Result<(), String> {

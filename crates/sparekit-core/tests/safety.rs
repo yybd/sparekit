@@ -233,9 +233,43 @@ fn a_local_file_in_a_build_folder_is_copied_out_and_comes_back() {
     assert_eq!(fs::read_to_string(saved.join("build/.env")).unwrap(), "TOKEN=x\n");
     assert!(!saved.join("build/obj").exists(), "build output isn't copied");
 
+    // The receipt: each claim was looked at after the fact.
+    let ok = |cs: &[sparekit_core::proof::Check]| cs.iter().map(|c| (c.code.clone(), c.ok)).collect::<Vec<_>>();
+    assert_eq!(
+        ok(&rep.results[0].checks),
+        [("gone".to_string(), true), ("commit_kept".into(), true), ("branch_kept".into(), true), ("copied".into(), true)]
+    );
+
     let back = restore(&f.cfg, std::slice::from_ref(&w.id), "test").unwrap();
     assert_eq!(back[0].outcome, "restored", "{:?}", back[0].reason);
     assert_eq!(fs::read_to_string(wt.join("build/.env")).unwrap(), "TOKEN=x\n");
+    assert_eq!(
+        ok(&back[0].checks),
+        [("back".to_string(), true), ("commit_back".into(), true), ("branch_back".into(), true), ("files_back".into(), true)]
+    );
+
+    let h = sparekit_core::proof::history(&f.cfg).unwrap();
+    assert_eq!(h.len(), 1);
+    assert!(h[0].restored_at.is_some() && !h[0].restorable);
+    assert_eq!(h[0].checks.len(), 4);
+    assert_eq!(h[0].restored_checks.len(), 4);
+}
+
+#[test]
+fn a_restore_onto_a_branch_that_moved_on_says_so() {
+    let f = fx("node_modules/\n");
+    let wt = f.add("moved");
+    let id = f.id(&wt);
+    let rep = remove(&f.cfg, std::slice::from_ref(&id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
+    assert!(sparekit_core::proof::history(&f.cfg).unwrap()[0].restorable);
+    commit(&f.repo, "later.txt", "later");
+    git(&f.repo, &["branch", "-f", "moved", "main"]);
+    let back = restore(&f.cfg, std::slice::from_ref(&id), "test").unwrap();
+    let c = back[0].checks.iter().find(|c| c.code == "commit_back").unwrap();
+    assert!(!c.ok, "the branch is at another commit now, and the receipt must not say otherwise");
+    assert!(sparekit_core::proof::en(c).contains("NOT as expected"));
+    assert!(back[0].checks.iter().find(|c| c.code == "branch_back").unwrap().ok);
 }
 
 #[test]

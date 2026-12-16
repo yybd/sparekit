@@ -148,6 +148,22 @@ it would delete, and what that costs, before anything is deleted.
    Only "not found" means the host isn't there; a record that can't be opened for any
    other reason (permissions, say) is a record that couldn't be read.
 
+## The receipt
+
+"Your work is kept" and "it came back" are checked, not promised. Right after a removal
+sparekit looks, and writes the result of each check to the log with the removal:
+
+- a worktree: the folder is gone, its last commit is still in the repo, its branch still
+  points at it, and the copy holds every git-ignored file that was copied out;
+- build output: the folder is gone, and `git status` of its checkout is the same before
+  and after, entry for entry.
+
+Right after a restore: the worktree is there, at the commit it had (if its branch moved on
+since, the check fails and says where it is now), on its branch, and every copied file is
+back with the size it had; what went to the Trash is where it was. A check that fails is
+reported as failed; it never turns a result into a success. `sparekit receipt` lists
+every removal with its measured free space, its checks and whether it came back.
+
 ## Who depends on a folder
 
 Two agents often share one checkout, and one of them finishing says nothing about the
