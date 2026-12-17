@@ -66,6 +66,17 @@ pub fn processes() -> Result<Vec<(i32, String)>, String> {
         .collect())
 }
 
+/// The program alone, out of `ps`'s `comm`. A process can name itself anything, and some put
+/// their whole command line there, secrets included. So a path counts whole only when such
+/// a file exists (paths hold spaces); otherwise only the first word does.
+pub fn program_path(comm: &str) -> &str {
+    let comm = comm.trim();
+    if comm.starts_with('/') && Path::new(comm).exists() {
+        return comm;
+    }
+    comm.split_whitespace().next().unwrap_or("")
+}
+
 /// Newest modification time among `paths` that exist (unix seconds).
 pub fn newest_mtime<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Option<u64> {
     paths

@@ -74,6 +74,8 @@ fn name(comm: &str) -> Option<String> {
     if base == "tmux" || base == "tmux: server" {
         return Some("tmux".into());
     }
+    // A name may carry arguments: what comes after an option isn't the program's path.
+    let comm = comm.split(" -").next().unwrap_or(comm);
     // The outermost bundle: a helper inside "Cursor.app/…/Cursor Helper.app" is Cursor.
     let end = comm.find(".app/")?;
     let app = comm[..end].rsplit('/').next()?;

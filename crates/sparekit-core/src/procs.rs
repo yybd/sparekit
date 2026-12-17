@@ -31,7 +31,8 @@ struct P {
     elapsed: u64,
     cpu: f64,
     tty: bool,
-    /// Where the program is, or the name it gave itself.
+    /// Where the program is, or the first word of the name it gave itself. Never its
+    /// arguments: see `util::program_path`.
     exe: String,
     args: Vec<String>,
 }
@@ -64,7 +65,7 @@ fn ps() -> Result<Vec<P>, String> {
     let names: HashMap<i32, &str> = names
         .lines()
         .filter_map(|l| l.trim_start().split_once(' '))
-        .filter_map(|(p, n)| Some((p.parse().ok()?, n.trim())))
+        .filter_map(|(p, n)| Some((p.parse().ok()?, crate::util::program_path(n))))
         .collect();
     let all = run("ps", &["-axww", "-o", "pid=,ppid=,uid=,stat=,pcpu=,tty=,etime=,lstart=,command="])?;
     let v: Vec<P> = all.lines().filter_map(|l| parse_ps(l, &names)).collect();
@@ -193,6 +194,18 @@ fn program(p: &P) -> &str {
 /// A word that is safe to show: a path or a name, not something that may be a secret.
 fn plain(s: &str) -> bool {
     !s.is_empty() && s.len() < 300 && s.chars().all(|c| c.is_alphanumeric() || "@._/-+ ".contains(c))
+}
+
+/// The first three different program names, without shells. Names only: see `program`.
+fn shown_names<'a>(procs: impl Iterator<Item = &'a P>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for n in procs.map(|p| base(program(p))).filter(|n| plain(n)) {
+        let shell = matches!(n, "zsh" | "bash" | "sh" | "-zsh" | "-bash" | "fish" | "caffeinate");
+        if !shell && out.len() < 3 && !out.iter().any(|o| o == n) {
+            out.push(n.into());
+        }
+    }
+    out
 }
 
 /// The script a runtime was given: its first word that isn't an option. None for code
@@ -327,20 +340,10 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
             continue;
         }
         let all = tree(&procs, p.pid);
-        let mut kids: Vec<(u64, String)> = all
-            .iter()
-            .filter(|c| c.pid != p.pid && agent_of(c).is_none())
-            .map(|c| (memory(c.pid), c.exe.rsplit('/').next().unwrap_or(&c.exe).to_string()))
-            .filter(|(_, n)| !matches!(n.as_str(), "zsh" | "bash" | "sh" | "-zsh" | "fish" | "caffeinate" | ""))
-            .collect();
+        let mut kids: Vec<(u64, &P)> =
+            all.iter().filter(|c| c.pid != p.pid && agent_of(c).is_none()).map(|c| (memory(c.pid), *c)).collect();
         kids.sort_by(|a, b| b.0.cmp(&a.0));
-        let mut running: Vec<String> = Vec::new();
-        for (_, n) in kids {
-            if !running.contains(&n) {
-                running.push(n);
-            }
-        }
-        running.truncate(3);
+        let running = shown_names(kids.into_iter().map(|k| k.1));
         let cwd = named
             .iter()
             .find(|c| c.pid == p.pid)
@@ -886,6 +889,29 @@ mod tests {
         assert_eq!(x.args, ["x.js", "--y"]);
         assert!(parse_ps(&l.replace("Ss", "Z "), &names).is_none());
         assert_eq!(parse_tcp("p7\nf3\nn*:80\nTST=LISTEN\nTQR=0\nf4\nna->b\nTST=ESTABLISHED\n").len(), 2);
+    }
+
+    /// A process may put its command line in its name (safety rule 9): none of it is shown.
+    #[test]
+    fn a_name_that_holds_arguments_shows_only_the_program() {
+        let named = "mcp --header Authorization: Bearer s3cret/abcdef";
+        let names = HashMap::from([(7, crate::util::program_path(named))]);
+        let l = format!("7 1 501 S 0.4 ?? 02-03:04:05 Sun Dec 13 10:00:00 2026 {named}");
+        let x = parse_ps(&l, &names).unwrap();
+        assert_eq!(x.exe, "mcp");
+        // However the name got in, only the program comes out.
+        let raw = p(8, 1, "tool --token=s3cret", "");
+        let odd = p(9, 1, "k:s3cret", "");
+        assert_eq!(shown_names([&x, &raw, &odd, &p(10, 1, "/bin/zsh", "")].into_iter()), ["mcp", "tool"]);
+        let mut s = snap(vec![x, raw]);
+        s.procs.push(p(11, 7, "/usr/bin/x-mcp", "--key s3cret"));
+        assert!(!format!("{:?}", judge(&s, 0)).contains("s3cret"));
+        // A path that isn't a file is not taken whole; one with spaces that is, is.
+        assert_eq!(crate::util::program_path("/opt/none/tool s3cret"), "/opt/none/tool");
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("a b");
+        std::fs::write(&f, "").unwrap();
+        assert_eq!(crate::util::program_path(f.to_str().unwrap()), f.to_str().unwrap());
     }
 
     /// The only process ever signalled here is one this test started.

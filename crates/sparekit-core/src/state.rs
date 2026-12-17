@@ -3,6 +3,7 @@
 use crate::model::ScanReport;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 pub struct State {
@@ -31,9 +32,16 @@ impl State {
         &self.dir
     }
 
+    /// The folder is this user's alone: the scan names their projects and sessions, and
+    /// `saved/` holds copies of files like `.env`. One made before this rule is closed too.
     fn ensure(&self) -> Result<(), String> {
         fs::create_dir_all(&self.dir)
-            .map_err(|e| format!("can't create {}: {e}", self.dir.display()))
+            .map_err(|e| format!("can't create {}: {e}", self.dir.display()))?;
+        only_mine(&self.dir, 0o700);
+        for name in ["last-scan.json", "log.jsonl", "lock", "settings.json", "page.json"] {
+            only_mine(&self.dir.join(name), 0o600);
+        }
+        Ok(())
     }
 
     pub fn save_scan(&self, r: &ScanReport) -> Result<(), String> {
@@ -45,7 +53,15 @@ impl State {
         self.ensure()?;
         let tmp = self.dir.join(format!("{name}.tmp"));
         let dst = self.dir.join(name);
-        fs::write(&tmp, text).map_err(|e| format!("can't write {}: {e}", tmp.display()))?;
+        // Made closed, rather than closed after it was written.
+        let _ = fs::remove_file(&tmp);
+        OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&tmp)
+            .and_then(|mut f| f.write_all(text.as_bytes()))
+            .map_err(|e| format!("can't write {}: {e}", tmp.display()))?;
         fs::rename(&tmp, &dst).map_err(|e| format!("can't write {}: {e}", dst.display()))
     }
 
@@ -63,6 +79,7 @@ impl State {
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
+            .mode(0o600)
             .open(&f)
             .map_err(|e| format!("can't open {}: {e}", f.display()))?;
         writeln!(file, "{entry}").map_err(|e| format!("can't write {}: {e}", f.display()))?;
@@ -78,6 +95,7 @@ impl State {
             .create(true)
             .truncate(false)
             .write(true)
+            .mode(0o600)
             .open(&f)
             .map_err(|e| format!("can't open {}: {e}", f.display()))?;
         match file.try_lock() {
@@ -87,5 +105,42 @@ impl State {
             }
             Err(fs::TryLockError::Error(e)) => Err(format!("can't lock {}: {e}", f.display())),
         }
+    }
+}
+
+/// Take away everyone else's access, and never add any. Links aren't followed.
+fn only_mine(p: &Path, mode: u32) {
+    let Ok(m) = fs::symlink_metadata(p) else { return };
+    let now = m.permissions().mode() & 0o777;
+    if !m.is_symlink() && now & !mode != 0 {
+        let _ = fs::set_permissions(p, fs::Permissions::from_mode(now & mode));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_else_can_read_the_state_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("state");
+        fs::create_dir(&dir).unwrap();
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        // As an older version left it.
+        for f in ["last-scan.json", "log.jsonl"] {
+            fs::write(dir.join(f), "{}\n").unwrap();
+            fs::set_permissions(dir.join(f), fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        let s = State::new(&dir);
+        s.write("settings.json", "{}").unwrap();
+        drop(s.try_lock().unwrap());
+        s.append_log(&serde_json::json!({"a": 1})).unwrap();
+        assert_eq!(mode(&dir), 0o700);
+        for f in ["last-scan.json", "log.jsonl", "settings.json", "lock"] {
+            assert_eq!(mode(&dir.join(f)), 0o600, "{f}");
+        }
+        assert_eq!(fs::read_to_string(dir.join("log.jsonl")).unwrap(), "{}\n{\"a\":1}\n");
     }
 }

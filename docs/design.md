@@ -17,7 +17,8 @@ deletion log, the last scan and a lock, and every surface sits on top of that co
 and the MCP server that agents connect to. Its window *is* the live page (`page.html`),
 so there is one interface to keep. The details are in "The desktop app" below.
 
-State lives in `~/Library/Application Support/sparekit/`: `last-scan.json`, `log.jsonl`,
+State lives in `~/Library/Application Support/sparekit/` (the folder and its files are open
+to this user only): `last-scan.json`, `log.jsonl`,
 `lock`, and `saved/<id>-<time>/`, the copied-out ignored files of removed worktrees.
 
 ## Modules, in order
@@ -141,7 +142,8 @@ it would delete, and what that costs, before anything is deleted.
    A build folder that holds a finished package is kept too; see "Build output and caches".
 9. **A process is asked to end, never killed**, and only if it is still the same process
    (pid and start time) and still idle. What can't be checked keeps it running. Its command
-   line can hold secrets, so it is never saved, logged or shown.
+   line can hold secrets, so it is never saved, logged or shown. Nor is a name that holds
+   one: a process can call itself anything, so only its program's name is taken from `ps`.
 10. **A record that couldn't be read is not an empty record.** When a host's record of
    sessions is on the machine and can't be read (broken, or a version sparekit doesn't
    know), one of its sessions may be using any worktree, so none is offered until it reads
