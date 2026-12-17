@@ -68,7 +68,7 @@ that couldn't be measured adds nothing to that total.
 Two things delay it: the Trash holds the space until it is emptied (the page
 shows it on the disk bar and says how much there is and how much of it sparekit moved there;
 without full disk access macOS hides the rest of the Trash, and the page says that only
-this is counted; sparekit never empties the Trash), and Time Machine's local
+this is counted, and doesn't ask for that access; sparekit never empties the Trash), and Time Machine's local
 snapshots hold it until macOS deletes them. The scan counts those snapshots and says so.
 
 ## Principle: nothing hidden
