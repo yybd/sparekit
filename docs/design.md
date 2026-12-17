@@ -510,7 +510,7 @@ scan keeps it. Toolchains that are links to someone's own build aren't listed.
 
 | Item | Kept when | Removed with |
 |---|---|---|
-| A model in the Hugging Face hub, LM Studio or Whisper's folder | a process has one of its files open (`lsof`), that couldn't be checked, or a file in it was read or written in the last 7 days | Trash |
+| A model in the Hugging Face hub, LM Studio or Whisper's folder | a process has one of its files open (`lsof`), that couldn't be checked, or a file in it was read or written in the last 30 days (`model_idle_days`) | Trash |
 | Conversations and data of Claude Code, the Claude app, Codex, Gemini, Cursor and AnythingLLM; Ollama's models | always: shown only | never |
 
 - **Hugging Face's shared files.** Newer versions keep big files once, in `hub/blobs`, and
