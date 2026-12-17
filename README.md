@@ -99,7 +99,7 @@ with their tool's own clean command; general cleaners such as
   copied out (its build folders don't); Android emulators and images come back from the
   Trash while they're still in it. Simulators and runtimes deleted with simctl can't.
 - `sparekit serve` opens a live page of the latest scan on 127.0.0.1, rescanned every
-  5 minutes, in English or Hebrew (switch on the page). It opens on what can go, of every
+  5 minutes, in ten languages (switch on the page). It opens on what can go, of every
   kind in one list, with a tick for each; below it, one line for each reason the rest stays,
   and what would free it. Memory and processes, the history and the rules are screens of
   their own. Its buttons remove, stop and bring back,

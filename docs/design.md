@@ -97,9 +97,13 @@ it would delete, and what that costs, before anything is deleted.
   and the pressure level are macOS's own numbers. It is information only: sparekit offers no
   button that "frees RAM" (see "Forgotten processes").
 - The page builds every sentence from the scan's data (`scope`, `held.session`,
-  `in_use[].kind`, `lease`, `parts`), so a language is one dictionary in `page.html`.
-  English and Hebrew today; Hebrew turns the page right-to-left, and paths and branch
-  names stay left-to-right inside it.
+  `in_use[].kind`, `lease`, `parts`), so a language is one dictionary.
+  Ten languages today: English, Spanish, French, German, Portuguese, Russian, Chinese, Japanese,
+  Arabic and Hebrew. The first time it opens in the browser's language. Each language is one
+  file, `src/lang/<code>.json`, with the words of the page, the menu and the dialogs, and a test
+  fails when one lacks a text, a value or a list's line that English has. No native speaker
+  has read the translations other than Hebrew yet. Arabic and Hebrew turn the page
+  right-to-left, and paths and branch names stay left-to-right inside it.
 
 ## Safety rules — every module keeps them
 
@@ -261,7 +265,7 @@ Decided by the owner on 2026-12-17. The page's Rules screen has "How it works" f
 where the last scan looked and what it couldn't check, then a row for each kind (when it is
 offered, how it goes, how it comes back), then what always stays whatever the settings say.
 The numbers in the sentences are the settings as they are now. The kinds are the core's
-`KINDS`; a test fails when a kind or a threshold has no words in both languages, and a debug
+`KINDS`; a test fails when a kind or a threshold has no words, and a debug
 build stops on a kind that isn't in the list.
 
 ## The user's rules
@@ -452,8 +456,7 @@ The app crate stays out of the workspace's `default-members`, so `cargo build` a
     the rest, which the page lists.
   - **Nobody to ask.** Over SSH, or off a Mac, the page gets no key and shows the commands
     for the terminal and the agent instead of buttons, as it did before.
-  - A dialog in Hebrew is written per kind of loss; a kind it doesn't know is shown in
-    English.
+  - A dialog says each loss in the page's own words for it, in the page's language.
 
 ### Scans on a timer
 
@@ -470,7 +473,7 @@ is fine for a page someone is watching and wrong for an app that is always there
 Its title is the total that is safe to remove ("189 GB"). Its menu: how many items that is
 and when they were measured, Open sparekit, Scan now, Copy the Claude Code command, Quit.
 Nothing in it removes anything. It reads `last-scan.json`, so a scan by the CLI or an agent
-updates it too. English or Hebrew, by the system's language.
+updates it too. It speaks the system's language, when it is one of the page's.
 
 Closing the window leaves the app in the menu bar, without a Dock icon; Quit ends it. It
 doesn't start at login in the first version.

@@ -144,16 +144,16 @@ impl MenuBar {
         let fact = |id: &str| MenuItemBuilder::with_id(id, "…").enabled(false).build(app);
         let safe = fact("safe")?;
         let scanned = fact("scanned")?;
-        let scan = MenuItemBuilder::with_id("scan", words.scan_now).build(app)?;
+        let scan = MenuItemBuilder::with_id("scan", &words.app.scan_now).build(app)?;
         let menu = MenuBuilder::new(app)
             .items(&[&safe, &scanned])
             .separator()
-            .text("open", words.open)
+            .text("open", &words.app.open)
             .item(&scan)
-            .text("copy", words.copy_command)
-            .text("contact", words.contact)
+            .text("copy", &words.app.copy_command)
+            .text("contact", &words.app.contact)
             .separator()
-            .text("quit", words.quit)
+            .text("quit", &words.app.quit)
             .build()?;
         let tray = TrayIconBuilder::with_id("main")
             .icon_templated(tauri::include_image!("icons/menubar.png"))
@@ -164,8 +164,8 @@ impl MenuBar {
                 "scan" => app.state::<web::Page>().rescan(),
                 "copy" => copy(&web::mcp_command()),
                 "contact" => {
-                    let hebrew = sys_locale::get_locale().is_some_and(|l| l.starts_with("he") || l.starts_with("iw"));
-                    open_mail(&contact::mailto(contact::Topic::Support, hebrew, "app"));
+                    let w = words::for_locale(sys_locale::get_locale().as_deref());
+                    open_mail(&contact::mailto(contact::Topic::Support, w, "app"));
                 }
                 "quit" => app.exit(0),
                 _ => {}
@@ -191,14 +191,14 @@ impl MenuBar {
                         let size = human(t.removable_frees_bytes.unwrap_or(t.removable_bytes));
                         (size.clone(), self.words.safe(t.removable_count, &size))
                     }
-                    None => (String::new(), self.words.no_scan.to_string()),
+                    None => (String::new(), self.words.app.no_scan.to_string()),
                 };
                 let _ = self.tray.set_title(Some(title));
                 let _ = self.safe.set_text(line);
             }
             let scanning = app.state::<web::Page>().scanning();
             let text = if scanning {
-                self.words.scanning.to_string()
+                self.words.app.scanning.to_string()
             } else {
                 at.map(|t| self.words.scanned(now_secs().saturating_sub(t))).unwrap_or_default()
             };

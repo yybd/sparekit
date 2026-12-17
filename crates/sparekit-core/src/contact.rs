@@ -3,6 +3,7 @@
 //! about the machine's files goes into the message: the version, the system and where the
 //! link was pressed, so a report can be placed.
 
+use crate::words::Words;
 use std::process::Command;
 
 /// The one address. Mail from every surface goes here, told apart by its subject.
@@ -27,12 +28,10 @@ pub fn subject(topic: Topic) -> String {
 }
 
 /// The `mailto:` link. `via` is the surface: app, serve or mcp.
-pub fn mailto(topic: Topic, hebrew: bool, via: &str) -> String {
-    let ask = match (topic, hebrew) {
-        (Topic::Support, false) => "What happened, and what did you expect?",
-        (Topic::Support, true) => "מה קרה, ולמה ציפית?",
-        (Topic::Feedback, false) => "What should sparekit do differently?",
-        (Topic::Feedback, true) => "מה sparekit צריך לעשות אחרת?",
+pub fn mailto(topic: Topic, w: &Words, via: &str) -> String {
+    let ask = match topic {
+        Topic::Support => &w.app.ask_support,
+        Topic::Feedback => &w.app.ask_feedback,
     };
     let via: String = via.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect();
     let body = format!("{ask}\n\n\n\n--\nsparekit {} ({via}) · {}", env!("CARGO_PKG_VERSION"), system());
@@ -73,8 +72,8 @@ mod tests {
     #[test]
     fn the_link_names_the_app_and_nothing_of_the_machines_files() {
         for (topic, word) in [(Topic::Support, "Support"), (Topic::Feedback, "Feedback")] {
-            for hebrew in [false, true] {
-                let link = mailto(topic, hebrew, "app");
+            for w in crate::words::all() {
+                let link = mailto(topic, w, "app");
                 let v = env!("CARGO_PKG_VERSION");
                 assert!(link.starts_with(&format!("mailto:{ADDRESS}?subject=sparekit%20{v}%20%E2%80%94%20{word}&body=")), "{link}");
                 // One address, and nothing a mail program could read as a second field.
@@ -88,6 +87,6 @@ mod tests {
             }
         }
         // Where it was pressed is a word, whatever is passed.
-        assert!(mailto(Topic::Support, false, "a&cc=x@y.z").contains("%28acc"));
+        assert!(mailto(Topic::Support, crate::words::for_locale(None), "a&cc=x@y.z").contains("%28acc"));
     }
 }

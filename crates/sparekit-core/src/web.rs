@@ -21,6 +21,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_PORT: u16 = 7311;
 const PAGE: &str = include_str!("page.html");
+/// Where the page's texts go.
+const LANGS_MARK: &str = "/*LANGS*/{}";
 /// Where the page's key goes when it is served.
 const KEY_MARK: &str = "__SPAREKIT_KEY__";
 
@@ -333,7 +335,7 @@ fn handle(
     }
     match (method, path) {
         // The key is in the page itself: another site can load this page but never read it.
-        ("GET", "/") => respond(&mut s, "200 OK", "text/html; charset=utf-8", &PAGE.replace(KEY_MARK, doer.key.as_deref().unwrap_or(""))),
+        ("GET", "/") => respond(&mut s, "200 OK", "text/html; charset=utf-8", &PAGE.replace(LANGS_MARK, crate::words::for_page()).replace(KEY_MARK, doer.key.as_deref().unwrap_or(""))),
         // The page asks for a removal, a stop, a restore or a change of a rule. It must be this process's own
         // page (the key, and no foreign origin), and even then nothing happens before the
         // user answers the dialog this process opens.
@@ -447,8 +449,10 @@ fn respond(s: &mut TcpStream, code: &str, ctype: &str, body: &str) -> std::io::R
 /// The links that open a mail to sparekit's makers, per language and topic.
 fn mail(via: &str) -> serde_json::Value {
     use crate::contact::{mailto, Topic};
-    let per = |he: bool| json!({"support": mailto(Topic::Support, he, via), "feedback": mailto(Topic::Feedback, he, via)});
-    json!({"en": per(false), "he": per(true), "address": crate::contact::ADDRESS})
+    let per = |w| json!({"support": mailto(Topic::Support, w, via), "feedback": mailto(Topic::Feedback, w, via)});
+    let mut out: serde_json::Map<String, Value> = crate::words::all().iter().map(|w| (w.lang.to_string(), per(w))).collect();
+    out.insert("address".into(), crate::contact::ADDRESS.into());
+    Value::Object(out)
 }
 
 #[cfg(test)]
@@ -643,14 +647,15 @@ mod tests {
     }
 
     /// What decides must be explained: a new kind or a new rule without its words on the
-    /// page, in both languages, fails here.
+    /// page fails here. `words` checks that every other language has what English has.
     #[test]
     fn the_page_has_a_way_to_write_to_us() {
         let m = mail("app");
-        for lang in ["en", "he"] {
+        for w in crate::words::all() {
             for topic in ["support", "feedback"] {
-                assert!(m[lang][topic].as_str().unwrap().starts_with("mailto:support@"), "{lang} {topic}");
-                assert_eq!(PAGE.matches(&format!("mail_{topic}: ")).count(), 2, "{topic} in both languages");
+                assert!(m[w.lang][topic].as_str().unwrap().starts_with("mailto:support@"), "{} {topic}", w.lang);
+                assert!(w.page.contains_key(&format!("mail_{topic}")));
+                assert!(PAGE.contains(&format!("<option value=\"{}\">", w.lang)), "{} can't be chosen", w.lang);
             }
         }
         // The page opens only what the server gave it, and only a mail link.
@@ -659,35 +664,40 @@ mod tests {
 
     #[test]
     fn the_page_explains_every_kind_and_every_rule() {
-        let twice = |what: &str| assert_eq!(PAGE.matches(what).count(), 2, "{what} in both languages");
+        let en = &crate::words::for_locale(None).page;
+        let said = |key: &str| assert!(en.contains_key(key), "{key} has no words");
         let block = |name: &str| {
             let from = PAGE.find(&format!("const {name} = {{")).unwrap();
             &PAGE[from..from + PAGE[from..].find("};").unwrap()]
         };
         let (kinds, rules) = (block("KINDS_OF"), block("RULES_OF"));
         for (kind, _) in crate::items::KINDS {
-            twice(&format!("\"hw_{kind}\": ["));
+            said(&format!("hw_{kind}"));
             assert!(kinds.contains(&format!("\"{kind}\"")), "{kind} is in no tab's explanation");
-            assert_eq!(PAGE.matches(&format!("kind_{kind}\": ")).count() + PAGE.matches(&format!(" kind_{kind}: ")).count(), 2, "{kind}'s name");
+            said(&format!("kind_{kind}"));
+            if !kind.starts_with("proc-") {
+                said(&format!("kinds_{kind}"));
+            }
         }
         for tab in ["wt", "dev", "build", "ai", "vm", "procs"] {
-            twice(&format!("    hwa_{tab}: ["));
+            said(&format!("hwa_{tab}"));
         }
         let dir = tempfile::tempdir().unwrap();
         for r in crate::settings::now(dir.path()).unwrap() {
-            twice(&format!("rl_{}: ", r.key));
-            twice(&format!(" y_{}: ", r.key));
+            said(&format!("rl_{}", r.key));
+            said(&format!("y_{}", r.key));
             assert!(rules.contains(&format!("\"{}\"", r.key)), "{} can't be set on the page", r.key);
         }
         for s in crate::outcome::STAYS {
-            twice(&format!(" stay_{s}: "));
-            twice(&format!(" free_{s}: "));
+            said(&format!("stay_{s}"));
+            said(&format!("free_{s}"));
         }
     }
 
     /// A reason the page has no words for would show as a code.
     #[test]
-    fn every_fact_has_its_words_on_the_page_in_both_languages() {
+    fn every_fact_has_its_words_on_the_page() {
+        let en = &crate::words::for_locale(None).page;
         let src = include_str!("items.rs");
         let from = src.find("pub fn fact_en").unwrap();
         let body = &src[from..from + src[from..].find("other => other").unwrap()];
@@ -698,8 +708,11 @@ mod tests {
             .map(|(c, _)| c)
             .collect();
         assert!(codes.len() > 100, "{}", codes.len());
-        let missing: Vec<&str> = codes.into_iter().filter(|c| *c != "cb_build" && PAGE.matches(&format!(" f_{c}: ")).count() != 2).collect();
+        let missing: Vec<&str> = codes.into_iter().filter(|c| *c != "cb_build" && !en.contains_key(&format!("f_{c}"))).collect();
         assert!(missing.is_empty(), "{missing:?}");
+        for (dir, _) in crate::size::BUILD_DIRS {
+            assert!(en.contains_key(&format!("cb_{dir}")), "{dir}");
+        }
     }
 
     #[test]

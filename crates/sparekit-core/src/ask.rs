@@ -7,8 +7,8 @@
 //! the question is put to the user.
 
 use crate::util::{human, human_mem, tilde};
-use crate::words::{self, Words};
-use crate::{fact_en, remove, remove_approved, stop, stop_approved, Config, Item, ScanReport, State, Worktree};
+use crate::words::{self, ltr, Words};
+use crate::{remove, remove_approved, stop, stop_approved, Config, Item, ScanReport, State, Worktree};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
@@ -47,7 +47,8 @@ pub enum Verb {
 pub struct Request {
     pub verb: Verb,
     pub ids: Vec<String>,
-    pub hebrew: bool,
+    /// The language of the page the request came from.
+    pub words: &'static Words,
     /// Who asked, for the log: "app" or "page".
     pub via: &'static str,
 }
@@ -66,7 +67,7 @@ impl Request {
         let ids: Vec<String> = v.get("ids")?.as_array()?.iter().map(|i| i.as_str().map(String::from)).collect::<Option<_>>()?;
         let plain = |i: &String| !i.is_empty() && i.len() <= 64 && i.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
         (!ids.is_empty() && ids.len() <= 1000 && ids.iter().all(plain))
-            .then(|| Request { verb, ids, hebrew: v.get("lang").and_then(Value::as_str) == Some("he"), via })
+            .then(|| Request { verb, ids, words: words::for_locale(v.get("lang").and_then(Value::as_str)), via })
     }
 }
 
@@ -74,7 +75,8 @@ impl Request {
 #[derive(Debug, PartialEq)]
 pub struct RulesRequest {
     pub rules: Vec<(String, u64)>,
-    pub hebrew: bool,
+    /// The language of the page the request came from.
+    pub words: &'static Words,
     pub via: &'static str,
 }
 
@@ -85,7 +87,7 @@ impl RulesRequest {
         let rules: Vec<(String, u64)> =
             v.get("rules")?.as_object()?.iter().map(|(k, n)| Some((k.clone(), n.as_u64()?))).collect::<Option<_>>()?;
         (!rules.is_empty() && rules.len() <= 20)
-            .then(|| RulesRequest { rules, hebrew: v.get("lang").and_then(Value::as_str) == Some("he"), via })
+            .then(|| RulesRequest { rules, words: words::for_locale(v.get("lang").and_then(Value::as_str)), via })
     }
 }
 
@@ -97,23 +99,23 @@ pub fn change_rules(
     ask: impl FnOnce(Question) -> bool,
     mut tell: impl FnMut(Value),
 ) -> Result<Value, String> {
-    let w = words::in_hebrew(req.hebrew);
+    let w = req.words;
     let list = crate::settings::changes(&cfg.state_dir, &req.rules)?;
     if list.iter().any(|c| c.looser) {
         tell(json!({"verb": "rules", "state": "asking"}));
         let line = |c: &crate::settings::Change| {
-            let moved = w.from_to.replace("{a}", &c.from.to_string()).replace("{b}", &c.to.to_string()).replace("{unit}", w.unit(&c.unit));
-            let more = if c.looser { format!("\n{}", w.rule_looser) } else { String::new() };
+            let moved = w.app.from_to.replace("{a}", &c.from.to_string()).replace("{b}", &c.to.to_string()).replace("{unit}", &w.unit(&c.unit));
+            let more = if c.looser { format!("\n{}", w.app.rule_looser) } else { String::new() };
             format!("{}\n{moved}{more}", w.rule(&c.key))
         };
         let details: Vec<String> = list.iter().map(line).collect();
         let q = Question {
-            title: w.ask_rules.to_string(),
-            note: w.rules_note.to_string(),
+            title: w.app.ask_rules.to_string(),
+            note: w.app.rules_note.to_string(),
             details: details.join("\n\n"),
-            yes: w.change,
-            no: w.cancel,
-            rtl: req.hebrew,
+            yes: &w.app.change,
+            no: &w.app.cancel,
+            rtl: w.rtl,
         };
         if !ask(q) {
             return Ok(json!({"verb": "rules", "state": "declined"}));
@@ -145,7 +147,7 @@ pub fn run(
     ask: impl FnOnce(Question) -> bool,
     mut tell: impl FnMut(Value),
 ) -> Result<Value, String> {
-    let w = words::in_hebrew(req.hebrew);
+    let w = req.words;
     tell(json!({"state": "checking"}));
     if req.verb == Verb::Restore {
         return bring_back(cfg, req, w, ask, tell);
@@ -203,12 +205,12 @@ fn bring_back(
             None => kept.push(json!({"id": id, "why": "nothing with this id is waiting to come back"})),
             Some(r) if !r.restorable => kept.push(json!({"id": id, "why": r.why_not.clone().unwrap_or_default()})),
             Some(r) => {
-                let mut d = format!("{}\n{} {}", r.path.as_deref().map(tilde).map(|p| ltr(&p)).unwrap_or(r.name.clone()), w.removed_on, ltr(&r.time));
+                let mut d = format!("{}\n{} {}", r.path.as_deref().map(tilde).map(|p| ltr(&p)).unwrap_or(r.name.clone()), w.app.removed_on, ltr(&r.time));
                 if let Some(b) = &r.branch {
-                    d.push_str(&format!(", {} {}", w.branch, ltr(b)));
+                    d.push_str(&format!(", {} {}", w.app.branch, ltr(b)));
                 }
                 if let Some(p) = &r.partly {
-                    d.push_str(&format!("\n{} {p}", w.in_part));
+                    d.push_str(&format!("\n{} {p}", w.app.in_part));
                 }
                 details.push(d);
                 ok.push((id.clone(), r.time.clone()));
@@ -221,11 +223,11 @@ fn bring_back(
     tell(json!({"state": "asking"}));
     let q = Question {
         title: w.ask_restore(ok.len()),
-        note: w.restore_note.to_string(),
+        note: w.app.restore_note.to_string(),
         details: details.join("\n\n"),
-        yes: w.restore,
-        no: w.cancel,
-        rtl: req.hebrew,
+        yes: &w.app.restore,
+        no: &w.app.cancel,
+        rtl: w.rtl,
     };
     if !ask(q) {
         return Ok(json!({"state": "declined"}));
@@ -314,15 +316,15 @@ fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], 
     for id in ok {
         if let Some(t) = scan.worktrees.iter().find(|t| &t.id == id) {
             total += t.frees_bytes.or(t.size_bytes).unwrap_or(0);
-            details.push(if req.hebrew {
-                worktree_he(t)
-            } else {
+            details.push(if w.lang == "en" {
                 format!("{}\n{}", tilde(&t.path), scan.summary_id(id).unwrap_or_default())
+            } else {
+                worktree_text(w, t)
             });
         } else if let Some(i) = scan.items.iter().chain(&scan.processes).find(|i| &i.id == id) {
             total += if stop { i.mem_bytes } else { i.frees_bytes.or(i.size_bytes) }.unwrap_or(0);
             trash |= i.method == "trash";
-            details.push(if req.hebrew { item_he(i) } else { scan.summary_id(id).unwrap_or_default() });
+            details.push(if w.lang == "en" { scan.summary_id(id).unwrap_or_default() } else { item_text(w, i) });
         }
     }
     let size = if stop { human_mem(total) } else { human(total) };
@@ -330,65 +332,44 @@ fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], 
         title: w.ask(stop, ok.len(), &size),
         note: w.checked(trash, kept),
         details: details.join("\n\n"),
-        yes: if stop { w.stop } else { w.remove },
-        no: w.cancel,
-        rtl: req.hebrew,
+        yes: if stop { &w.app.stop } else { &w.app.remove },
+        no: &w.app.cancel,
+        rtl: w.rtl,
     }
 }
 
-/// Kept left to right inside a Hebrew line.
-fn ltr(s: &str) -> String {
-    format!("\u{2066}{s}\u{2069}")
-}
-
-fn worktree_he(t: &Worktree) -> String {
+fn worktree_text(w: &Words, t: &Worktree) -> String {
     let mut out = vec![format!("{} · {}", ltr(&tilde(&t.path)), ltr(&t.size_bytes.map(human).unwrap_or("?".into())))];
     if !t.ignored_other.is_empty() {
-        let list = t.ignored_other.iter().take(8).map(String::as_str).collect::<Vec<_>>().join(", ");
+        let mut list = ltr(&t.ignored_other.iter().take(8).map(String::as_str).collect::<Vec<_>>().join(", "));
         let more = t.ignored_other.len().saturating_sub(8);
-        let more = if more > 0 { format!(" ועוד {more}") } else { String::new() };
-        out.push(format!("מועתקים קודם, וחוזרים בשחזור: {}{more}", ltr(&list)));
+        if more > 0 {
+            list = format!("{list} {}", w.app.more.replace("{n}", &more.to_string()));
+        }
+        out.push(w.app.copied_first.replace("{list}", &list));
     }
     out.push(match &t.branch {
-        Some(b) => format!("הענף {} נשאר עם כל ה-commits. תיקיות בנייה צריך לבנות מחדש.", ltr(b)),
-        None => "כל ה-commits נשארים. תיקיות בנייה צריך לבנות מחדש.".into(),
+        Some(b) => w.app.branch_stays.replace("{branch}", &ltr(b)),
+        None => w.app.commits_stay.clone(),
     });
     out.join("\n")
 }
 
-fn item_he(i: &Item) -> String {
+fn item_text(w: &Words, i: &Item) -> String {
     let size = i.mem_bytes.map(human_mem).or(i.size_bytes.map(human)).unwrap_or("?".into());
     let place = i.path.as_deref().map(tilde).unwrap_or_default();
     let mut out = vec![format!("{} · {}", ltr(&i.name), ltr(&size))];
     if !place.is_empty() && place != i.name {
         out.push(ltr(&place));
     }
-    for l in &i.loses {
-        let a = |k: &str| ltr(l.args.get(k).map(String::as_str).unwrap_or("?"));
-        out.push(match l.code.as_str() {
-            "downloaded_only" => "רק קבצים שהורדו, שום דבר שלך".into(),
-            "build_output" => format!("רק תוצר בנייה ({}), הקבצים שלך נשארים", a("name")),
-            "derived_data" => "תוצרי הבנייה, הלוגים והאינדקס של Xcode".into(),
-            "device_apps" => format!("יימחקו {} אפליקציות וכל מה שהן שמרו: {}", a("n"), a("apps")),
-            "device_empty" => "הגדרות הסימולטור. אין בו אפליקציות".into(),
-            "avd_data" => "הנתונים של האמולטור: אפליקציות, מה שהן שמרו וה-snapshots".into(),
-            "runtime_devices" => format!("{} סימולטורים יפסיקו לעבוד עד שיחזור: {}", a("n"), a("names")),
-            "proc_state" => "מה שהוא מחזיק בזיכרון. הקבצים בדיסק נשארים".into(),
-            "proc_device_state" => "מה שהאפליקציות הפתוחות בו לא שמרו".into(),
-            _ => ltr(&fact_en(l)), // A new kind: in English rather than not at all.
-        });
-    }
-    out.push(
-        match i.method.as_str() {
-            "trash" => "עובר לפח, ואפשר לשחזר עד שמרוקנים אותו".into(),
-            "simctl-delete" => "נמחק מייד ולא חוזר. אפשר ליצור סימולטור חדש, בלי הנתונים של זה".into(),
-            "terminate" | "simctl-shutdown" => "מתבקש להיסגר, לא בכוח".into(),
-            _ => format!("נמחק מייד. כדי להחזיר: {}", ltr(&fact_en(&i.comes_back))),
-        },
-    );
+    out.extend(i.loses.iter().map(|l| w.fact(l)));
+    out.push(match i.method.as_str() {
+        "trash" => w.app.to_trash.clone(),
+        "terminate" | "simctl-shutdown" => w.app.asked_to_close.clone(),
+        _ => w.app.deleted_now.replace("{how}", &w.fact(&i.comes_back)),
+    });
     out.join("\n")
 }
-
 
 /// Can this process put a question on the user's screen? Not over SSH, and not off a Mac.
 pub fn can_ask_system() -> bool {
@@ -472,14 +453,14 @@ pub(crate) mod tests {
     }
 
     fn req(ids: &[String]) -> Request {
-        Request { verb: Verb::Remove, ids: ids.to_vec(), hebrew: true, via: "app" }
+        Request { verb: Verb::Remove, ids: ids.to_vec(), words: words::for_locale(Some("he")), via: "app" }
     }
 
     #[test]
     fn only_the_exact_request_is_one() {
         let p = |s: &str| Request::parse(s, "page");
         let r = p(r#"{"verb":"remove","ids":["1a2b3c4","5d6e7f8"],"lang":"he"}"#).unwrap();
-        assert_eq!((r.verb, r.ids.len(), r.hebrew, r.via), (Verb::Remove, 2, true, "page"));
+        assert_eq!((r.verb, r.ids.len(), r.words.rtl, r.via), (Verb::Remove, 2, true, "page"));
         assert_eq!(p(r#"{"verb":"stop","ids":["1a2b3c4"]}"#).unwrap().verb, Verb::Stop);
         for bad in [
             "", "{}", r#"{"verb":"remove"}"#, r#"{"verb":"remove","ids":[]}"#, r#"{"verb":"remove","ids":["a",""]}"#,
@@ -510,10 +491,11 @@ pub(crate) mod tests {
         for bad in ["{}", r#"{"rules":{}}"#, r#"{"rules":{"recent_days":-1}}"#, r#"{"rules":{"recent_days":"3"}}"#, r#"{"rules":["recent_days"]}"#] {
             assert_eq!(RulesRequest::parse(bad, "page"), None, "{bad}");
         }
-        // Every rule has its words in both languages.
+        // Every rule and its unit have their words in every language.
         for r in crate::settings::now(t.path()).unwrap() {
-            for he in [false, true] {
-                assert_ne!(words::in_hebrew(he).rule(&r.key), "?", "{}", r.key);
+            for w in words::all() {
+                assert_ne!(w.rule(&r.key), r.key, "{}", w.lang);
+                assert!(w.page.contains_key(&format!("y_unit_{}", r.unit)), "{} {}", w.lang, r.unit);
             }
         }
     }
@@ -548,7 +530,7 @@ pub(crate) mod tests {
         let only = req(&f.ids[..1]);
         run(&f.cfg, &only, |_| true, |_| {}).unwrap();
         assert!(!f.a.exists());
-        let back = Request { verb: Verb::Restore, ids: f.ids[..1].to_vec(), hebrew: false, via: "app" };
+        let back = Request { verb: Verb::Restore, ids: f.ids[..1].to_vec(), words: words::for_locale(None), via: "app" };
         let end = run(&f.cfg, &back, |_| false, |_| {}).unwrap();
         assert_eq!(end["state"], "declined");
         assert!(!f.a.exists());

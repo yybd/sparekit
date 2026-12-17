@@ -1,166 +1,189 @@
-//! The menu's few words, in the languages the page speaks.
+//! The words of the program, in every language it speaks. One file for each in `lang/`:
+//! `page` is what the page says, and `app` what the menu, the dialogs and a mail say.
+//!
+//! Adding a language: copy `lang/en.json`, translate it, and add it to `LANGS`, to the page's
+//! list of languages and, if it is written right to left, to `rtl`. The tests say what is missing.
+
+use crate::model::Fact;
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+const LANGS: &[(&str, &str)] = &[
+    ("en", include_str!("lang/en.json")),
+    ("es", include_str!("lang/es.json")),
+    ("fr", include_str!("lang/fr.json")),
+    ("de", include_str!("lang/de.json")),
+    ("pt", include_str!("lang/pt.json")),
+    ("ru", include_str!("lang/ru.json")),
+    ("zh", include_str!("lang/zh.json")),
+    ("ja", include_str!("lang/ja.json")),
+    ("ar", include_str!("lang/ar.json")),
+    ("he", include_str!("lang/he.json")),
+];
 
 pub struct Words {
-    pub open: &'static str,
-    pub scan_now: &'static str,
-    pub copy_command: &'static str,
-    pub quit: &'static str,
-    pub contact: &'static str,
-    pub scanning: &'static str,
-    pub no_scan: &'static str,
-    safe: [&'static str; 3],
-    scanned: [&'static str; 4],
-    pub remove: &'static str,
-    pub stop: &'static str,
-    pub cancel: &'static str,
-    ask_remove: [&'static str; 2],
-    ask_stop: [&'static str; 2],
-    checked: &'static str,
-    checked_trash: &'static str,
-    kept: [&'static str; 2],
-    pub restore: &'static str,
-    ask_restore: [&'static str; 2],
-    pub restore_note: &'static str,
-    pub removed_on: &'static str,
-    pub branch: &'static str,
-    pub in_part: &'static str,
-    pub ask_rules: &'static str,
-    pub rules_note: &'static str,
-    pub rule_looser: &'static str,
-    pub change: &'static str,
-    pub from_to: &'static str,
-    /// Days, hours, MB.
-    units: [&'static str; 3],
-    rules: [(&'static str, &'static str); 9],
+    pub lang: &'static str,
+    pub rtl: bool,
+    pub app: App,
+    pub page: serde_json::Map<String, serde_json::Value>,
 }
 
-const EN: Words = Words {
-    open: "Open sparekit",
-    scan_now: "Scan Now",
-    copy_command: "Copy the Claude Code Command",
-    quit: "Quit sparekit",
-    contact: "Contact Support…",
-    scanning: "Scanning…",
-    no_scan: "No scan yet",
-    safe: ["Nothing to remove safely", "1 item is safe to remove: {size}", "{n} items are safe to remove: {size}"],
-    scanned: ["Scanned just now", "Scanned {n} min ago", "Scanned {n} h ago", "Scanned {n} days ago"],
-    remove: "Remove",
-    stop: "Stop",
-    cancel: "Cancel",
-    ask_remove: ["Remove 1 item ({size})?", "Remove {n} items ({size})?"],
-    ask_stop: ["Stop 1 process ({size} of memory)?", "Stop {n} processes ({size} of memory)?"],
-    checked: "Checked again just now. This is what goes and what it costs:",
-    checked_trash: "Checked again just now. What goes to the Trash frees its space when you empty it. This is what goes and what it costs:",
-    kept: ["1 more changed since the scan, and stays.", "{n} more changed since the scan, and stay."],
-    restore: "Bring Back",
-    ask_restore: ["Bring back 1 item?", "Bring back {n} items?"],
-    restore_note: "Checked again just now. A worktree comes back at its commit, with the files that were copied out of it. Build folders don't come back: they are built again. What went to the Trash moves back to its place.",
-    removed_on: "removed",
-    branch: "branch",
-    in_part: "Comes back in part:",
-    ask_rules: "Change the rules sparekit decides by?",
-    rules_note: "This change lets sparekit offer more for removal than it does now. Nothing is removed by it.",
-    rule_looser: "Offers more than now.",
-    change: "Change",
-    from_to: "from {a} to {b} {unit}",
-    units: ["days", "hours", "MB"],
-    rules: [
-        ("recent_days", "Kept after its last change: worktrees without a session record, scratch folders"),
-        ("device_days", "Kept after its last use: simulators, their runtimes, Android emulators"),
-        ("tool_days", "Kept after its last use: DerivedData, device support, tool versions"),
-        ("worktree_build_days", "Quiet time before the build folders inside a worktree are offered"),
-        ("build_stale_days", "Quiet time before a repo's build folders are offered"),
-        ("model_idle_days", "A downloaded AI model is kept after it was downloaded or last read"),
-        ("min_process_hours", "How long a forgotten process must have run"),
-        ("save_limit_mb", "The most local files that are copied out of a worktree; above it the worktree is kept"),
-        ("min_build_mb", "The smallest build folder, AI model or scratch folder that is listed"),
-    ],
-};
+#[derive(Deserialize)]
+struct File {
+    app: App,
+    page: serde_json::Map<String, serde_json::Value>,
+}
 
-const HE: Words = Words {
-    open: "פתח את sparekit",
-    scan_now: "סרוק עכשיו",
-    copy_command: "העתק את הפקודה ל-Claude Code",
-    quit: "סגור את sparekit",
-    contact: "פנייה לתמיכה…",
-    scanning: "סורק…",
-    no_scan: "עוד לא הייתה סריקה",
-    safe: ["אין מה להסיר בבטחה", "אפשר להסיר בבטחה פריט אחד: {size}", "אפשר להסיר בבטחה {n} פריטים: {size}"],
-    scanned: ["נסרק עכשיו", "נסרק לפני {n} דק׳", "נסרק לפני {n} שע׳", "נסרק לפני {n} ימים"],
-    remove: "הסר",
-    stop: "עצור",
-    cancel: "ביטול",
-    ask_remove: ["להסיר פריט אחד ({size})?", "להסיר {n} פריטים ({size})?"],
-    ask_stop: ["לעצור תהליך אחד ({size} זיכרון)?", "לעצור {n} תהליכים ({size} זיכרון)?"],
-    checked: "נבדק שוב עכשיו. זה מה שיוסר ומה זה עולה:",
-    checked_trash: "נבדק שוב עכשיו. מה שעובר לפח מפנה מקום רק כשמרוקנים אותו. זה מה שיוסר ומה זה עולה:",
-    kept: ["עוד פריט אחד השתנה מאז הסריקה, ונשאר.", "עוד {n} פריטים השתנו מאז הסריקה, ונשארים."],
-    restore: "החזר",
-    ask_restore: ["להחזיר פריט אחד?", "להחזיר {n} פריטים?"],
-    restore_note: "נבדק שוב עכשיו. worktree חוזר לקומיט שלו, עם הקבצים שהועתקו ממנו לפני ההסרה. תיקיות בנייה לא חוזרות: בונים אותן מחדש. מה שעבר לפח חוזר למקומו.",
-    removed_on: "הוסר",
-    branch: "ענף",
-    in_part: "חוזר רק בחלקו:",
-    ask_rules: "לשנות את הכללים ש-sparekit מחליט לפיהם?",
-    rules_note: "אחרי השינוי sparekit יציע להסיר יותר ממה שהוא מציע עכשיו. השינוי עצמו לא מסיר שום דבר.",
-    rule_looser: "מציע יותר מעכשיו.",
-    change: "שנה",
-    from_to: "מ-{a} ל-{b} {unit}",
-    units: ["ימים", "שעות", "MB"],
-    rules: [
-        ("recent_days", "כמה זמן נשמרים אחרי השינוי האחרון: worktrees בלי רישום של סשן ותיקיות זמניות"),
-        ("device_days", "כמה זמן נשמרים אחרי השימוש האחרון: סימולטורים, ה-runtimes שלהם ואמולטורים של Android"),
-        ("tool_days", "כמה זמן נשמרים אחרי השימוש האחרון: DerivedData, קבצי מכשירים וגרסאות של כלים"),
-        ("worktree_build_days", "כמה זמן של שקט לפני שמוצעות תיקיות הבנייה שבתוך worktree"),
-        ("build_stale_days", "כמה זמן של שקט לפני שמוצעות תיקיות הבנייה של ריפו"),
-        ("model_idle_days", "כמה זמן נשמר מודל AI אחרי ההורדה או הקריאה האחרונה"),
-        ("min_process_hours", "כמה זמן תהליך שנשכח צריך לרוץ"),
-        ("save_limit_mb", "כמה קבצים מקומיים מועתקים לכל היותר מ-worktree. מעל זה הוא נשמר"),
-        ("min_build_mb", "תיקיית הבנייה, המודל או התיקייה הזמנית הקטנים ביותר שמוצגים"),
-    ],
-};
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct App {
+    pub open: String,
+    pub scan_now: String,
+    pub copy_command: String,
+    pub quit: String,
+    pub contact: String,
+    pub scanning: String,
+    pub no_scan: String,
+    pub safe: [String; 3],
+    pub scanned: [String; 4],
+    pub remove: String,
+    pub stop: String,
+    pub cancel: String,
+    pub ask_remove: [String; 2],
+    pub ask_stop: [String; 2],
+    pub checked: String,
+    pub checked_trash: String,
+    pub kept: [String; 2],
+    pub restore: String,
+    pub ask_restore: [String; 2],
+    pub restore_note: String,
+    pub removed_on: String,
+    pub branch: String,
+    pub in_part: String,
+    pub ask_rules: String,
+    pub rules_note: String,
+    pub rule_looser: String,
+    pub change: String,
+    pub from_to: String,
+    pub ask_support: String,
+    pub ask_feedback: String,
+    pub copied_first: String,
+    pub more: String,
+    pub branch_stays: String,
+    pub commits_stay: String,
+    pub to_trash: String,
+    pub asked_to_close: String,
+    pub deleted_now: String,
+}
 
-/// Hebrew for a Hebrew system, English for any other.
-pub fn for_locale(locale: Option<&str>) -> &'static Words {
-    match locale {
-        Some(l) if l.starts_with("he") || l.starts_with("iw") => &HE,
-        _ => &EN,
+/// The words of one language are the same words.
+impl PartialEq for Words {
+    fn eq(&self, other: &Self) -> bool {
+        self.lang == other.lang
     }
 }
 
-/// The language of the page the request came from.
-pub fn in_hebrew(yes: bool) -> &'static Words {
-    if yes { &HE } else { &EN }
+impl std::fmt::Debug for Words {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.lang)
+    }
+}
+
+static WORDS: LazyLock<Vec<Words>> = LazyLock::new(|| {
+    LANGS
+        .iter()
+        .map(|(lang, text)| {
+            // Checked by the tests: a file that doesn't read never ships.
+            let f: File = serde_json::from_str(text).unwrap_or_else(|e| panic!("lang/{lang}.json: {e}"));
+            Words { lang, rtl: matches!(*lang, "he" | "ar"), app: f.app, page: f.page }
+        })
+        .collect()
+});
+
+/// The page's texts, as the page reads them.
+pub fn for_page() -> &'static str {
+    static JSON: LazyLock<String> = LazyLock::new(|| {
+        let all: BTreeMap<_, _> = WORDS.iter().map(|w| (w.lang, &w.page)).collect();
+        // Inside a <script>, `</` would end it.
+        serde_json::to_string(&all).unwrap_or_default().replace("</", "<\\/")
+    });
+    &JSON
+}
+
+pub fn all() -> &'static [Words] {
+    &WORDS
+}
+
+/// The words of a system's locale (`pt-BR`, `he_IL`) or of a page's language. English for
+/// any other.
+pub fn for_locale(locale: Option<&str>) -> &'static Words {
+    let want = locale.and_then(|l| l.get(..2)).map(|l| if l == "iw" { "he" } else { l });
+    WORDS.iter().find(|w| Some(w.lang) == want).unwrap_or(&WORDS[0])
+}
+
+/// Kept left to right inside a right-to-left line.
+pub fn ltr(s: &str) -> String {
+    format!("\u{2066}{s}\u{2069}")
+}
+
+/// "file(s)" is one file after a 1, and files after any other number.
+fn one_or_many(s: &str) -> String {
+    let mut out = s.to_string();
+    for mark in ["(es)", "(s)"] {
+        while let Some(at) = out.find(mark) {
+            let before = out[..at].trim_end_matches(|c: char| !c.is_ascii_digit());
+            let digits = before.len() - before.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+            let one = &before[before.len() - digits..] == "1";
+            out.replace_range(at..at + mark.len(), if one { "" } else { &mark[1..mark.len() - 1] });
+        }
+    }
+    out
 }
 
 impl Words {
-    pub fn rule(&self, key: &str) -> &'static str {
-        self.rules.iter().find(|r| r.0 == key).map(|r| r.1).unwrap_or("?")
+    /// A text of the page, for a dialog: the same words for the same thing. Filled in, and
+    /// without the page's marks for code and emphasis.
+    pub fn page(&self, key: &str, args: &BTreeMap<String, String>) -> Option<String> {
+        let mut s = self.page.get(key)?.as_str()?.replace(['`', '*'], "");
+        for (k, v) in args {
+            let v = if v.chars().all(|c| c.is_ascii_digit()) { v.clone() } else { ltr(v) };
+            s = s.replace(&format!("{{{k}}}"), &v);
+        }
+        Some(one_or_many(&s))
     }
 
-    pub fn unit(&self, unit: &str) -> &'static str {
-        self.units[match unit { "days" => 0, "hours" => 1, _ => 2 }]
+    pub fn fact(&self, f: &Fact) -> String {
+        self.page(&format!("f_{}", f.code), &f.args).unwrap_or_else(|| crate::items::fact_en(f))
+    }
+
+    pub fn rule(&self, key: &str) -> String {
+        self.page(&format!("rl_{key}"), &BTreeMap::new()).unwrap_or_else(|| key.into())
+    }
+
+    pub fn unit(&self, unit: &str) -> String {
+        self.page(&format!("y_unit_{unit}"), &BTreeMap::new()).unwrap_or_else(|| unit.into())
     }
 
     pub fn ask(&self, stop: bool, count: usize, size: &str) -> String {
-        let form = if stop { self.ask_stop } else { self.ask_remove };
+        let form = if stop { &self.app.ask_stop } else { &self.app.ask_remove };
         form[(count > 1) as usize].replace("{n}", &count.to_string()).replace("{size}", &format!("\u{2066}{size}\u{2069}"))
     }
 
     pub fn ask_restore(&self, count: usize) -> String {
-        self.ask_restore[(count > 1) as usize].replace("{n}", &count.to_string())
+        self.app.ask_restore[(count > 1) as usize].replace("{n}", &count.to_string())
     }
 
     pub fn checked(&self, trash: bool, kept: usize) -> String {
-        let s = if trash { self.checked_trash } else { self.checked };
+        let s = if trash { &self.app.checked_trash } else { &self.app.checked };
         match kept {
             0 => s.to_string(),
-            n => format!("{} {s}", self.kept[(n > 1) as usize].replace("{n}", &n.to_string())),
+            n => format!("{} {s}", self.app.kept[(n > 1) as usize].replace("{n}", &n.to_string())),
         }
     }
 
     pub fn safe(&self, count: usize, size: &str) -> String {
-        self.safe[count.min(2)]
+        self.app.safe[count.min(2)]
             .replace("{n}", &count.to_string())
             // Kept left to right inside a Hebrew line.
             .replace("{size}", &format!("\u{2066}{size}\u{2069}"))
@@ -173,23 +196,60 @@ impl Words {
             3600..172_800 => (2, secs / 3600),
             _ => (3, secs / 86_400),
         };
-        self.scanned[i].replace("{n}", &n.to_string())
+        self.app.scanned[i].replace("{n}", &n.to_string())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     #[test]
     fn picks_a_language_and_counts() {
-        assert_eq!(for_locale(Some("he-IL")).scan_now, HE.scan_now);
-        assert_eq!(for_locale(None).scan_now, EN.scan_now);
-        assert_eq!(EN.safe(0, "0 B"), "Nothing to remove safely");
-        assert!(EN.safe(12, "3.0 GB").starts_with("12 items"));
-        assert_eq!(EN.scanned(59), "Scanned just now");
-        assert_eq!(EN.scanned(125), "Scanned 2 min ago");
-        assert_eq!(EN.scanned(7200), "Scanned 2 h ago");
-        assert_eq!(EN.scanned(3 * 86_400), "Scanned 3 days ago");
+        assert_eq!(for_locale(Some("he-IL")).lang, "he");
+        assert_eq!(for_locale(Some("pt_BR")).lang, "pt");
+        assert_eq!(for_locale(Some("xx")).lang, "en");
+        let en = for_locale(None);
+        assert_eq!(en.lang, "en");
+        assert_eq!(en.safe(0, "0 B"), "Nothing to remove safely");
+        assert!(en.safe(12, "3.0 GB").starts_with("12 items"));
+        assert_eq!(en.scanned(59), "Scanned just now");
+        assert_eq!(en.scanned(125), "Scanned 2 min ago");
+        assert_eq!(en.scanned(7200), "Scanned 2 h ago");
+        assert_eq!(en.scanned(3 * 86_400), "Scanned 3 days ago");
+        assert_eq!(one_or_many("1 file(s) of 3 box(es)"), "1 file of 3 boxes");
+    }
+
+    fn marks(v: &serde_json::Value) -> BTreeSet<String> {
+        let s = v.to_string();
+        s.split('{').skip(1).filter_map(|p| p.split_once('}').map(|x| x.0.to_string())).filter(|p| p.chars().all(|c| c.is_alphanumeric() || c == '_')).collect()
+    }
+    fn codes(v: &serde_json::Value) -> usize {
+        v.to_string().matches('`').count()
+    }
+
+    /// Every language says everything English does: the same texts, with the same values and
+    /// commands in them, and as many lines in each list.
+    #[test]
+    fn every_language_has_every_text() {
+        let file = |t: &str| serde_json::from_str::<serde_json::Value>(t).unwrap();
+        let en = file(LANGS[0].1);
+        for (lang, text) in LANGS {
+            let other = file(text);
+            for part in ["app", "page"] {
+                let (a, b) = (en[part].as_object().unwrap(), other[part].as_object().unwrap());
+                let keys = |m: &serde_json::Map<String, serde_json::Value>| m.keys().cloned().collect::<BTreeSet<_>>();
+                assert_eq!(keys(a).symmetric_difference(&keys(b)).collect::<Vec<_>>(), Vec::<&String>::new(), "{lang}");
+                for (k, v) in a {
+                    let o = &b[k];
+                    assert_eq!(marks(v), marks(o), "{lang}: the values in {k}");
+                    assert_eq!(v.as_array().map(Vec::len), o.as_array().map(Vec::len), "{lang}: {k}");
+                    assert_eq!(codes(o) % 2, 0, "{lang}: an open ` in {k}");
+                    let empty = |v: &serde_json::Value| v.as_array().cloned().unwrap_or(vec![v.clone()]).iter().any(|x| x == "");
+                    assert_eq!(empty(v), empty(o), "{lang}: {k} is empty");
+                }
+            }
+        }
     }
 }
