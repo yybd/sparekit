@@ -281,14 +281,14 @@ Two agents often share one checkout, and one of them finishing says nothing abou
 other. Every worktree, and every build folder by its checkout, carries `holders`: each
 process whose working folder is inside it, named by the nearest agent or app above it in
 the process tree (Cursor, Claude Code, Codex, Terminal…), each Claude desktop session that
-leases it and each open Codex thread or Antigravity conversation in it. A holder is working (a process is there now),
+leases it and each open Codex thread, Antigravity conversation or Cursor chat in it. A holder is working (a process is there now),
 open (a session record active today), quiet (an open record, no process, not active
 today) or finished (archived). When one agent is quiet or finished and another is at
 work, the page and `explain` say so in one line.
 
 The list explains; it decides nothing. What keeps a folder is still the rules above, and
 they are stricter: any process in a checkout keeps its build folders, whoever owns it.
-Agents with no record sparekit reads (Cursor, Windsurf) appear only while they have a
+Agents with no record sparekit reads (Gemini CLI, Windsurf) appear only while they have a
 process in the folder.
 
 What sparekit knows of each agent:
@@ -299,7 +299,8 @@ What sparekit knows of each agent:
 | Codex | yes | yes (`state_<n>.sqlite`) | no record says it is quiet |
 | Antigravity, `agy` | yes | yes (`conversation_summaries.db`) | no record says it is quiet |
 | Antigravity IDE | yes | no list of its own: the recency rule | no |
-| Gemini CLI, Aider, opencode, Amp, Copilot CLI, `cursor-agent` | yes | the recency rule | no |
+| Cursor (Grok Build) | `cursor-agent` only: the app works inside its own window | yes (`state.vscdb`) | no |
+| Gemini CLI, Aider, opencode, Amp, Copilot CLI | yes | the recency rule | no |
 
 An agent's shell command left behind is recognized only for Claude Code: the others' look
 like any other `zsh -c`, so they aren't offered.
@@ -391,7 +392,13 @@ open but idle has no running process, and removing its worktree breaks it.
   write-ahead log. A thread it can't see for that reason leaves the worktree to the
   recency rule; a file it can't read at all (reported in the scan) keeps every worktree. Private data
   like the desktop registry: read only while the columns above exist.
-- **Everything else** (Claude Code CLI worktrees, Cursor): no host record was found.
+- **Cursor** (called Grok Build since 2026-11-30): `User/globalStorage/state.vscdb` lists each
+  chat in `composerHeaders` (with `isArchived`), and the chat's own data names its worktree
+  (`gitWorktree.worktreePath`, or `reservedWorktree` once its changes were applied). The same
+  rule: an open chat holds it, and a list that can't be read keeps every worktree. The fields
+  were read from the code of version 3.35.4 and its database, not yet from a chat that ran in a
+  worktree.
+- **Everything else** (Claude Code CLI worktrees, Gemini CLI): no host record was found.
   A worktree touched in the last N days (default 7, `--recent-days`) counts as held, and
   the scan says why. "Touched" is the newest of the worktree folder, its index, its HEAD
   and its HEAD reflog.
@@ -589,9 +596,7 @@ Windows is not part of this; what it needs is in [windows.md](windows.md).
 ## Open questions
 - Default scan roots: v0 uses `~/Developer`, `~/Projects`, `~/code` and `~/src`, if they
   exist. Is that right, or only what the user passes?
-- Cursor: does it keep a record of which worktree an open chat uses? It wasn't installed
-  on the test Mac, so nothing was checked. Until one is found, its worktrees go by the
-  recency rule.
+- Cursor: a chat that really ran in a worktree hasn't been seen yet (see above).
 - Freed space is measured over the whole volume, so anything else writing at the same
   moment skews it, and APFS can release blocks a little later.
 - Simulators: Xcode recreates its default simulators on some updates. Should empty ones

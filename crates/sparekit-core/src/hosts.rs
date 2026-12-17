@@ -74,7 +74,7 @@ pub struct Lease {
 /// A conversation that isn't archived, in an agent that lists them by folder.
 #[derive(Clone, Debug)]
 pub struct Thread {
-    /// `codex` or `antigravity`.
+    /// `codex`, `antigravity` or `cursor`.
     pub agent: &'static str,
     pub cwd: PathBuf,
     pub title: String,
@@ -96,6 +96,7 @@ pub struct HostData {
     pub unread: Vec<crate::model::Fact>,
     pub codex: crate::model::CodexRecord,
     pub antigravity: crate::model::CodexRecord,
+    pub cursor: crate::model::CodexRecord,
 }
 
 /// A record of sessions that is on the machine and couldn't be read.
@@ -112,6 +113,10 @@ pub fn load(cfg: &Config) -> HostData {
     h.antigravity.state = "off".into();
     if let Some(dir) = &cfg.antigravity_dir {
         load_antigravity(dir, &mut h);
+    }
+    h.cursor.state = "off".into();
+    if let Some(dir) = &cfg.cursor_dir {
+        load_cursor(dir, &mut h);
     }
     h.codex.state = "off".into();
     if let Some(dir) = &cfg.codex_dir {
@@ -539,6 +544,77 @@ fn load_antigravity(dir: &Path, h: &mut HostData) {
         crate::util::tilde(first),
         h.antigravity.threads,
         h.antigravity.open
+    ));
+}
+
+/// Cursor (called Grok Build since 2026-11-30) lists its chats in `composerHeaders`, and each
+/// chat's own data names the worktree it works in, or keeps after its changes were applied.
+/// The same rule again. A version that kept no such table goes by the recency rule.
+fn load_cursor(dir: &Path, h: &mut HostData) {
+    let db = dir.join("User/globalStorage/state.vscdb");
+    if matches!(fs::symlink_metadata(&db), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+        h.cursor.state = "absent".into();
+        return;
+    }
+    h.cursor.path = Some(db.clone());
+    let table = rows(&db, "select name from sqlite_master where name = 'composerHeaders'");
+    if table.as_ref().is_some_and(|t| t.is_empty()) {
+        h.cursor.state = "off".into();
+        h.sources.push(format!("Cursor's chats ({}): a format sparekit doesn't read, not used", crate::util::tilde(&db)));
+        return;
+    }
+    // The data of a chat may be large: it is only taken apart when it names a worktree.
+    let list = table.and_then(|_| {
+        rows(
+            &db,
+            "select archived, cast(at / 1000 as integer) at, json_extract(head, '$.name') title, \
+             json_extract(head, '$.workspaceIdentifier.uri.fsPath') dir, \
+             json_extract(head, '$.isWorktree') and not coalesce(json_extract(head, '$.worktreeStartedReadOnly'), 0) wt, \
+             json_extract(data, '$.gitWorktree.worktreePath') a, json_extract(data, '$.reservedWorktree.worktreePath') b \
+             from (select h.isArchived archived, coalesce(h.lastUpdatedAt, h.createdAt) at, \
+               cast(h.value as text) head, \
+               case when instr(cast(k.value as text), 'orktreePath') then cast(k.value as text) end data \
+               from composerHeaders h left join cursorDiskKV k on k.key = 'composerData:' || h.composerId)",
+        )
+    });
+    let open = |r: &serde_json::Value| r.get("archived").and_then(|v| v.as_i64()).is_none_or(|a| a == 0);
+    let text = |r: &serde_json::Value, k: &str| r.get(k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string);
+    // One that works in a worktree and doesn't say which may work in any.
+    let lost = |r: &serde_json::Value| {
+        open(r) && r.get("wt").and_then(|v| v.as_i64()) == Some(1) && text(r, "a").is_none() && text(r, "b").is_none()
+    };
+    let Some(list) = list.filter(|l| !l.iter().any(lost)) else {
+        h.cursor.state = "unreadable".into();
+        h.notes.push(format!(
+            "Couldn't read Cursor's chat list ({}), so sparekit can't tell which worktrees its \
+             open chats use: none is offered for removal.",
+            crate::util::tilde(&db)
+        ));
+        h.unread.push(unread("cursor", "broken", ""));
+        return;
+    };
+    h.cursor.state = "read".into();
+    h.cursor.threads = list.len();
+    for r in list.iter().filter(|r| open(r)) {
+        h.cursor.open += 1;
+        let title = text(r, "title");
+        // Cursor opens an empty chat in every folder by itself: that one holds nothing.
+        let dir = text(r, "dir").filter(|_| title.is_some());
+        let mut dirs: Vec<PathBuf> = [text(r, "a"), text(r, "b"), dir].into_iter().flatten().map(|d| canon(Path::new(&d))).collect();
+        dirs.sort();
+        dirs.dedup();
+        h.threads.extend(dirs.into_iter().map(|cwd| Thread {
+            agent: "cursor",
+            cwd,
+            title: title.as_deref().unwrap_or("").chars().take(80).collect(),
+            updated_secs: r.get("at").and_then(|v| v.as_u64()),
+        }));
+    }
+    h.sources.push(format!(
+        "Cursor's chat list ({}): {} chat(s), {} not archived",
+        crate::util::tilde(&db),
+        h.cursor.threads,
+        h.cursor.open
     ));
 }
 

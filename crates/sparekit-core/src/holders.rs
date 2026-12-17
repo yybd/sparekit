@@ -94,6 +94,10 @@ fn script_agent<'a>(exe: &str, mut args: impl Iterator<Item = &'a str>) -> Optio
         return None;
     }
     let script = args.find(|a| !a.starts_with('-'))?;
+    // Cursor's command brings its own `node`, and runs an `index.js` beside it.
+    if script.contains("/cursor-agent/versions/") {
+        return Some("Cursor");
+    }
     let package = |p: &str| script.contains(&format!("/node_modules/{p}/"));
     cli_agent(script).or_else(|| {
         [
@@ -132,6 +136,8 @@ fn name(comm: &str) -> Option<String> {
         match app {
             "Visual Studio Code" => "VS Code",
             "Claude" => "Claude desktop app",
+            // Its name since 2026-11-30.
+            "Grok Build" => "Cursor",
             "iTerm" => "iTerm",
             x => x,
         }
@@ -197,7 +203,12 @@ pub fn of(ctx: &Ctx, owners: &Owners, dir: &Path) -> Vec<Holder> {
     for th in ctx.hosts.threads.iter().filter(|t| t.cwd.starts_with(dir)) {
         let days = th.updated_secs.map(days_ago);
         out.push(Holder {
-            who: if th.agent == "codex" { "Codex" } else { "Antigravity" }.into(),
+            who: match th.agent {
+                "codex" => "Codex",
+                "cursor" => "Cursor",
+                _ => "Antigravity",
+            }
+            .into(),
             what: "thread".into(),
             state: record_state(false, days),
             detail: (!th.title.is_empty()).then(|| th.title.clone()),
@@ -329,6 +340,7 @@ mod tests {
         assert_eq!(a("node", "--no-warnings /opt/homebrew/bin/gemini -m x"), Some("Gemini CLI"));
         assert_eq!(a("/usr/local/bin/node", "/x/node_modules/@google/gemini-cli/dist/index.js"), Some("Gemini CLI"));
         assert_eq!(a("/x/Python.app/Contents/MacOS/Python", "/x/bin/aider"), Some("Aider"));
+        assert_eq!(a("/x/cursor-agent/versions/1/node", "--use-system-ca /x/cursor-agent/versions/1/index.js"), Some("Cursor"));
         assert_eq!(a("/Users/me/.local/bin/agy", ""), Some("Antigravity"));
         assert_eq!(a("/Applications/Antigravity.app/Contents/Resources/bin/language_server", "--x"), Some("Antigravity"));
         assert_eq!(a("/Applications/Other.app/Contents/Resources/bin/language_server", ""), None);
@@ -339,5 +351,7 @@ mod tests {
         let mut o = Owners::parse("10 1 /Applications/iTerm.app/Contents/MacOS/iTerm2\n20 10 node\n30 20 /bin/zsh\n");
         o.read_scripts("   10 /Applications/iTerm.app/Contents/MacOS/iTerm2\n   20 node /opt/homebrew/bin/gemini\n   30 /bin/zsh -c x\n");
         assert_eq!(o.of(30).as_deref(), Some("Gemini CLI"));
+        let o = Owners::parse("5 1 /Applications/Grok Build.app/Contents/MacOS/Cursor\n6 5 /bin/zsh\n");
+        assert_eq!(o.of(6).as_deref(), Some("Cursor"));
     }
 }

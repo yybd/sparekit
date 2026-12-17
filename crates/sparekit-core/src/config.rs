@@ -17,6 +17,8 @@ pub struct Config {
     /// Antigravity's data folder (`~/.gemini`). Each `conversation_summaries.db` under it
     /// lists the folders its conversations work in.
     pub antigravity_dir: Option<PathBuf>,
+    /// Cursor's data folder. `User/globalStorage/state.vscdb` in it lists its chats.
+    pub cursor_dir: Option<PathBuf>,
     /// Folders where agents keep worktrees outside the repo (Cursor, Codex, Antigravity).
     pub agent_dirs: Vec<(String, PathBuf)>,
     /// A worktree no host record covers counts as held if it was touched this recently, and
@@ -125,6 +127,7 @@ impl Config {
             claude_sessions_dir: Some(home.join(".claude/sessions")),
             codex_dir: Some(home.join(".codex")),
             antigravity_dir: Some(home.join(".gemini")),
+            cursor_dir: Some(home.join("Library/Application Support/Cursor")),
             agent_dirs: vec![
                 ("cursor".into(), home.join(".cursor/worktrees")),
                 ("codex".into(), home.join(".codex/worktrees")),
@@ -271,6 +274,7 @@ impl Config {
             claude_sessions_dir: None,
             codex_dir: None,
             antigravity_dir: None,
+            cursor_dir: None,
             agent_dirs: vec![],
             recent_days: 0,
             device_days: 0,

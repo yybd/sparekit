@@ -59,7 +59,7 @@ pub fn links(home: &Path, server: &Path) -> Vec<AgentLink> {
     let antigravity = [".gemini/config", ".gemini/antigravity", ".gemini/antigravity-cli", ".gemini/antigravity-ide"];
     for (name, here, file) in [
         ("Antigravity", antigravity.iter().any(|d| home.join(d).is_dir()), "~/.gemini/config/mcp_config.json"),
-        ("Cursor", home.join(".cursor").is_dir(), "~/.cursor/mcp.json"),
+        ("Cursor (Grok Build)", home.join(".cursor").is_dir(), "~/.cursor/mcp.json"),
     ] {
         if here {
             let (found, among) = json(&home.join(&file[2..]));
@@ -170,19 +170,19 @@ mod tests {
         assert_eq!(state(), [("Claude Code", Some(false))]);
         std::fs::create_dir_all(home.join(".codex")).unwrap();
         std::fs::create_dir_all(home.join(".cursor")).unwrap();
-        assert_eq!(state(), [("Claude Code", Some(false)), ("Codex", Some(false)), ("Cursor", Some(false))]);
+        assert_eq!(state(), [("Claude Code", Some(false)), ("Codex", Some(false)), ("Cursor (Grok Build)", Some(false))]);
 
         let path = server.display();
         put(".claude.json", format!(r#"{{"projects":{{"/w":{{}}}},"mcpServers":{{"other":{{"url":"http://x"}},"sparekit":{{"command":"{path}"}}}}}}"#));
         put(".codex/config.toml", format!("model = \"m\"\n[mcp_servers.cleaner]\ncommand = \"{path}\"\n[mcp_servers.cleaner.env]\nA = \"b\"\n"));
         put(".cursor/mcp.json", r#"{"mcpServers":{"other":{"command":"npx"}}}"#.into());
-        assert_eq!(state(), [("Claude Code", Some(true)), ("Codex", Some(true)), ("Cursor", Some(false))]);
+        assert_eq!(state(), [("Claude Code", Some(true)), ("Codex", Some(true)), ("Cursor (Grok Build)", Some(false))]);
 
         // A project that happens to be called sparekit is no connection, and neither is text
         // that can't be read.
         put(".codex/config.toml", "[projects.\"/w/sparekit\"]\ntrust_level = \"trusted\"\n".into());
         put(".cursor/mcp.json", "{ // a comment\n}".into());
-        assert_eq!(state()[1..], [("Codex", Some(false)), ("Cursor", None)]);
+        assert_eq!(state()[1..], [("Codex", Some(false)), ("Cursor (Grok Build)", None)]);
     }
 
     /// What is offered has to leave the file readable, and connect.

@@ -209,6 +209,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
                 by: th.agent.into(),
                 detail: match th.agent {
                     "codex" => format!("the open Codex thread \"{title}\" works in it{ago}"),
+                    "cursor" => format!("the open Cursor chat \"{title}\" works in it{ago}"),
                     _ => format!("the open Antigravity conversation \"{title}\" works in it{ago}"),
                 },
                 session: Some(title),

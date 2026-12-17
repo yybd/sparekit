@@ -18,7 +18,7 @@ before it deletes anything:
 
 - **What it searched:** every scan lists the folders it walked, the agent folders, and the
   records it read to tell which worktrees an open session holds (the Claude desktop app's
-  worktree registry, running Claude Code sessions, Codex's and Antigravity's lists of conversations).
+  worktree registry, running Claude Code sessions, Codex's, Antigravity's and Cursor's lists of conversations).
 - **What it deletes:** each worktree is broken down into its parts (`node_modules`,
   `target`, `.venv`, the checked-out files…) with the size of each.
 - **What it costs:** how each part comes back (a download, a rebuild) and what stays (the

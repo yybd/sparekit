@@ -650,6 +650,67 @@ fn an_open_antigravity_conversation_holds_its_worktree_and_an_archived_one_does_
     assert!(!find(&r, &archived).removable);
 }
 
+/// `rows`: chat, its own data, its line in the list, archived.
+fn cursor_db(dir: &Path, rows: &[(&str, String, String, i64)]) {
+    let dir = dir.join("User/globalStorage");
+    fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("state.vscdb");
+    fs::remove_file(&db).ok();
+    let mut sql = String::from(
+        "create table composerHeaders (composerId text primary key, createdAt integer, lastUpdatedAt integer, isArchived integer, value text);\
+         create table cursorDiskKV (key text unique on conflict replace, value blob);",
+    );
+    for (id, data, head, archived) in rows {
+        sql.push_str(&format!(
+            "insert into composerHeaders values ('{id}', strftime('%s','now') * 1000, null, {archived}, '{head}');\
+             insert into cursorDiskKV values ('composerData:{id}', cast('{data}' as blob));"
+        ));
+    }
+    let out = Command::new("sqlite3").arg(db).arg(sql).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn an_open_cursor_chat_holds_its_worktree_and_an_archived_one_does_not() {
+    let mut f = fx();
+    let (open, applied, archived, window, empty) = (f.add("cu-open"), f.add("cu-applied"), f.add("cu-done"), f.add("cu-window"), f.add("cu-empty"));
+    let home = f.tmp.path().join("cursor");
+    let at = |k: &str, p: &Path| format!("{{\"{k}\":{{\"worktreePath\":\"{}\",\"branchName\":\"x\"}}}}", p.display());
+    let head = |name: &str, wt: bool| format!("{{\"name\":\"{name}\",\"isWorktree\":{wt}}}");
+    let within = |name: &str, p: &Path| format!("{{{name}\"isWorktree\":false,\"workspaceIdentifier\":{{\"uri\":{{\"fsPath\":\"{}\"}}}}}}", p.display());
+    let rows = vec![
+        ("a", at("gitWorktree", &open), head("Fix the parser", true), 0),
+        ("b", at("reservedWorktree", &applied), head("Applied", false), 0),
+        ("c", at("gitWorktree", &archived), head("Old task", true), 1),
+        ("d", "{}".into(), within("\"name\":\"In its own window\",", &window), 0),
+        // What Cursor opens by itself in every folder.
+        ("e", "{}".into(), within("", &empty), 0),
+    ];
+    cursor_db(&home, &rows);
+    f.cfg.cursor_dir = Some(home.clone());
+
+    let r = f.scan();
+    assert_eq!((r.scope.cursor.state.as_str(), r.scope.cursor.threads, r.scope.cursor.open), ("read", 5, 4));
+    let w = find(&r, &open);
+    assert!(!w.removable && w.source == "cursor");
+    assert!(w.blockers.iter().any(|b| b.contains("Fix the parser")), "{:?}", w.blockers);
+    assert!(!find(&r, &applied).removable && !find(&r, &window).removable);
+    // With no chat on it, the recency rule is all there is.
+    for w in [find(&r, &archived), find(&r, &empty)] {
+        assert!(w.removable, "{:?}", w.blockers);
+    }
+
+    // A chat in a worktree it doesn't name, and a list that can't be read: either may be about any.
+    let mut lost = rows.clone();
+    lost.push(("f", "{}".into(), head("Somewhere", true), 0));
+    cursor_db(&home, &lost);
+    let r = f.scan();
+    assert!(r.scope.cursor.state == "unreadable" && !find(&r, &archived).removable);
+    fs::write(home.join("User/globalStorage/state.vscdb"), "not a database").unwrap();
+    let r = f.scan();
+    assert!(r.scope.cursor.state == "unreadable" && !find(&r, &archived).removable);
+}
+
 #[test]
 fn everyone_who_depends_on_a_worktree_is_named_and_done_is_told_from_working() {
     let mut f = fx();

@@ -433,7 +433,7 @@ function procText(p) {
   return t("b_proc", { cmd: p.command, pid: p.pid });
 }
 // Agents that list their conversations by folder.
-const CHATS = { codex: "Codex", antigravity: "Antigravity" };
+const CHATS = { codex: "Codex", antigravity: "Antigravity", cursor: "Cursor" };
 
 function heldText(w) {
   if (!w.held) return null;

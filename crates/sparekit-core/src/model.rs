@@ -117,7 +117,7 @@ fn is_zero(n: &u32) -> bool {
 /// Why a worktree counts as held by an agent session even though no process is in it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Hold {
-    /// `claude-desktop` (a lease in the app's own registry), `codex` or `antigravity`
+    /// `claude-desktop` (a lease in the app's own registry), `codex`, `antigravity` or `cursor`
     /// (an open conversation there works in it) or `recent` (the fallback rule).
     pub by: String,
     pub detail: String,
@@ -318,7 +318,7 @@ pub struct DesktopRegistry {
     pub open: usize,
 }
 
-/// An agent's list of conversations (Codex, Antigravity): which folder each one works in, and
+/// An agent's list of conversations (Codex, Antigravity, Cursor): which folder each one works in, and
 /// whether it is archived.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct CodexRecord {
@@ -338,6 +338,8 @@ pub struct Scope {
     pub codex: CodexRecord,
     #[serde(default)]
     pub antigravity: CodexRecord,
+    #[serde(default)]
+    pub cursor: CodexRecord,
     /// `~/.claude/sessions` and how many sessions are running, when it was read.
     pub claude_sessions_dir: Option<PathBuf>,
     pub claude_sessions_running: usize,

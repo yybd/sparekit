@@ -782,6 +782,7 @@ pub fn fact_en(x: &Fact) -> String {
         "unread_desktop" => "the Claude desktop app's worktree registry couldn't be read, so sparekit can't tell whether a session there uses this worktree".into(),
         "unread_codex" => "Codex's thread list couldn't be read, so sparekit can't tell whether a thread there uses this worktree".into(),
         "unread_antigravity" => "Antigravity's conversation list couldn't be read, so sparekit can't tell whether a conversation there uses this worktree".into(),
+        "unread_cursor" => "Cursor's chat list couldn't be read, so sparekit can't tell whether a chat there uses this worktree".into(),
         "unread_sessions" => "the list of running Claude Code sessions couldn't be read, so sparekit can't tell whether one of them uses this worktree".into(),
         "wt_ignored_unlisted" => "couldn't list its git-ignored files, which removing it deletes".into(),
         "wt_build_unreadable" => format!("couldn't read all of {}, which may hold files no build brings back", a("dir")),
