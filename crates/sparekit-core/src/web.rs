@@ -141,15 +141,18 @@ fn answering(state_dir: &Path) -> Option<(String, String)> {
 /// The command that connects Claude Code to the MCP server that came with this program,
 /// or to the one `cargo install` puts in place.
 pub fn mcp_command() -> String {
-    let server = std::env::current_exe()
+    format!("claude mcp add --scope user sparekit -- {}", shell_word(&mcp_server().to_string_lossy()))
+}
+
+fn mcp_server() -> PathBuf {
+    std::env::current_exe()
         .ok()
         .map(|e| e.with_file_name("sparekit-mcp"))
         .filter(|p| p.is_file())
-        .unwrap_or_else(|| home().join(".cargo/bin/sparekit-mcp"));
-    format!("claude mcp add --scope user sparekit -- {}", shell_word(&server.to_string_lossy()))
+        .unwrap_or_else(|| home().join(".cargo/bin/sparekit-mcp"))
 }
 
-fn shell_word(s: &str) -> String {
+pub(crate) fn shell_word(s: &str) -> String {
     if s.chars().all(|c| c.is_alphanumeric() || "/._-+@".contains(c)) {
         s.to_string()
     } else {
@@ -399,7 +402,7 @@ fn handle(
                 "disk_bytes": disk.map(|d| d.1),
                 "memory": memory_now(),
                 "trash": crate::trash::look(&home().join(".Trash")),
-                "mcp_command": mcp_command(),
+                "agents": crate::agents::links(&home(), &mcp_server()),
                 // Whether this page can ask for removals, and where its last request stands.
                 "can_act": doer.key.is_some(),
                 "act": st.act,

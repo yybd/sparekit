@@ -141,9 +141,17 @@
   .ram { margin: -28px 0 40px; }
   .warning { color: var(--warn); } .critical { color: var(--bad); }
 
-  .cmd { display: flex; gap: 18px; align-items: baseline; background: var(--tint); padding: 10px 12px; margin: 6px 0 18px; }
-  .cmd code { flex: 1; min-width: 0; white-space: nowrap; overflow-x: auto; }
-  .cmd.wrap code { white-space: pre-wrap; font-family: inherit; font-size: 13.5px; }
+  .cmd { display: flex; gap: 18px; align-items: baseline; border: solid var(--line); border-width: 1px 0; padding: 12px 0; margin: 12px 0 0; }
+  #links { margin-top: 12px; border-bottom: 1px solid var(--line); }
+  .agent { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 0 16px; border-top: 1px solid var(--line); padding: 12px 0; }
+  .agent .yes { color: var(--ok); }
+  .agent .no { color: var(--warn); }
+  .agent .how { grid-column: 2; color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .agent .cmd { grid-column: 2; border: 0; padding: 0; margin-top: 4px; }
+  @media (max-width: 560px) { .agent .how, .agent .cmd { grid-column: 1 / -1; } }
+  .cmd code { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cmd.wrap code { direction: inherit; font-family: inherit; font-size: 13.5px; }
+  .how code { direction: ltr; unicode-bidi: isolate; }
   .cmd button { flex: none; }
   .receipt { padding: 11px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .receipt ul { margin: 4px 0; }
@@ -293,17 +301,19 @@
 
   <div id="v_agent" hidden>
     <section>
-      <h2 data-t="agentTitle"></h2>
+      <h2 data-t="howAgent"></h2>
       <p class="sub" data-t="agentText"></p>
-      <div id="agentSel">
-        <h3 data-t="howAgent"></h3>
-        <p class="sub" data-t="howAgentText"></p>
-        <div class="cmd wrap" dir="auto"><code id="prompt"></code><button class="link" data-copy="prompt" data-t="copy"></button></div>
-        <h3 data-t="howTerminal"></h3>
-        <div class="cmd" dir="ltr"><code id="cmd"></code><button class="link" data-copy="cmd" data-t="copy"></button></div>
-      </div>
-      <h3 data-t="mcpSetup"></h3>
-      <div class="cmd" dir="ltr"><code id="mcpAdd">claude mcp add --scope user sparekit -- ~/.cargo/bin/sparekit-mcp</code><button class="link" data-copy="mcpAdd" data-t="copy"></button></div>
+      <div class="cmd wrap" dir="auto"><code id="prompt"></code><button class="link" data-copy="prompt" data-t="copy"></button></div>
+    </section>
+    <section>
+      <h2 data-t="connTitle"></h2>
+      <p class="sub" data-t="connText"></p>
+      <div id="links"></div>
+    </section>
+    <section>
+      <h2 data-t="termTitle"></h2>
+      <p class="sub" data-t="termText"></p>
+      <div class="cmd" dir="ltr"><code id="cmd"></code><button class="link" data-copy="cmd" data-t="copy"></button></div>
     </section>
   </div>
   <p class="sub writeus" id="writeUs" hidden><span data-t="mail_ask"></span> <a id="mailSupport" class="link" data-t="mail_support"></a> · <a id="mailFeedback" class="link" data-t="mail_feedback"></a><br><span id="mailNote"></span></p>
@@ -841,11 +851,30 @@ function backButton(h) {
   b.onclick = () => bringBack(h.id);
   return b;
 }
+function copyFrom(e, b) {
+  navigator.clipboard.writeText(e.textContent.replace(/[\u2066-\u2069]/g, "")).then(() => {
+    b.textContent = t("copied"); setTimeout(() => b.textContent = t("copy"), 1500);
+  });
+}
+function copyButton(code, key) {
+  const b = el("button", { class: "link", "data-k": key }, t("copy"));
+  b.onclick = () => copyFrom(code, b);
+  return b;
+}
 function renderAgent() {
   const proc = chosen(false).length ? false : chosen(true).some(x => !isSess(x)), list = chosen(proc).filter(x => !isSess(x)), ids = list.map(x => x.id);
-  $("agentSel").hidden = !ids.length;
-  $("prompt").textContent = t(proc ? "prompt_procs" : "prompt_dev", { n: ids.length, ids: ids.join(", ") });
-  $("cmd").textContent = (proc ? "sparekit stop " : "sparekit remove ") + ids.join(" ");
+  // With nothing ticked, both start with a look.
+  $("prompt").textContent = ids.length ? t(proc ? "prompt_procs" : "prompt_dev", { n: ids.length, ids: ids.join(", ") }) : t("promptScan");
+  $("cmd").textContent = ids.length ? (proc ? "sparekit stop " : "sparekit remove ") + ids.join(" ") : "sparekit scan";
+  $("links").replaceChildren(...(data.agents || []).map((a, n) => {
+    const row = el("div", { class: "agent" }, el("b", { dir: "auto" }, a.name),
+      el("span", { class: a.connected ? "yes" : a.connected === false ? "no" : "" }, t(a.connected ? "connYes" : a.connected === false ? "connNo" : "connUnknown")));
+    if (a.connected) return row;
+    const code = el("code", {}, a.how);
+    row.append(el("div", { class: "how" }, rich(t(a.file ? "connFile" : "connAdd", { file: a.file || "" }))),
+      el("div", { class: "cmd", dir: "ltr" }, code, copyButton(code, "link" + n)));
+    return row;
+  }));
 }
 function go(v) {
   view = v;
@@ -1266,7 +1295,7 @@ async function load() {
   try {
     const res = await fetch("/api/state", { cache: "no-store" });
     const next = await res.json();
-    const key = d => JSON.stringify([d.report && d.report.scanned_at, d.scanning, d.last_error, d.next_scan_at, d.rules, d.mail, (d.history || []).map(h => [h.time, h.restored_at, h.restorable])]);
+    const key = d => JSON.stringify([d.report && d.report.scanned_at, d.scanning, d.last_error, d.next_scan_at, d.rules, d.mail, d.agents, (d.history || []).map(h => [h.time, h.restored_at, h.restorable])]);
     let changed = !data || key(data) !== key(next);
     if (inApp !== !!next.can_act) { inApp = !!next.can_act; document.body.classList.toggle("inapp", inApp); changed = true; }
     // A request made before this page opened is not this page's news.
@@ -1276,7 +1305,6 @@ async function load() {
     if (data && data.report && next.report && next.report.scanned_at !== data.report.scanned_at) gone.clear();
     data = next;
     dropGone(data.report);
-    if (data.mcp_command) $("mcpAdd").textContent = data.mcp_command;
     if (changed) render(); else showFree();
   } catch (e) {
     $("status").textContent = t("stopped");
@@ -1303,10 +1331,7 @@ $("rescan").addEventListener("click", async () => {
   clearTimeout(timer);
   timer = setTimeout(load, 800);
 });
-for (const b of document.querySelectorAll("[data-copy]")) b.addEventListener("click", () =>
-  navigator.clipboard.writeText($(b.dataset.copy).textContent.replace(/[\u2066-\u2069]/g, "")).then(() => {
-    b.textContent = t("copied"); setTimeout(() => b.textContent = t("copy"), 1500);
-  }));
+for (const b of document.querySelectorAll("[data-copy]")) b.addEventListener("click", () => copyFrom($(b.dataset.copy), b));
 applyStatic();
 load();
 </script>
