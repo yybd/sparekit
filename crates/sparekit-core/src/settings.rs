@@ -35,6 +35,7 @@ struct File {
     worktree_build_days: Option<u64>,
     build_stale_days: Option<u64>,
     min_process_hours: Option<u64>,
+    session_quiet_hours: Option<u64>,
     model_idle_days: Option<u64>,
     save_limit_mb: Option<u64>,
     min_build_mb: Option<u64>,
@@ -113,6 +114,9 @@ pub fn apply(cfg: &mut Config, home: &Path) {
     if let Some(v) = f.min_process_hours {
         cfg.min_process_hours = v;
     }
+    if let Some(v) = f.session_quiet_hours {
+        cfg.session_quiet_hours = v;
+    }
     if let Some(v) = f.save_limit_mb {
         cfg.save_limit_bytes = v.saturating_mul(MB);
     }
@@ -145,9 +149,9 @@ pub fn now(state_dir: &Path) -> Result<Vec<Rule>, String> {
     let mut cfg = Config::isolated(state_dir.to_path_buf());
     let d = |k: &str| rules(&cfg, &File::default()).iter().find(|r| r.key == k).map(|r| r.default).unwrap_or(0);
     let (device, tool) = (d("device_days"), d("tool_days"));
-    let (recent, wt, build, model, hours, save, min) = (
+    let (recent, wt, build, model, hours, quiet, save, min) = (
         d("recent_days"), d("worktree_build_days"), d("build_stale_days"), d("model_idle_days"),
-        d("min_process_hours"), d("save_limit_mb"), d("min_build_mb"),
+        d("min_process_hours"), d("session_quiet_hours"), d("save_limit_mb"), d("min_build_mb"),
     );
     cfg.recent_days = recent as u32;
     cfg.device_days = device as u32;
@@ -156,6 +160,7 @@ pub fn now(state_dir: &Path) -> Result<Vec<Rule>, String> {
     cfg.build_stale_days = build as u32;
     cfg.model_idle_days = model as u32;
     cfg.min_process_hours = hours;
+    cfg.session_quiet_hours = quiet;
     cfg.save_limit_bytes = save * MB;
     cfg.min_build_bytes = min * MB;
     apply(&mut cfg, &crate::config::home());
@@ -249,6 +254,7 @@ fn rules(cfg: &Config, f: &File) -> Vec<Rule> {
         rule("build_stale_days", cfg.build_stale_days as u64, 30, "days", f.build_stale_days.is_some(), true),
         rule("model_idle_days", cfg.model_idle_days as u64, 30, "days", f.model_idle_days.is_some(), true),
         rule("min_process_hours", cfg.min_process_hours, 24, "hours", f.min_process_hours.is_some(), true),
+        rule("session_quiet_hours", cfg.session_quiet_hours, 24, "hours", f.session_quiet_hours.is_some(), true),
         rule("save_limit_mb", cfg.save_limit_bytes / MB, 100, "MB", f.save_limit_mb.is_some(), false),
         rule("min_build_mb", cfg.min_build_bytes / MB, 20, "MB", f.min_build_mb.is_some(), true),
     ]
@@ -311,7 +317,7 @@ mod tests {
         cfg.model_idle_days = 30;
         apply(&mut cfg, Path::new("/home/x"));
         assert!(cfg.settings_error.is_none());
-        assert_eq!(cfg.rules.len(), 9);
+        assert_eq!(cfg.rules.len(), 10);
         assert!(cfg.rules.iter().all(|r| !r.changed && !r.looser && r.value == r.default), "{:?}", cfg.rules);
     }
 

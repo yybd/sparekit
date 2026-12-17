@@ -21,13 +21,14 @@ fn stays(code: &str) -> &'static str {
         "kept_by_you" => "you",
         "booted" | "emulator_running" | "devices_booted" | "procs_in_repo" | "model_open" | "wt_in_use" | "proc_window"
         | "proc_connected" | "proc_busy" | "proc_tty" | "proc_agent_inside" | "proc_self" | "proc_tests" | "proc_parent"
-        | "temp_session_open" | "temp_in_use" | "files_open" => "use",
+        | "session_busy" | "session_running" | "temp_session_open" | "temp_in_use" | "files_open" => "use",
         "temp_session_idle" => "session",
         "used_by_avds" | "devices_with_apps" | "not_deletable" | "newest_support" | "version_used" | "version_default" | "version_newest"
         | "playwright_used" | "rust_default" => "needed",
         "release_files" | "not_ignored" | "tracked_files" | "build_local_files" | "wt_nested_repo" | "nested_repo" => "holds",
         "frees_little" | "frees_nothing" | "other_disk" => "little",
         "proc_young" => "recent",
+        "session_no_record" | "session_unsaved" => "unchecked",
         c if missing(c) => "unchecked",
         c if c.ends_with("recent") => "recent",
         _ => "yours",

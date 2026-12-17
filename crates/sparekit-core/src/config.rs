@@ -80,6 +80,8 @@ pub struct Config {
     pub processes: bool,
     /// A process is kept until it has run this long.
     pub min_process_hours: u64,
+    /// A session is kept until it has been quiet this long.
+    pub session_quiet_hours: u64,
     /// Look at local AI models and agents' data at all.
     pub ai: bool,
     /// Folders of downloaded models: (tool, folder). The tool's name picks the layout.
@@ -217,6 +219,7 @@ impl Config {
                 .map(|p| vec![p.to_string_lossy().into_owned()]),
             processes: true,
             min_process_hours: 24,
+            session_quiet_hours: 24,
             ai: true,
             model_dirs: vec![
                 (
@@ -294,6 +297,7 @@ impl Config {
             rustup: None,
             processes: false,
             min_process_hours: 24,
+            session_quiet_hours: 24,
             ai: false,
             model_dirs: vec![],
             ai_data: vec![],

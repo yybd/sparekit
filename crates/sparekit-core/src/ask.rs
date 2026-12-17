@@ -313,6 +313,7 @@ fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], 
     let mut total = 0;
     let mut trash = false;
     let mut details = Vec::new();
+    let sessions: Vec<Item> = scan.sessions.iter().map(|s| s.as_item()).collect();
     for id in ok {
         if let Some(t) = scan.worktrees.iter().find(|t| &t.id == id) {
             total += t.frees_bytes.or(t.size_bytes).unwrap_or(0);
@@ -321,7 +322,7 @@ fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], 
             } else {
                 worktree_text(w, t)
             });
-        } else if let Some(i) = scan.items.iter().chain(&scan.processes).find(|i| &i.id == id) {
+        } else if let Some(i) = scan.items.iter().chain(&scan.processes).chain(&sessions).find(|i| &i.id == id) {
             total += if stop { i.mem_bytes } else { i.frees_bytes.or(i.size_bytes) }.unwrap_or(0);
             trash |= i.method == "trash";
             details.push(if w.lang == "en" { scan.summary_id(id).unwrap_or_default() } else { item_text(w, i) });
@@ -329,7 +330,7 @@ fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], 
     }
     let size = if stop { human_mem(total) } else { human(total) };
     Question {
-        title: w.ask(stop, ok.len(), &size),
+        title: w.ask(stop, ok.iter().all(|id| sessions.iter().any(|s| &s.id == id)), ok.len(), &size),
         note: w.checked(trash, kept),
         details: details.join("\n\n"),
         yes: if stop { &w.app.stop } else { &w.app.remove },
@@ -361,6 +362,9 @@ fn item_text(w: &Words, i: &Item) -> String {
     let mut out = vec![format!("{} · {}", ltr(&i.name), ltr(&size))];
     if !place.is_empty() && place != i.name {
         out.push(ltr(&place));
+    }
+    if i.kind == "proc-session" {
+        out.extend(i.facts.iter().map(|f| w.fact(f)));
     }
     out.extend(i.loses.iter().map(|l| w.fact(l)));
     out.push(match i.method.as_str() {
@@ -454,6 +458,31 @@ pub(crate) mod tests {
 
     fn req(ids: &[String]) -> Request {
         Request { verb: Verb::Remove, ids: ids.to_vec(), words: words::for_locale(Some("he")), via: "app" }
+    }
+
+    #[test]
+    fn a_session_is_asked_about_as_a_session() {
+        let s = crate::AgentSession {
+            id: "5e55".into(),
+            kind: "proc-session".into(),
+            agent: "Claude Code".into(),
+            name: Some("Parser work".into()),
+            cwd: Some("/w/atlas".into()),
+            mem_bytes: 600 << 20,
+            quiet_secs: Some(5 * 86_400),
+            removable: true,
+            ..Default::default()
+        };
+        let scan = ScanReport { sessions: vec![s], ..Default::default() };
+        let req = Request { verb: Verb::Stop, ids: vec!["5e55".into()], words: words::for_locale(Some("he")), via: "app" };
+        let q = question(req.words, &req, &scan, &req.ids, 0);
+        assert!(q.title.contains("סשן אחד"), "{}", q.title);
+        for part in ["Parser work", "/w/atlas", "שקט", "5", "השיחה והקבצים נשארים"] {
+            assert!(q.details.contains(part), "{part}: {}", q.details);
+        }
+        assert!(!q.details.contains('{'), "{}", q.details);
+        let en = question(words::for_locale(None), &req, &scan, &req.ids, 0);
+        assert!(en.title.starts_with("Stop 1 session") && en.details.contains("quiet for 5 days"), "{en:?}");
     }
 
     #[test]

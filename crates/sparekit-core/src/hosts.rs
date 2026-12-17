@@ -47,6 +47,13 @@ pub struct ClaudeProc {
     pub cwd: PathBuf,
     pub name: Option<String>,
     pub session_id: Option<String>,
+    /// What it says it is doing: `idle`, `busy`…
+    pub status: Option<String>,
+    /// Since when, in unix seconds.
+    pub status_since: Option<u64>,
+    pub started: Option<u64>,
+    /// What it was opened from: `claude-desktop`, a terminal, an editor.
+    pub entrypoint: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -325,6 +332,10 @@ fn load_claude_procs(dir: &Path) -> (Vec<ClaudeProc>, bool) {
             cwd: canon(Path::new(cwd)),
             name: v.get("name").and_then(|x| x.as_str()).map(str::to_string),
             session_id: v.get("sessionId").and_then(|x| x.as_str()).map(str::to_string),
+            status: v.get("status").and_then(|x| x.as_str()).map(str::to_string),
+            status_since: v.get("statusUpdatedAt").and_then(|x| x.as_u64()).map(|ms| ms / 1000),
+            started: v.get("startedAt").and_then(|x| x.as_u64()).map(|ms| ms / 1000),
+            entrypoint: v.get("entrypoint").and_then(|x| x.as_str()).map(str::to_string),
         });
     }
     (out, broken)

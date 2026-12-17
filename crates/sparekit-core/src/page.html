@@ -255,13 +255,14 @@
       <p class="sub" data-t="tabd_procs"></p>
       <div id="said_mem"></div>
       <div id="procs"></div>
-      <div class="bar" id="bar_mem" hidden></div>
     </section>
     <section id="sessionsBox" hidden>
       <h2 id="sessTitle"></h2>
       <p class="sub" data-t="sessText"></p>
-      <div class="tablewrap"><table><thead id="sessHead"></thead><tbody id="sessRows"></tbody></table></div>
+      <div id="sessCan"></div>
+      <div id="sessStay" style="margin-top:26px"></div>
     </section>
+    <div class="bar" id="bar_mem" hidden></div>
   </div>
 
   <div id="v_hist" hidden>
@@ -565,6 +566,7 @@ const opened = new Set();
 
 const isWt = x => !x.kind;
 const isProc = x => (x.kind || "").startsWith("proc-");
+const isSess = x => x.kind === "proc-session";
 const kindOf = x => isWt(x) ? "worktree" : x.kind;
 const nameOf = x => isWt(x) ? base(x.path) : x.name;
 const projectOf = x => x.project || x.repo || "";
@@ -575,13 +577,22 @@ const showSize = (x, n) => (isProc(x) ? mem : human)(n);
 // A heading in the page's own direction, whatever letter it starts with; a name in its own.
 const head = (text, own) => el("bdi", { dir: own ? "auto" : document.documentElement.dir }, text);
 // Nothing of the user's is in it: output a build makes, or a download.
-const NOTHING_LOST = ["downloaded_only", "model_setup", "build_output", "derived_data", "cache_downloads", "proc_state", "proc_device_state", "device_empty"];
+const NOTHING_LOST = ["downloaded_only", "model_setup", "build_output", "derived_data", "cache_downloads", "proc_state", "proc_device_state", "session_loses", "device_empty"];
 const losesMine = x => !isWt(x) && x.loses.some(f => !NOTHING_LOST.includes(f.code));
 // Ticked to begin with: only what goes to the Trash or comes back by a download, with
 // nothing of the user's in it. Everything else waits for the user's own tick.
 const DOWNLOADS = ["sim-runtime", "rust-toolchain"];
 const ticked = x => sel.has(x.id) ? sel.get(x.id) : !isWt(x) && !isProc(x) && !losesMine(x) && (x.method === "trash" || DOWNLOADS.includes(x.kind));
-const chosen = proc => (proc ? data.report.processes || [] : things(data.report)).filter(x => x.removable && ticked(x));
+// Sessions as things that can be stopped, with the same rows and details as the rest.
+function sessionsOf(r) {
+  return (r.sessions || []).filter(s => s.id).map(s => ({ ...s, name: s.name || s.agent, blockers: s.blockers || [], method: "terminate",
+    loses: [{ code: "session_loses" }], comes_back: { code: "cb_session" }, last_used: r.scanned_at - s.elapsed_secs,
+    facts: [...(s.cwd ? [{ code: "proc_cwd", args: { path: s.cwd } }] : []), { code: "proc_count", args: { pid: s.pid, n: s.processes } },
+      ...((s.running || []).length ? [{ code: "proc_running", args: { names: s.running.join(", ") } }] : [])] }));
+}
+// A session is stopped from here only: no command does it, so without the dialog it is only shown.
+const stoppable = r => [...(r.processes || []), ...(inApp ? sessionsOf(r) : [])];
+const chosen = proc => (proc ? stoppable(data.report) : things(data.report)).filter(x => x.removable && ticked(x));
 function price(x) {
   if (isWt(x)) return t(x.ignored_other.length ? "price_wtCopies" : "price_wt", { n: x.ignored_other.length });
   if (isProc(x)) return t("price_proc");
@@ -592,6 +603,12 @@ function subOf(x, withKind) {
   const bits = [];
   if (withKind) bits.push(t("kind_" + kindOf(x)));
   if (isWt(x)) { if (by !== "project") bits.push(ltr(base(x.repo), "")); }
+  else if (isSess(x)) {
+    const where = x.project || x.cwd;
+    if (where) bits.push(ltr(base(where), ""));
+    if (x.quiet_secs != null) bits.push(t("sessLast") + " " + ago(data.report.scanned_at - x.quiet_secs));
+    else if (x.agent !== x.name) bits.push(x.agent);
+  }
   else {
     const f = x.facts.find(f => ["device_runtime", "avd_image", "model_from", "proc_cwd", "archive_uploaded"].includes(f.code));
     if (f) bits.push(el("span", {}, rich(fx(f))));
@@ -625,7 +642,7 @@ function upTo(key, list, first) {
 }
 // `same`: the whole group costs the same, and its heading says it.
 function rowCan(x, withKind, same) {
-  const row = el("div", { class: "it" }, check(ticked(x), false, nameOf(x), "c:" + x.id, on => sel.set(x.id, on)),
+  const row = el("div", { class: "it" }, isSess(x) && !inApp ? el("span") : check(ticked(x), false, nameOf(x), "c:" + x.id, on => sel.set(x.id, on)),
     nameButton(x, withKind), el("div", { class: "price" }, same ? "" : rich(price(x))), sizeBox(x));
   return open.has(x.id) ? [row, details(x)] : [row];
 }
@@ -640,7 +657,8 @@ function groupBox(key, title, list, withKind) {
     same ? el("div", { class: "sub" }, rich(price(list[0]))) : null);
   name.onclick = () => { isOpen ? opened.delete(k) : opened.add(k); render(); };
   const top = el("div", { class: isOpen ? "grp open" : "grp" },
-      check(on === list.length, on > 0, title, "g:" + key, v => { for (const x of list) sel.set(x.id, v); }),
+      // Sessions are chosen one by one.
+      isSess(list[0]) ? el("span") : check(on === list.length, on > 0, title, "g:" + key, v => { for (const x of list) sel.set(x.id, v); }),
       name, el("div", { class: "num" }, showSize(list[0], sum(list, bytesOf))));
   if (!isOpen) return [top];
   const [rows, rest] = upTo(k, list, PAGE);
@@ -728,8 +746,9 @@ function stayLines(box, r, list, own) {
     })
     : groupsOf(list, stayOf).sort((a, b) => STAYS.indexOf(a[0]) - STAYS.indexOf(b[0])).map(([s, l]) => {
       const days = l.map(x => x.ready_in_days).filter(Boolean), lo = Math.min(...days), hi = Math.max(...days);
-      const frees = isProc(l[0]) ? t("free_proc_" + s) : s === "recent" && days.length ? t(lo === hi ? "free_in" : "free_between", { d: lo, hi }) : t("free_" + s);
-      return stayBox((isProc(l[0]) ? "proc:" : "") + s, t("stay_" + s), frees, l, kind, sum(l, own));
+      const part = isSess(l[0]) ? "sess" : isProc(l[0]) ? "proc" : "";
+      const frees = part ? t("free_" + part + "_" + s) : s === "recent" && days.length ? t(lo === hi ? "free_in" : "free_between", { d: lo, hi }) : t("free_" + s);
+      return stayBox((part ? part + ":" : "") + s, t("stay_" + s), frees, l, kind, sum(l, own));
     });
   box.replaceChildren(...lines);
 }
@@ -749,7 +768,7 @@ function renderProcs(r) {
 // ---- the one action, and where it stands ----
 function renderBar(proc) {
   const box = $(proc ? "bar_mem" : "bar_space"), list = chosen(proc);
-  const any = (proc ? data.report.processes || [] : things(data.report)).some(x => x.removable);
+  const any = (proc ? stoppable(data.report) : things(data.report)).some(x => x.removable);
   const busy = moving() && says && MOVING.includes(says.state) && says.verb !== "restore";
   box.hidden = !any && !busy;
   if (box.hidden) return;
@@ -757,7 +776,7 @@ function renderBar(proc) {
   const trash = sum(list.filter(x => x.method === "trash"), bytesOf);
   const note = busy ? t("go_" + says.state, says) : !list.length ? t(proc ? "pickSomeProc" : "pickSome") : trash ? t("trashNote", { size: human(trash) }) : "";
   const b = el("button", { class: "now", "data-k": "act" }, inApp
-    ? t(!list.length ? (proc ? "go_stopNone" : "go_removeNone") : (proc ? "go_stop" : "go_remove") + (list.length === 1 ? "One" : ""), { n: list.length, size })
+    ? t(!list.length ? (proc ? "go_stopNone" : "go_removeNone") : (proc ? (list.every(isSess) ? "go_stopSess" : "go_stop") : "go_remove") + (list.length === 1 ? "One" : ""), { n: list.length, size })
     : t("goCommands", { n: list.length, size }));
   b.disabled = !list.length || moving();
   b.onclick = () => inApp ? act(list.map(x => x.id), proc) : go("agent");
@@ -794,7 +813,7 @@ function backButton(h) {
   return b;
 }
 function renderAgent() {
-  const proc = chosen(false).length ? false : chosen(true).length > 0, list = chosen(proc), ids = list.map(x => x.id);
+  const proc = chosen(false).length ? false : chosen(true).some(x => !isSess(x)), list = chosen(proc).filter(x => !isSess(x)), ids = list.map(x => x.id);
   $("agentSel").hidden = !ids.length;
   $("prompt").textContent = t(proc ? "prompt_procs" : "prompt_dev", { n: ids.length, ids: ids.join(", ") });
   $("cmd").textContent = (proc ? "sparekit stop " : "sparekit remove ") + ids.join(" ");
@@ -909,7 +928,7 @@ const KINDS_OF = {
   build: ["build-dir", "worktree-build", "xcode-derived", "xcode-device-support", "android-ndk", "playwright-browser", "rust-toolchain", "gradle-dist", "android-sdk-part", "node-version", "claude-version", "python-version", "xcode-archive", "ios-backup", "cache"],
   ai: ["ai-model", "agent-temp", "ai-data"],
   vm: ["vm"],
-  procs: ["proc-dev", "proc-mcp", "proc-shell", "proc-emulator", "proc-simulator"],
+  procs: ["proc-dev", "proc-mcp", "proc-shell", "proc-emulator", "proc-simulator", "proc-session"],
 };
 // The thresholds that decide for each of them; some decide for several.
 const RULES_OF = {
@@ -918,7 +937,7 @@ const RULES_OF = {
   build: ["build_stale_days", "worktree_build_days", "tool_days", "min_build_mb"],
   ai: ["model_idle_days", "recent_days", "min_build_mb"],
   vm: [],
-  procs: ["min_process_hours"],
+  procs: ["min_process_hours", "session_quiet_hours"],
 };
 const RULE_ORDER = [...new Set(Object.values(RULES_OF).flat())];
 const rulesNow = r => data.rules || r.rules || [];
@@ -939,7 +958,7 @@ function renderRules(r) {
   // Each kind explains itself: where sparekit looked, when it is offered, how it goes and
   // how it comes back. The numbers are the settings as they are now.
   const v = Object.fromEntries(rulesNow(r).map(x => [x.key, x.value]));
-  const nums = { recent: v.recent_days, device: v.device_days, tool: v.tool_days, wtb: v.worktree_build_days, stale: v.build_stale_days, model: Math.max(v.model_idle_days || 0, v.tool_days || 0), hours: v.min_process_hours, save: v.save_limit_mb, min: v.min_build_mb };
+  const nums = { recent: v.recent_days, device: v.device_days, tool: v.tool_days, wtb: v.worktree_build_days, stale: v.build_stale_days, model: Math.max(v.model_idle_days || 0, v.tool_days || 0), hours: v.min_process_hours, quiet: v.session_quiet_hours, save: v.save_limit_mb, min: v.min_build_mb };
   const src = { wt: sources, dev: sourcesDev, build: sourcesBuild, ai: sourcesAi, vm: sourcesVm, procs: sourcesProcs };
   $("how").replaceChildren(...TABS.map(k => {
     const d = el("details", { class: "rule" }, el("summary", { "data-k": "how:" + k }, t("tab_" + k)));
@@ -1046,12 +1065,10 @@ function renderSessions(r) {
   $("sessionsBox").hidden = !list.length;
   if (!list.length) return;
   $("sessTitle").textContent = t("sessTitle", { n: list.length, size: mem(list.reduce((a, s) => a + s.mem_bytes, 0)) });
-  $("sessHead").replaceChildren(el("tr", {}, [["sessSession"], ["thMemory", 1], ["sessRunning"], ["sessFor"]].map(([k, num]) => el("th", num ? { class: "num" } : {}, t(k)))));
-  $("sessRows").replaceChildren(...list.map(s => el("tr", {},
-    el("td", {}, el("div", { class: "wt" }, s.name || s.agent), el("div", { class: "sub" }, s.agent, " · ", s.cwd ? ltr(tilde(s.cwd), "") : "", " · ", ltr("pid " + s.pid, ""))),
-    el("td", { class: "num" }, mem(s.mem_bytes), el("div", { class: "sub" }, t("sessProcs", { n: s.processes }))),
-    el("td", {}, (s.running || []).length ? ltr(s.running.join(", ")) : el("span", { class: "sub" }, t("sessIdle"))),
-    el("td", { class: "sub" }, t("sessAge", { ago: ago(r.scanned_at - s.elapsed_secs) })))));
+  const all = sessionsOf(r), can = all.filter(x => x.removable), stay = all.filter(x => !x.removable);
+  $("sessCan").replaceChildren(...(can.length ? groupBox("proc-session", t("sessCan"), can, false) : []).filter(Boolean));
+  $("sessStay").replaceChildren();
+  if (stay.length) stayLines($("sessStay"), r, stay, x => x.mem_bytes);
 }
 let histShown = 5;
 function renderHistory() {
@@ -1087,7 +1104,7 @@ function hear(v) {
     return;
   }
   // The names are known now; after the next scan they may be gone from it.
-  const names = new Map(data && data.report ? [...things(data.report), ...(data.report.processes || [])].map(x => [x.id, nameOf(x)]) : []);
+  const names = new Map(data && data.report ? [...things(data.report), ...(data.report.processes || []), ...sessionsOf(data.report)].map(x => [x.id, nameOf(x)]) : []);
   says = { ...v, kept: (v.kept || []).map(k => ({ ...k, name: names.get(k.id) })) };
   if (v.state === "done" && v.verb !== "restore") for (const id of v.done) gone.add(id);
 }
@@ -1096,9 +1113,9 @@ const gone = new Set();
 function dropGone(r) {
   if (!r || !gone.size) return;
   const tt = r.totals;
-  for (const k of ["worktrees", "items", "processes"]) r[k] = (r[k] || []).filter(x => {
+  for (const k of ["worktrees", "items", "processes", "sessions"]) r[k] = (r[k] || []).filter(x => {
     if (!gone.has(x.id)) return true;
-    if (k !== "processes") {
+    if (k !== "processes" && k !== "sessions") {
       tt.removable_count--;
       tt.removable_bytes -= x.size_bytes || 0;
       if (measured(r)) tt.removable_frees_bytes -= x.frees_bytes || 0;
@@ -1108,7 +1125,7 @@ function dropGone(r) {
 }
 function oneButton(id, stop) {
   if (!inApp) return null;
-  const b = el("button", { class: "now" }, t(stop ? "go_stop1" : "go_remove1"));
+  const b = el("button", { class: "now" }, t(stop === "session" ? "go_stop1Sess" : stop ? "go_stop1" : "go_remove1"));
   b.disabled = moving();
   b.onclick = () => act([id], stop);
   return b;
@@ -1151,16 +1168,17 @@ function itemDetail(i) {
   box.append(el("h4", {}, t(proc ? (i.removable ? "ifStopped" : "ifStoppedWould") : i.removable ? "ifRemoved" : "ifRemovedWould")));
   const kv = el("div", { class: "kv", style: "margin-bottom:10px" });
   const add = (k, v, cls) => kv.append(el("div", {}, t(k)), el("div", cls ? { class: cls } : {}, v));
-  const losesMine = i.loses.some(f => !["downloaded_only", "model_setup", "build_output", "derived_data", "cache_downloads", "proc_state", "proc_device_state"].includes(f.code));
+  const losesMine = i.loses.some(f => !["downloaded_only", "model_setup", "build_output", "derived_data", "cache_downloads", "proc_state", "proc_device_state", "session_loses"].includes(f.code));
   add(proc ? "k_stopLoses" : "loses", i.loses.map(f => el("div", {}, rich(fx(f)))), losesMine ? "lost" : null);
   add(proc ? "k_stopBack" : "comesBackK", rich(fx(i.comes_back)));
   add(proc ? "k_stopHow" : "howK", howText(i));
   add(proc ? "thMemory" : "thSize", proc ? mem(i.mem_bytes) : human(i.size_bytes));
   if (partly(i)) add("freesRow", t("freesWhy", { size: human(i.frees_bytes) }));
+  if (i.quiet_secs != null) add("sessLast", ago(data.report.scanned_at - i.quiet_secs));
   add(proc ? "k_started" : "lastUsed", i.last_used ? ago(i.last_used) : t("usedNever"));
   add("thKind", t("kind_" + i.kind));
   box.append(kv);
-  const one = i.removable && oneButton(i.id, proc);
+  const one = i.removable && oneButton(i.id, isSess(i) ? "session" : proc);
   if (one) box.append(one);
   const facts = i.facts;
   if (facts.length) box.append(el("ul", { class: "plain sub", style: "margin-top:8px" }, facts.map(f => el("li", {}, rich(factText(f))))));

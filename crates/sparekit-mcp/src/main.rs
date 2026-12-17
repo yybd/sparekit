@@ -108,7 +108,7 @@ fn tools() -> Value {
       {
         "name":"stop",
         "title":"Stop forgotten processes",
-        "description":"Stop processes by id from the last scan's forgotten processes. Process ids and names are not accepted. Each is checked again right before: still the same process, still idle, nothing connected. It is asked to end and never killed. The user is shown what each one is and confirms directly, as for `remove`.",
+        "description":"Stop processes by id from the last scan's forgotten processes. Process ids and names are not accepted, and an agent session is refused: only the user can stop one, in the sparekit app. Each is checked again right before: still the same process, still idle, nothing connected. It is asked to end and never killed. The user is shown what each one is and confirms directly, as for `remove`.",
         "inputSchema":{"type":"object","properties":{
           "ids":{"type":"array","items":{"type":"string"},"minItems":1},
           "dry_run":{"type":"boolean","description":"Recheck and report what would be stopped, without stopping."}

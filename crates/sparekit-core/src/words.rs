@@ -52,6 +52,7 @@ pub struct App {
     pub cancel: String,
     pub ask_remove: [String; 2],
     pub ask_stop: [String; 2],
+    pub ask_stop_session: [String; 2],
     pub checked: String,
     pub checked_trash: String,
     pub kept: [String; 2],
@@ -165,8 +166,12 @@ impl Words {
         self.page(&format!("y_unit_{unit}"), &BTreeMap::new()).unwrap_or_else(|| unit.into())
     }
 
-    pub fn ask(&self, stop: bool, count: usize, size: &str) -> String {
-        let form = if stop { &self.app.ask_stop } else { &self.app.ask_remove };
+    pub fn ask(&self, stop: bool, sessions: bool, count: usize, size: &str) -> String {
+        let form = match (stop, sessions) {
+            (true, true) => &self.app.ask_stop_session,
+            (true, false) => &self.app.ask_stop,
+            _ => &self.app.ask_remove,
+        };
         form[(count > 1) as usize].replace("{n}", &count.to_string()).replace("{size}", &format!("\u{2066}{size}\u{2069}"))
     }
 

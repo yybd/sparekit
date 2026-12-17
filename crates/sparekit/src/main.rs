@@ -461,6 +461,7 @@ fn rule_en(r: &sparekit_core::settings::Rule) -> String {
         "worktree_build_days" => "build folders in a worktree that stays are kept until it has been quiet for",
         "build_stale_days" => "a repo's build folders are kept until nobody has worked in it for",
         "min_process_hours" => "a forgotten process is kept until it has run for",
+        "session_quiet_hours" => "an agent session can't be stopped on the page until it has been quiet for",
         "save_limit_mb" => "a worktree's local files are copied out before it goes, up to",
         _ => "build folders, models and scratch folders aren't listed under",
     };

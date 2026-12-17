@@ -94,6 +94,8 @@ with their tool's own clean command; general cleaners such as
 - `sparekit stop <id>… [--dry-run] [--yes]` stops forgotten processes from the last scan. It
   checks again that each is the same process and still idle, shows what it is, and asks. A
   process is asked to end, never killed. Full command lines are never saved or shown.
+  An agent session isn't one of them: a quiet session of the Claude app can be stopped only by
+  you, in the app or on the page, and goes on when you write to it again.
 - `sparekit restore [id…]` puts back what sparekit removed; with no id it lists what can
   come back. A worktree comes back from its branch with the git-ignored files sparekit
   copied out (its build folders don't); Android emulators and images come back from the

@@ -149,6 +149,9 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     let mut sessions = if cfg.measure_size { crate::procs::sessions(cfg) } else { vec![] };
     for s in sessions.iter_mut() {
         s.project = s.cwd.as_deref().and_then(project);
+        let mut it = s.as_item();
+        crate::outcome::mark_item(&mut it);
+        (s.blockers, s.stays) = (it.blockers, it.stays);
     }
     let mut t = Totals {
         count: worktrees.len() + dev.items.len(),
@@ -388,6 +391,9 @@ impl ScanReport {
         if let Some(p) = self.processes.iter().find(|i| i.id == id) {
             return Some(crate::procs::describe_en(p, true));
         }
+        if let Some(s) = self.sessions.iter().find(|s| !s.id.is_empty() && s.id == id) {
+            return Some(crate::procs::describe_en(&s.as_item(), true));
+        }
         self.items.iter().find(|i| i.id == id).map(crate::items::explain_item)
     }
 
@@ -398,6 +404,9 @@ impl ScanReport {
         }
         if let Some(p) = self.processes.iter().find(|i| i.id == id) {
             return Some(crate::procs::describe_en(p, false));
+        }
+        if let Some(s) = self.sessions.iter().find(|s| !s.id.is_empty() && s.id == id) {
+            return Some(crate::procs::describe_en(&s.as_item(), false));
         }
         self.items.iter().find(|i| i.id == id).map(crate::items::item_summary)
     }

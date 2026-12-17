@@ -35,6 +35,56 @@ pub struct AgentSession {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub running: Vec<String>,
     pub elapsed_secs: u64,
+    #[serde(default)]
+    pub id: String,
+    /// Always `proc-session`.
+    #[serde(default)]
+    pub kind: String,
+    /// Quiet long enough, with nothing running in it, and its conversation is saved. Only a
+    /// person can stop it, in the app or on the page: no agent and no command can.
+    #[serde(default)]
+    pub removable: bool,
+    /// Why it can't be stopped here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blockers: Vec<Fact>,
+    /// Why it stays, in one word (`outcome::STAYS`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stays: Option<String>,
+    /// How long it has been doing nothing, by its own record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet_secs: Option<u64>,
+    /// Pid and start time: names one process for good.
+    #[serde(default)]
+    pub fingerprint: String,
+}
+
+impl AgentSession {
+    /// As something that can be stopped, for the same checks and the same question.
+    pub fn as_item(&self) -> Item {
+        let quiet = self.quiet_secs.map(|q| match q / 3600 {
+            h if h < 48 => Fact::new("session_quiet", &[("hours", h.to_string())]),
+            h => Fact::new("session_quiet_days", &[("days", (h / 24).to_string())]),
+        });
+        let quiet = quiet.into_iter();
+        Item {
+            id: self.id.clone(),
+            kind: self.kind.clone(),
+            name: self.name.clone().unwrap_or_else(|| self.agent.clone()),
+            key: self.pid.to_string(),
+            mem_bytes: Some(self.mem_bytes),
+            removable: self.removable,
+            blockers: self.blockers.clone(),
+            project: self.project.clone(),
+            facts: quiet
+                .chain(self.cwd.iter().map(|c| Fact::new("proc_cwd", &[("path", c.to_string_lossy().into_owned())])))
+                .collect(),
+            loses: vec![Fact::new("session_loses", &[])],
+            comes_back: Fact::new("cb_session", &[]),
+            method: "terminate".into(),
+            fingerprint: self.fingerprint.clone(),
+            ..Default::default()
+        }
+    }
 }
 
 /// One agent, app or session with a claim on a folder.

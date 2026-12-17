@@ -151,6 +151,8 @@ it would delete, and what that costs, before anything is deleted.
    (pid and start time) and still idle. What can't be checked keeps it running. Its command
    line can hold secrets, so it is never saved, logged or shown. Nor is a name that holds
    one: a process can call itself anything, so only its program's name is taken from `ps`.
+   An agent session is stopped only when it is quiet, and only by a person in the app or on
+   the page; see "Sessions and their memory".
 10. **A record that couldn't be read is not an empty record.** When a host's record of
    sessions is on the machine and can't be read (broken, or a version sparekit doesn't
    know), one of its sessions may be using any worktree, so none is offered until it reads
@@ -189,8 +191,34 @@ user's (a draft, a download), so removing it is never shown as "nothing of yours
 
 A scan lists every agent session that is running (Claude Code by its own session
 records, other command-line agents by program name) with the memory it and everything it
-started hold, and the largest things it started that still run. This is shown and
-nothing more: sparekit never stops a session, and a session is never a forgotten process.
+started hold, and the largest things it started that still run. A session is never a
+forgotten process, and until 2026-12-17 sparekit stopped none. The owner then approved one
+case, and nothing wider: a person may stop a **quiet** session of the Claude app. All of
+this has to hold, at the scan and again right before the stop:
+
+- its own record (`~/.claude/sessions/<pid>.json`) says `idle`, and has for
+  `session_quiet_hours` (24); the record is of this process, by its start time. Any other
+  status, one sparekit doesn't know included, counts as working;
+- nothing it was asked to run is still running: no command of its shell tool, no dev server,
+  and nothing that started more than three minutes after it, except its MCP servers and
+  Claude Code's own `git`. It and what it started use under 2% CPU;
+- it can come back: its conversation is on disk, and it is an open session of the Claude
+  app. One opened in a terminal or an editor is closed there;
+- sparekit doesn't run under it, and its folder isn't in `keep`.
+
+How it goes is part of the rule. **Only the app or the page stops a session**, through the
+system dialog: `sparekit stop` and the MCP server refuse its id even with `--yes`, so no agent
+can end another's session, or its own. None is ticked to begin with, and the group has no box
+that ticks them all. It is asked to end (SIGTERM), never killed. What is lost is said before:
+timers and watches it set, and remote control until it is opened again.
+
+That a session stopped this way goes on with its whole conversation was checked with Claude
+Code 2.1.325 and a local stand-in for the API: after SIGTERM while idle, `--resume` kept the
+session's id and sent every earlier message.
+
+Other agents are shown and no more. Codex serves all its threads from one process, and
+neither it nor the command-line agents keep a record sparekit can read of when a session
+last worked.
 
 ## Four answers, two ways in
 
@@ -285,6 +313,7 @@ developer can change it. `settings.json` in the state folder holds what they cha
 | `build_stale_days` | 30 | how long a repo must be untouched before its build folders are offered |
 | `model_idle_days` | 30 | how long a downloaded model is kept after it was downloaded or last known to be read |
 | `min_process_hours` | 24 | how long a forgotten process must have run |
+| `session_quiet_hours` | 24 | how long an agent session must be quiet before a person can stop it |
 | `save_limit_mb` | 100 | how much of a worktree's local files is copied out before it goes |
 | `min_build_mb` | 20 | build folders, models and scratch folders under this aren't listed |
 | `keep` | none | paths that are never offered, whatever else says |

@@ -311,14 +311,16 @@ fn tree(procs: &[P], root: i32) -> Vec<&P> {
 }
 
 /// Every agent session that is running, with the memory it and what it started hold.
-/// Display only: sparekit never stops a session, and a session isn't a forgotten process.
+/// A session isn't a forgotten process: it is offered for stopping only when `keeps` finds
+/// nothing, and only a person can ask for it (`stop_run`).
 pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
     if !cfg.processes {
         return vec![];
     }
     let Ok(procs) = ps() else { return vec![] };
     let named = crate::hosts::load(cfg).claude_procs;
-    let dirs = crate::hosts::cwd_processes().unwrap_or_default();
+    let dirs = if cfg.measure_size { crate::hosts::cwd_processes().unwrap_or_default() } else { vec![] };
+    let open = crate::hosts::open_desktop_sessions(cfg).unwrap_or_default();
     let by_pid: HashMap<i32, &P> = procs.iter().map(|p| (p.pid, p)).collect();
     // SAFETY: getuid can't fail and touches no memory.
     let uid = unsafe { libc::getuid() };
@@ -356,7 +358,23 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
             .map(|c| c.cwd.clone())
             .or_else(|| dirs.iter().find(|d| d.pid == p.pid).map(|d| d.cwd.clone()))
             .filter(|c| c != Path::new("/"));
+        let record = named.iter().find(|c| c.pid == p.pid);
+        let sid = record.and_then(|c| c.session_id.as_deref()).unwrap_or_default();
+        let back = Back { saved: conversation_saved(cfg, sid), in_app: open.contains(sid) };
+        // SAFETY: getpid can't fail and touches no memory.
+        let me = unsafe { libc::getpid() };
+        let (mut blockers, quiet_secs) = keeps(agent, record, p, &all, back, now_secs(), cfg.session_quiet_hours, me);
+        if let Some(k) = cwd.as_deref().and_then(|c| crate::settings::kept(cfg, c)) {
+            blockers.push(Fact::new("kept_by_you", &[("path", crate::util::tilde(k))]));
+        }
         out.push(crate::model::AgentSession {
+            id: id_for(Path::new(&format!("proc-session:{}:{}", p.pid, p.start))),
+            kind: "proc-session".into(),
+            removable: blockers.is_empty(),
+            blockers,
+            stays: None,
+            quiet_secs,
+            fingerprint: format!("{}|{}", p.pid, p.start),
             agent: agent.into(),
             name: named.iter().find(|c| c.pid == p.pid).and_then(|c| c.name.clone()),
             pid: p.pid,
@@ -370,6 +388,101 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
     }
     out.sort_by(|a, b| b.mem_bytes.cmp(&a.mem_bytes));
     out
+}
+
+/// Is the conversation on disk, where the agent reads it from to go on with it?
+fn conversation_saved(cfg: &Config, id: &str) -> bool {
+    if id.is_empty() || id.contains('/') || id.contains("..") {
+        return false;
+    }
+    let Some(dir) = cfg.claude_sessions_dir.as_ref().and_then(|d| d.parent()) else { return false };
+    let Ok(all) = std::fs::read_dir(dir.join("projects")) else { return false };
+    all.flatten().any(|e| std::fs::metadata(e.path().join(format!("{id}.jsonl"))).is_ok_and(|m| m.is_file() && m.len() > 0))
+}
+
+/// What it takes for a session to go on after a stop.
+#[derive(Clone, Copy)]
+struct Back {
+    /// Its conversation is on disk.
+    saved: bool,
+    /// The Claude app has it as an open session, and starts it again when it is written to.
+    in_app: bool,
+}
+
+/// What a session starts for itself (its MCP servers) starts with it. This much later, it is
+/// something it was asked to run.
+const WITH_IT: u64 = 180;
+
+/// Something the session was asked to run, as far as can be told: a command of its shell
+/// tool, a dev server, or anything that began well after it and isn't an MCP server.
+fn asked_to_run(root: &P, c: &P) -> bool {
+    if c.args.iter().any(|a| a.contains("/shell-snapshots/")) {
+        return true;
+    }
+    // Claude Code's own look at a repo's history, which it runs with this and a user doesn't.
+    if c.args.iter().any(|a| a.contains("protocol.ext.allow=never")) {
+        return false;
+    }
+    match leftover(c).map(|l| l.0) {
+        Some("proc-mcp") => false,
+        Some("proc-dev") => true,
+        _ => root.elapsed.saturating_sub(c.elapsed) > WITH_IT,
+    }
+}
+
+/// Why a session can't be stopped here, and how long it has been quiet. Only what its own
+/// record says counts as quiet: an agent that keeps no such record is shown and no more.
+#[allow(clippy::too_many_arguments)]
+fn keeps(
+    agent: &str,
+    record: Option<&crate::hosts::ClaudeProc>,
+    root: &P,
+    all: &[&P],
+    back: Back,
+    now: u64,
+    limit: u64,
+    me: i32,
+) -> (Vec<Fact>, Option<u64>) {
+    let unknown = || (vec![Fact::new("session_no_record", &[("agent", agent.into())])], None);
+    // The record's pid may have gone to another program since.
+    let same = |c: &&crate::hosts::ClaudeProc| {
+        crate::holders::cli_agent(&root.exe) == Some(agent)
+            && c.started.is_some_and(|s| s.abs_diff(now.saturating_sub(root.elapsed)) <= WITH_IT)
+    };
+    let Some((c, status, since)) = record.filter(same).and_then(|c| Some((c, c.status.as_deref()?, c.status_since?))) else {
+        return unknown();
+    };
+    let mut no = Vec::new();
+    let quiet = now.saturating_sub(since);
+    if all.iter().any(|x| x.pid == me) {
+        no.push(f("proc_self"));
+    }
+    if status != "idle" {
+        no.push(f("session_busy"));
+        return (no, None);
+    }
+    if quiet < limit.saturating_mul(3600) {
+        no.push(Fact::new("session_recent", &[("hours", (quiet / 3600).to_string()), ("limit", limit.to_string())]));
+    }
+    let run: Vec<&P> = all.iter().filter(|c| c.pid != root.pid && asked_to_run(root, c)).copied().collect();
+    if !run.is_empty() {
+        let mut names = shown_names(run.iter().copied());
+        if names.is_empty() {
+            names = run.iter().take(3).map(|c| program(c).to_string()).collect();
+        }
+        no.push(Fact::new("session_running", &[("names", names.join(", "))]));
+    }
+    let cpu: f64 = all.iter().map(|x| x.cpu).sum();
+    if cpu >= BUSY {
+        no.push(Fact::new("proc_busy", &[("cpu", format!("{cpu:.0}"))]));
+    }
+    if !back.in_app || c.entrypoint.as_deref() != Some("claude-desktop") {
+        no.push(f("session_elsewhere"));
+    }
+    if !back.saved {
+        no.push(f("session_unsaved"));
+    }
+    (no, Some(quiet))
 }
 
 /// Above this share of a processor, a process is doing something.
@@ -668,9 +781,18 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
     let look = Config { measure_size: false, processes: true, ..cfg.clone() };
     let mut seen = HashSet::new();
     let mut out = Vec::new();
+    // One look is enough to answer about many; before each stop there is a new one.
+    let once = std::cell::OnceCell::new();
+    let now_sessions = || -> Vec<Item> { sessions(&look).iter().map(|s| s.as_item()).collect() };
     for (id, want) in ids {
         let id = id.trim().to_string();
-        let old = scan.processes.iter().find(|i| i.id == id);
+        let session = scan.sessions.iter().find(|s| s.id == id).map(|s| s.as_item());
+        let old = scan.processes.iter().find(|i| i.id == id).or(session.as_ref());
+        let fresh = || if session.is_some() {
+            if dry_run { once.get_or_init(now_sessions).clone() } else { now_sessions() }
+        } else {
+            discover(&look, &mut ProcScope::default())
+        };
         let mut r = StopResult {
             id: id.clone(),
             name: old.map(|i| i.name.clone()).unwrap_or_default(),
@@ -684,8 +806,12 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
         r.reason = match old {
             _ if !seen.insert(id.clone()) => Some("listed twice".into()),
             None => Some("not a process from the last scan".into()),
+            // An agent could otherwise end another agent's session, or its own.
+            Some(_) if session.is_some() && !matches!(via, "app" | "page") => {
+                Some("only a person can stop a session, in the sparekit app or on its page".into())
+            }
             Some(o) if !o.removable => Some(format!("the scan kept it: {}", why(o))),
-            Some(o) => match discover(&look, &mut ProcScope::default()).into_iter().find(|i| i.id == id) {
+            Some(o) => match fresh().into_iter().find(|i| i.id == id) {
                 None => Some("changed since the scan: it isn't running any more".into()),
                 Some(n) if n.fingerprint != o.fingerprint => Some("changed since the scan".into()),
                 Some(n) if !n.removable => {
@@ -1002,6 +1128,46 @@ mod tests {
         let f = d.path().join("a b");
         std::fs::write(&f, "").unwrap();
         assert_eq!(crate::util::program_path(f.to_str().unwrap()), f.to_str().unwrap());
+    }
+
+    /// What a session started for itself doesn't keep it; what it was asked to run does.
+    #[test]
+    fn a_quiet_session_is_told_from_one_with_work_in_it() {
+        let now = 100 * DAY;
+        let rec = crate::hosts::ClaudeProc {
+            pid: 10,
+            cwd: "/w".into(),
+            name: None,
+            session_id: Some("s".into()),
+            status: Some("idle".into()),
+            status_since: Some(now - 2 * DAY),
+            started: Some(now - 3 * DAY),
+            entrypoint: Some("claude-desktop".into()),
+        };
+        let look = |rec: &crate::hosts::ClaudeProc, root: P, kids: Vec<P>| -> Vec<String> {
+            let all: Vec<&P> = std::iter::once(&root).chain(&kids).collect();
+            let back = Back { saved: true, in_app: true };
+            keeps("Claude Code", Some(rec), &root, &all, back, now, 24, 1).0.into_iter().map(|b| b.code).collect()
+        };
+        let root = || p(10, 1, "/x/claude", "");
+        let later = |exe: &str, args: &str| P { elapsed: DAY, ..p(11, 10, exe, args) };
+        let none: [&str; 0] = [];
+        assert_eq!(look(&rec, root(), vec![p(11, 10, "node", "/s/server.js")]), none);
+        assert_eq!(look(&rec, root(), vec![later("/b/some-mcp", ""), later("node", "/s/x-mcp/index.js")]), none);
+        assert_eq!(look(&rec, root(), vec![later("git", "-c protocol.ext.allow=never log")]), none);
+        let run = ["session_running"];
+        assert_eq!(look(&rec, root(), vec![later("node", "server.js")]), run);
+        assert_eq!(look(&rec, root(), vec![later("/x/claude", "-p go")]), run);
+        assert_eq!(look(&rec, root(), vec![p(11, 10, "/bin/zsh", "-c source /h/.claude/shell-snapshots/s.sh")]), run);
+        assert_eq!(look(&rec, root(), vec![p(11, 10, "/n/vite", "")]), run);
+        assert_eq!(look(&rec, P { cpu: 9.0, ..root() }, vec![]), ["proc_busy"]);
+        // sparekit runs under it.
+        assert_eq!(look(&rec, root(), vec![p(1, 10, "/b/some-mcp", "")]), ["proc_self"]);
+        // The record is of a program that had this pid before.
+        assert_eq!(look(&rec, P { elapsed: DAY, ..root() }, vec![]), ["session_no_record"]);
+        assert_eq!(look(&rec, p(10, 1, "/x/other", ""), vec![]), ["session_no_record"]);
+        let old = crate::hosts::ClaudeProc { status: None, ..rec.clone() };
+        assert_eq!(look(&old, root(), vec![]), ["session_no_record"]);
     }
 
     /// The only process ever signalled here is one this test started.
