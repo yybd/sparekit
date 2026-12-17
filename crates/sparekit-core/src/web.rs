@@ -679,6 +679,10 @@ mod tests {
             twice(&format!(" y_{}: ", r.key));
             assert!(rules.contains(&format!("\"{}\"", r.key)), "{} can't be set on the page", r.key);
         }
+        for s in crate::outcome::STAYS {
+            twice(&format!(" stay_{s}: "));
+            twice(&format!(" free_{s}: "));
+        }
     }
 
     /// A reason the page has no words for would show as a code.

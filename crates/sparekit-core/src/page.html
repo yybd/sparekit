@@ -18,147 +18,154 @@
     }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--ink);
     font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
-  main { max-width: 1240px; margin: 0 auto; padding: 0 32px 72px; }
-  h2 { font-size: 16px; margin: 0 0 8px; }
-  button, select { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0; cursor: pointer; }
+  main { max-width: 920px; margin: 0 auto; padding: 0 32px 72px; }
+  h2 { font-size: 20px; line-height: 1.3; margin: 0; }
+  h3 { font-size: 14px; margin: 22px 0 6px; }
+  p { margin: 0; }
+  button, select { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0; cursor: pointer; text-align: start; }
   button:disabled { color: var(--muted); cursor: default; }
+  input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: end; }
+  .mono, code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+  .link { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--bar); }
+  .link:hover { text-decoration-color: currentColor; }
+  .now { background: var(--ink); color: var(--bg); padding: 8px 14px; font-weight: 600; }
+  .now:disabled { background: var(--bar); color: var(--bg); }
+  .err { color: var(--bad); }
+  .empty { color: var(--muted); padding: 18px 0; }
 
-  header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; padding: 22px 0 34px; }
+  header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; padding: 20px 0 14px; }
   .brand { display: flex; align-items: baseline; gap: 12px; }
   .brand b { font-size: 16px; }
   .brand span, .status { color: var(--muted); }
   .status { display: flex; gap: 18px; align-items: baseline; flex-wrap: wrap; }
-  .status button, .cmd button { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--bar); }
-  .status button:hover, .cmd button:hover { text-decoration-color: currentColor; }
+  .status button { color: var(--ink); }
   .status button:disabled { color: var(--muted); text-decoration: none; }
+  .views { display: flex; gap: 4px 24px; flex-wrap: wrap; padding-bottom: 12px; margin-bottom: 36px; border-bottom: 1px solid var(--line); }
+  .views button, .by button { color: var(--muted); padding: 2px 0; }
+  .views button:hover, .by button:hover { color: var(--ink); }
+  .views button.on, .by button.on { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+  .by { display: flex; gap: 4px 18px; }
 
-  .disk-nums { display: flex; align-items: baseline; gap: 10px 44px; flex-wrap: wrap; }
-  .disk .v { font-variant-numeric: tabular-nums; font-weight: 600; }
-  .disk .k, .disk .s { color: var(--muted); }
-  .disk .safe { margin-inline-end: auto; }
-  .disk .safe .v { font-size: 46px; line-height: 1.05; letter-spacing: -0.03em; color: var(--ok); margin-inline-end: 10px; }
-  .disk .safe .k { color: var(--ink); font-size: 16px; }
-  .disk .safe .s::before { content: "· "; }
-  .meter { display: flex; height: 20px; margin: 16px 0 32px; background: var(--tint); }
+  .hero { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 32px; flex-wrap: wrap; }
+  .hero .v { font-size: 46px; line-height: 1.05; letter-spacing: -0.03em; color: var(--ok); font-weight: 600; font-variant-numeric: tabular-nums; margin-inline-end: 10px; }
+  .hero .k { font-size: 16px; }
+  .meter { display: flex; height: 8px; margin: 14px 0 40px; background: var(--tint); }
   .meter span { display: block; height: 100%; }
-  .meter .m-free { background: var(--tint); } .meter .m-safe { background: var(--ok); } .meter .m-keep { background: var(--bar); }
-  .meter .m-other { background: color-mix(in srgb, var(--bar) 50%, var(--tint)); }
+  .m-safe { background: var(--ok); } .m-used { background: var(--bar); }
+  .m-comp { background: color-mix(in srgb, var(--bar) 75%, var(--ink)); }
+  .pressure { margin: -24px 0 34px; color: var(--warn); }
 
-  .ram .lead { margin-inline-end: auto; }
-  .ram .lead .v { font-size: 20px; letter-spacing: -0.01em; }
-  .ram .lead .k { color: var(--ink); }
-  .ram .warning { color: var(--warn); } .ram .critical { color: var(--bad); }
-  .ram .meter { height: 10px; margin: 10px 0 44px; }
-  .meter .m-used { background: var(--bar); }
-  .meter .m-comp { background: color-mix(in srgb, var(--bar) 75%, var(--ink)); }
+  .sect { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 24px; flex-wrap: wrap; margin-bottom: 4px; }
+  section > p.sub { margin-bottom: 14px; max-width: 640px; }
+  section { margin-bottom: 52px; }
 
-  .layout { display: grid; grid-template-columns: 230px 1fr; gap: 56px; align-items: start; }
-  .content { min-width: 0; }
-  .tabs button { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; width: 100%; text-align: start;
-    padding: 10px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
-  .tabs button:hover .tt { text-decoration: underline; text-underline-offset: 3px; }
-  .tabs button.on { color: var(--ink); }
-  .tabs button.on .tt { font-weight: 700; }
-  .tabs .big { font-variant-numeric: tabular-nums; }
-  .tabs .big.ok { color: var(--ok); }
-  .tabs .n { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+  /* A group of things that can go: its heading carries the same columns as its rows. */
+  .grp, .it { display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(0, 220px) 92px; gap: 0 14px; align-items: baseline; }
+  .grp > input, .it > input { align-self: start; margin-top: 3px; }
+  .grp { padding: 26px 0 7px; border-bottom: 1px solid var(--ink); font-weight: 600; }
+  .grp .n { font-weight: 400; color: var(--muted); }
+  .grp > .num { grid-column: 4; }
+  .grp > :nth-child(2) { grid-column: 2 / 4; }
+  .grp .cost { grid-column: 2 / -1; font-weight: 400; }
+  .it .price:empty { display: none; }
+  .it:has(.price:empty) .nm { grid-column: 2 / 4; }
+  .it { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .it:hover { background: var(--tint); }
+  .it .nm { width: 100%; overflow-wrap: anywhere; }
+  .it .price { color: var(--muted); }
+  .it.noc, .grp.noc { grid-template-columns: minmax(0, 260px) minmax(0, 1fr) 92px; }
+  .detail { padding: 12px 0 26px; padding-inline-start: 30px; border-bottom: 1px solid var(--line); }
+  .stay .detail { padding-inline-start: 0; }
+  .more { padding: 10px 0; }
 
-  .cathead h2 { font-size: 22px; line-height: 1.25; margin: 4px 0 2px; }
-  .cathead p { margin: 0 0 20px; }
-  .panel { margin-bottom: 44px; }
-  .filters { display: flex; gap: 4px 20px; flex-wrap: wrap; margin-bottom: 10px; }
-  .viewsw { margin-bottom: 6px; }
-  .filters button { color: var(--muted); padding: 2px 0; }
-  .filters button:hover { color: var(--ink); }
-  .filters button.on { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
-  .tablewrap { overflow-x: auto; }
+  .stay { border-bottom: 1px solid var(--line); }
+  .stay > button { display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 1fr) 70px 92px 12px; gap: 0 14px; width: 100%; padding: 11px 0; align-items: baseline; }
+  .stay > button:hover { background: var(--tint); }
+  .stay > button .tt { font-weight: 600; }
+  .stay > button::after { content: "+"; color: var(--muted); text-align: end; }
+  .stay > button[aria-expanded=true]::after { content: "–"; }
+  .stay .list { padding: 0 0 22px; padding-inline-start: 24px; }
+  .stay .list > :last-child { border-bottom: 0; }
+
+  .bar { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--ink); padding: 14px 0; display: flex; gap: 6px 20px; align-items: center; flex-wrap: wrap; z-index: 1; margin-top: 22px; }
+  .bar p { flex: 1 1 260px; }
+  .said { border-top: 1px solid var(--ink); border-bottom: 1px solid var(--line); padding: 14px 0; margin: 14px 0; }
+  .said ul { margin-top: 8px; }
+  .back { display: flex; gap: 4px 18px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+
+  .parts { display: grid; grid-template-columns: 150px 80px minmax(0, 1fr); gap: 4px 12px; align-items: center; margin: 6px 0 12px; }
+  .parts .fill { height: 6px; background: var(--bar); }
+  .detail h4 { font-size: 14px; margin: 0 0 4px; }
+  .detail ul + h4, .detail .kv + h4 { margin-top: 12px; }
+  .lost { color: var(--bad); }
+  .kv { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 3px 12px; overflow-wrap: anywhere; }
+  .kv > div:nth-child(odd) { color: var(--muted); }
+  ul.plain { margin: 0; padding-inline-start: 16px; overflow-wrap: anywhere; }
+  ul.plain li { margin: 3px 0; }
+
   table { width: 100%; border-collapse: collapse; }
   th { text-align: start; font-weight: 400; color: var(--muted); font-size: 12px; padding: 6px 0; border-bottom: 1px solid var(--ink); }
   td { padding: 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; text-align: start; }
   th:not(:last-child), td:not(:last-child) { padding-inline-end: 18px; }
-  tr.row { cursor: pointer; }
-  tr.row:hover td { background: var(--tint); }
-  .num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .mono, code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
-  .chip { white-space: nowrap; color: var(--muted); }
-  .chip.removable, .chip.stoppable { color: var(--ok); font-weight: 600; }
-  .chip.uncommitted { color: var(--bad); }
-  .chip.inuse { color: var(--warn); }
-  .wt { font-weight: 600; min-width: 160px; overflow-wrap: anywhere; }
-  .sub { color: var(--muted); font-size: 12.5px; }
-  .reason { color: var(--muted); max-width: 380px; }
-  tr.detail td { padding: 10px 0 26px; }
-  .parts { display: grid; grid-template-columns: 150px 80px 1fr; gap: 4px 12px; align-items: center; margin: 6px 0 12px; }
-  .bar { height: 6px; background: var(--bar); }
-  .lost, .err { color: var(--bad); }
-  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 3px 12px; }
-  .kv > div:nth-child(odd) { color: var(--muted); }
-  .facts { margin: 4px 0 10px; }
-  .empty { color: var(--muted); padding: 24px 0; }
+  .tablewrap { overflow-x: auto; }
+  .tablewrap table { min-width: 640px; }
+  .wt { font-weight: 600; overflow-wrap: anywhere; }
 
-  .go { margin: 0 0 14px; }
-  .go button, .now { background: var(--ink); color: var(--bg); padding: 8px 14px; font-weight: 600; }
-  .go button:disabled, .now:disabled { background: var(--bar); color: var(--bg); }
-  .go:has(+ [hidden]) { margin-bottom: 28px; }
-  .go p { margin: 10px 0 0; }
-  .go ul { margin: 6px 0 0; }
-  .now { margin: 0 0 14px; }
-  .remove { margin: 0 0 28px; }
-  .inapp .remove > summary { background: none; color: var(--muted); padding: 0; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
-  .remove > summary { display: inline-block; list-style: none; cursor: pointer; background: var(--ink); color: var(--bg); padding: 8px 14px; font-weight: 600; }
-  .remove > summary::-webkit-details-marker { display: none; }
-  .remove > summary::after { content: "+"; margin-inline-start: 12px; font-weight: 400; }
-  .remove[open] > summary::after { content: "–"; }
-  .remove[open] { padding-bottom: 28px; border-bottom: 1px solid var(--line); }
-  .remove #removeText { margin: 14px 0 0; }
-  .how { margin: 20px 0 2px; font-size: 14px; }
-  .how + .sub { margin: 0 0 6px; }
-  .cmd { display: flex; gap: 18px; align-items: baseline; background: var(--tint); padding: 10px 12px; }
+  .ram { display: flex; gap: 6px 32px; flex-wrap: wrap; margin-top: 14px; }
+  .ram .k { color: var(--muted); } .ram .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .warning { color: var(--warn); } .critical { color: var(--bad); }
+
+  .cmd { display: flex; gap: 18px; align-items: baseline; background: var(--tint); padding: 10px 12px; margin: 6px 0 18px; }
   .cmd code { flex: 1; min-width: 0; white-space: nowrap; overflow-x: auto; }
   .cmd.wrap code { white-space: pre-wrap; font-family: inherit; font-size: 13.5px; }
   .cmd button { flex: none; }
-
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
-  ul.plain { margin: 0; padding-inline-start: 16px; }
-  ul.plain li { margin: 4px 0; }
-  details.decided > summary { cursor: pointer; font-weight: 600; font-size: 16px; }
-  .receipt { padding: 10px 0; border-top: 1px solid var(--line, rgba(128,128,128,.25)); }
-  .receipt:first-child { border-top: 0; }
+  .receipt { padding: 11px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .receipt ul { margin: 4px 0; }
-  details.decided > ul { padding-top: 14px; }
-  .writeus { margin: 40px 0 0; padding-top: 18px; border-top: 1px solid var(--line); line-height: 1.7; }
-  .writeus a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-  .howit { margin: 0 0 24px; }
-  .howit > summary { display: inline-block; list-style: none; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--bar); }
-  .howit > summary::-webkit-details-marker { display: none; }
-  .howit > summary::after { content: "+"; display: inline-block; margin-inline-start: 8px; }
-  .howit[open] > summary::after { content: "–"; }
-  .howit > summary:hover { text-decoration-color: currentColor; }
-  .howit[open] { padding-bottom: 28px; border-bottom: 1px solid var(--line); }
-  .howit h3 { font-size: 14px; margin: 22px 0 6px; }
-  .howit td:first-child { font-weight: 600; width: 17%; }
-  .howit td:nth-child(2) { width: 39%; }
-  .adv { display: inline-flex; align-items: baseline; gap: 8px; margin-top: 22px; cursor: pointer; }
-  .knob { display: grid; grid-template-columns: minmax(0, 1fr) 72px 48px 110px; gap: 4px 12px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .writeus { padding-top: 18px; border-top: 1px solid var(--line); line-height: 1.7; }
+  .writeus a { color: var(--ink); }
+
+  details.rule { border-bottom: 1px solid var(--line); }
+  details.rule > summary { cursor: pointer; padding: 11px 0; font-weight: 600; list-style: none; display: flex; justify-content: space-between; }
+  details.rule > summary::-webkit-details-marker { display: none; }
+  details.rule > summary::after { content: "+"; font-weight: 400; color: var(--muted); }
+  details.rule[open] > summary::after { content: "–"; }
+  details.rule > div { padding-bottom: 26px; }
+  details.rule td:first-child { font-weight: 600; width: 17%; }
+  details.rule td:nth-child(2) { width: 39%; }
+  .adv { display: inline-flex; align-items: center; gap: 8px; margin: 18px 0 6px; cursor: pointer; }
+  .knob { display: grid; grid-template-columns: minmax(0, 1fr) 64px 46px 110px; gap: 4px 12px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--line); }
   .knob input { font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--ink); border-radius: 0; width: 100%; padding: 1px 0; text-align: end; font-variant-numeric: tabular-nums; }
   .knob input:invalid { color: var(--bad); border-color: var(--bad); }
-  #advForm { margin-top: 8px; }
-  #advForm .now { margin: 14px 0 6px; }
-  @media (max-width: 1150px) {
-    .layout { grid-template-columns: 200px 1fr; gap: 28px; }
-    th:not(:last-child), td:not(:last-child) { padding-inline-end: 12px; }
-    td:nth-child(4), td:nth-child(4) .mono { overflow-wrap: anywhere; }
-    .reason { min-width: 150px; }
-  }
-  @media (max-width: 900px) {
+  .knob .chg { grid-column: 1 / -1; }
+  #advForm .now { margin: 16px 0 6px; }
+  @media (max-width: 700px) {
     main { padding: 0 18px 48px; }
-    header.top { padding: 16px 0 24px; }
-    .layout, .two { grid-template-columns: minmax(0, 1fr); gap: 28px; }
-    .disk .safe { flex-basis: 100%; }
-    .tablewrap table { min-width: 720px; }
-    .reason { max-width: none; }
+    .views { margin-bottom: 26px; }
+    .hero .v { font-size: 38px; }
+    .grp, .it { grid-template-columns: 16px minmax(0, 1fr) auto; }
+    .it .price { grid-column: 2 / 3; grid-row: 2; }
+    .it:has(.price:empty) .nm { grid-column: 2; }
+    .it > .num { grid-column: 3; grid-row: 1; }
+    .grp > .num { grid-column: 3; }
+    .grp > :nth-child(2) { grid-column: 2; }
+    .it.noc, .grp.noc { grid-template-columns: minmax(0, 1fr) auto; }
+    .it.noc .price { grid-column: 1; }
+    .it.noc > .num { grid-column: 2; }
+    .stay > button { grid-template-columns: minmax(0, 1fr) auto 12px; }
+    .stay > button .tt { grid-column: 1; }
+    .stay > button .free { grid-column: 1 / -1; grid-row: 2; }
+    .stay > button .cnt { display: none; }
+    .stay > button::after { grid-row: 1; grid-column: 3; }
+    .stay .list, .detail { padding-inline-start: 0; }
+    .kv, .parts { grid-template-columns: 110px minmax(0, 1fr); }
+    .parts > :nth-child(3n) { grid-column: 1 / -1; }
+    .knob { grid-template-columns: minmax(0, 1fr) 56px 46px; }
+    .knob .def { grid-column: 1 / -1; }
   }
 </style>
 </head>
@@ -168,92 +175,108 @@
     <div class="brand"><b>sparekit</b><span data-t="tagline"></span></div>
     <div class="status">
       <span id="status"></span>
-      <button id="rescan" data-t="scanNow"></button>
+      <button id="rescan" class="link" data-t="scanNow"></button>
       <select id="lang" aria-label="Language">
         <option value="en">English</option>
         <option value="he">עברית</option>
       </select>
     </div>
   </header>
-  <section class="disk">
-    <div class="disk-nums">
-      <div class="safe"><span class="v" id="rem">–</span> <span class="k" id="remK"></span> <span class="s" id="remS"></span></div>
-      <div class="keep"><span class="k" data-t="kept"></span> <span class="v" id="kept">–</span> <span class="s" id="keptS" hidden></span></div>
-      <div class="other"><span class="k" data-t="restOfDisk"></span> <span class="v" id="other">–</span></div>
-      <div class="free"><span class="k" data-t="free"></span> <span class="v" id="free">–</span> <span class="s" id="diskTotal"></span></div>
+  <nav class="views" id="views"></nav>
+
+  <div id="v_space">
+    <div class="hero">
+      <div><span class="v" id="rem">–</span><span class="k" id="remK"></span></div>
+      <div><span data-t="free"></span> <b class="num" id="free">–</b> <span class="sub" id="diskTotal"></span></div>
     </div>
-    <div class="meter" aria-hidden="true"><span class="m-safe" id="mSafe"></span><span class="m-keep" id="mKeep"></span><span class="m-other" id="mOther"></span><span class="m-free" id="mFree"></span></div>
-  </section>
-  <section class="disk ram" id="ram" hidden>
-    <div class="disk-nums">
-      <div class="lead"><span class="k" data-t="ramUsed"></span> <span class="v" id="ramUsed"></span> <span class="s" id="ramTotal"></span></div>
-      <div><span class="k" data-t="ramComp"></span> <span class="v" id="ramComp"></span></div>
-      <div><span class="k" data-t="ramFree"></span> <span class="v" id="ramFree"></span></div>
-      <div><span class="k" data-t="ramSwap"></span> <span class="v" id="ramSwap"></span></div>
-      <div id="ramPressureBox"><span class="k" data-t="ramPressure"></span> <span class="v" id="ramPressure"></span></div>
-    </div>
-    <div class="meter" aria-hidden="true"><span class="m-used" id="mRamUsed"></span><span class="m-comp" id="mRamComp"></span></div>
-  </section>
-  <div class="layout">
-  <div>
-  <div class="filters viewsw" id="viewsw"></div>
-  <nav class="tabs" id="tabs" role="tablist"></nav>
+    <div class="meter" aria-hidden="true"><span class="m-safe" id="mSafe"></span><span class="m-used" id="mKeep"></span></div>
+    <p class="pressure" id="pressure" hidden></p>
+    <section>
+      <div class="sect"><h2 data-t="canGo"></h2><div class="by" id="by"></div></div>
+      <p class="sub" data-t="canGoText"></p>
+      <div id="said_space"></div>
+      <div id="groups"></div>
+      <div class="bar" id="bar_space" hidden></div>
+    </section>
+    <section id="staysBox">
+      <h2 data-t="staysTitle"></h2>
+      <p class="sub" data-t="staysText"></p>
+      <div id="stays"></div>
+    </section>
+    <section id="notesBox" hidden>
+      <h3 data-t="notes"></h3>
+      <ul class="plain sub" id="notes"></ul>
+    </section>
   </div>
-  <div class="content">
-  <div class="cathead"><div><h2 id="catTitle"></h2><p class="sub" id="catDesc"></p></div></div>
-  <details class="howit" id="howit" hidden>
-    <summary data-t="howIt"></summary>
-    <h3 data-t="looked"></h3><ul class="plain" id="sources"></ul>
-    <h3 data-t="hwKinds"></h3>
-    <div class="tablewrap"><table><thead id="hwHead"></thead><tbody id="hwRows"></tbody></table></div>
-    <h3 data-t="hwAlways"></h3><ul class="plain" id="hwAlways"></ul>
-    <div id="advBox" hidden>
-      <label class="adv"><input type="checkbox" id="advOn"> <span data-t="advOn"></span></label>
+
+  <div id="v_mem" hidden>
+    <section id="ram" hidden>
+      <h2 data-t="ramTitle"></h2>
+      <div class="ram">
+        <div><span class="k" data-t="ramUsed"></span> <span class="v" id="ramUsed"></span> <span class="k" id="ramTotal"></span></div>
+        <div><span class="k" data-t="ramComp"></span> <span class="v" id="ramComp"></span></div>
+        <div><span class="k" data-t="ramFree"></span> <span class="v" id="ramFree"></span></div>
+        <div><span class="k" data-t="ramSwap"></span> <span class="v" id="ramSwap"></span></div>
+        <div id="ramPressureBox"><span class="k" data-t="ramPressure"></span> <span class="v" id="ramPressure"></span></div>
+      </div>
+      <div class="meter" style="margin-bottom:0" aria-hidden="true"><span class="m-used" id="mRamUsed"></span><span class="m-comp" id="mRamComp"></span></div>
+    </section>
+    <section>
+      <h2 data-t="tab_procs"></h2>
+      <p class="sub" data-t="tabd_procs"></p>
+      <div id="said_mem"></div>
+      <div id="procs"></div>
+      <div class="bar" id="bar_mem" hidden></div>
+    </section>
+    <section id="sessionsBox" hidden>
+      <h2 id="sessTitle"></h2>
+      <p class="sub" data-t="sessText"></p>
+      <div class="tablewrap"><table><thead id="sessHead"></thead><tbody id="sessRows"></tbody></table></div>
+    </section>
+  </div>
+
+  <div id="v_hist" hidden>
+    <section>
+      <h2 data-t="histTitle"></h2>
+      <p class="sub" data-t="histText"></p>
+      <div id="said_hist"></div>
+      <div id="history"></div>
+    </section>
+  </div>
+
+  <div id="v_rules" hidden>
+    <section>
+      <h2 data-t="yoursTitle"></h2>
+      <p class="sub" data-t="yoursText"></p>
+      <ul class="plain" id="yours"></ul>
+      <label class="adv" id="advBox" hidden><input type="checkbox" id="advOn"> <span data-t="advOn"></span></label>
       <form id="advForm" hidden></form>
       <p class="sub" id="advSays" role="status" hidden></p>
-    </div>
-  </details>
-  <div class="go" id="go" hidden><button id="goAll"></button><p id="goSays" role="status" hidden></p><ul class="plain sub" id="goKept" hidden></ul></div>
-  <details class="remove" id="removeBox" hidden>
-    <summary id="removeOpen"></summary>
-    <p class="sub" id="removeText"></p>
-    <h3 class="how" data-t="howAgent"></h3>
-    <p class="sub" data-t="howAgentText"></p>
-    <div class="cmd wrap" dir="auto"><code id="prompt"></code><button data-copy="prompt" data-t="copy"></button></div>
-    <h3 class="how" data-t="howTerminal"></h3>
-    <p class="sub" data-t="howTerminalText"></p>
-    <div class="cmd" dir="ltr"><code id="cmd"></code><button data-copy="cmd" data-t="copy"></button></div>
-    <p class="sub" style="margin-top:12px"><span data-t="mcpSetup"></span></p>
-    <div class="cmd" dir="ltr"><code id="mcpAdd">claude mcp add --scope user sparekit -- ~/.cargo/bin/sparekit-mcp</code><button data-copy="mcpAdd" data-t="copy"></button></div>
-  </details>
-  <section class="panel">
-    <div class="filters" id="filters"></div>
-    <div class="tablewrap"><table>
-      <thead id="head"></thead>
-      <tbody id="rows"></tbody>
-    </table></div>
-  </section>
-  <section class="panel" id="sessionsBox" hidden>
-    <h2 id="sessTitle"></h2>
-    <p class="sub" data-t="sessText"></p>
-    <div class="tablewrap"><table><thead id="sessHead"></thead><tbody id="sessRows"></tbody></table></div>
-  </section>
-  <section class="panel" id="historyBox" hidden>
-    <h2 data-t="histTitle"></h2>
-    <p class="sub" data-t="histText"></p>
-    <div id="history"></div>
-  </section>
-  <details class="panel decided" id="decided">
-    <summary data-t="yoursTitle"></summary>
-    <ul class="plain" id="yours"></ul><p class="sub" id="yoursFile"></p>
-  </details>
-  <section class="panel" id="notesBox" hidden>
-    <h2 data-t="notes"></h2>
-    <ul class="plain" id="notes"></ul>
-  </section>
-  <p class="sub writeus" id="writeUs" hidden><span data-t="mail_ask"></span> <a id="mailSupport" data-t="mail_support"></a> · <a id="mailFeedback" data-t="mail_feedback"></a><br><span id="mailNote"></span></p>
+      <p class="sub" id="yoursFile" style="margin-top:10px"></p>
+    </section>
+    <section>
+      <h2 data-t="howIt"></h2>
+      <p class="sub" data-t="howItText"></p>
+      <div id="how"></div>
+    </section>
   </div>
+
+  <div id="v_agent" hidden>
+    <section>
+      <h2 data-t="agentTitle"></h2>
+      <p class="sub" data-t="agentText"></p>
+      <div id="agentSel">
+        <h3 data-t="howAgent"></h3>
+        <p class="sub" data-t="howAgentText"></p>
+        <div class="cmd wrap" dir="auto"><code id="prompt"></code><button class="link" data-copy="prompt" data-t="copy"></button></div>
+        <h3 data-t="howTerminal"></h3>
+        <div class="cmd" dir="ltr"><code id="cmd"></code><button class="link" data-copy="cmd" data-t="copy"></button></div>
+      </div>
+      <h3 data-t="mcpSetup"></h3>
+      <div class="cmd" dir="ltr"><code id="mcpAdd">claude mcp add --scope user sparekit -- ~/.cargo/bin/sparekit-mcp</code><button class="link" data-copy="mcpAdd" data-t="copy"></button></div>
+    </section>
   </div>
+  <p class="sub writeus" id="writeUs" hidden><span data-t="mail_ask"></span> <a id="mailSupport" class="link" data-t="mail_support"></a> · <a id="mailFeedback" class="link" data-t="mail_feedback"></a><br><span id="mailNote"></span></p>
 </main>
 <script>
 "use strict";
@@ -261,9 +284,43 @@
 // Text in `backticks` is shown as code; {name} is filled from the data.
 const T = {
   en: {
+    view_space: "Free up space", view_mem: "Memory & processes", view_hist: "History", view_rules: "Rules", view_agent: "Agent & terminal",
+    by_type: "By type", by_project: "By project",
+    heroCan: "can be freed safely · {n} item(s)",
+    canGo: "What can go", canGoText: "Every check passed. Ticked to begin with: what goes to the Trash or downloads again, with nothing of yours in it. Tick the rest yourself.",
+    nothingCan: "Nothing can go now. Below is what stays, and what would free it.",
+    staysTitle: "What stays, and why", staysText: "sparekit doesn't offer these. Each line says what would free them; open one to see what is in it.",
+    showMore: "Show {n} more of {of}", hide: "Hide", ofSize: "of {size}",
+    pickSome: "Tick what to remove.", pickSomeProc: "Tick what to stop.", trashNote: "{size} of it goes to the Trash: that space comes back when you empty it.",
+    go_removeNone: "Nothing ticked", go_stopNone: "Nothing ticked", goCommands: "Commands for {n} ticked ({size})",
+    go_back: "Brought back: {n}.",
+    price_trash: "to the Trash; a build or a download makes it again", price_trashOnly: "to the Trash; nothing makes it again",
+    price_download: "gone at once; downloads again", price_final: "gone at once, for good",
+    price_wt: "the branch stays; `restore` brings the folder back", price_wtCopies: "the branch stays; {n} local file(s) are copied out first",
+    price_proc: "asked to end, never forced",
+    readyIn: "can go in {d} days, if left alone",
+    stay_recent: "Used recently", stay_uncommitted: "Uncommitted work", stay_session: "Held by an open session", stay_use: "In use now",
+    stay_needed: "Something else needs it", stay_holds: "Holds what no build makes", stay_unchecked: "Couldn't be checked", stay_yours: "Yours to decide",
+    stay_little: "Would free almost nothing", stay_you: "Always kept, as you set",
+    free_recent: "goes by itself after a quiet time", free_in: "goes in {d} days, if left alone", free_between: "go in {d} to {hi} days, if left alone",
+    free_uncommitted: "commit the changes, or drop them", free_session: "archive the session in its app", free_use: "close what is using it",
+    free_needed: "goes when nothing asks for it", free_holds: "move those files out", free_unchecked: "each one says what was missing",
+    free_yours: "shown only; each one says how to remove it yourself", free_little: "its blocks are shared with files that stay", free_you: "change it in your settings file",
+    free_proc_recent: "goes after it has run long enough", free_proc_use: "it is working, or someone is connected to it", free_proc_unchecked: "each one says what was missing",
+    free_proc_yours: "a server people also leave on by choice", free_proc_you: "change it in your settings file", free_proc_needed: "", free_proc_session: "",
+    "kinds_worktree": "Worktrees", "kinds_sim-device": "iOS simulators", "kinds_sim-runtime": "Simulator runtimes", "kinds_android-avd": "Android emulators", "kinds_android-image": "Android system images",
+    "kinds_build-dir": "Build folders", "kinds_worktree-build": "Build folders in worktrees", "kinds_xcode-derived": "Xcode DerivedData", "kinds_xcode-device-support": "Xcode device support",
+    "kinds_android-ndk": "Android NDKs", "kinds_playwright-browser": "Playwright browsers", "kinds_rust-toolchain": "Rust toolchains", "kinds_xcode-archive": "Xcode archives",
+    "kinds_cache": "Package caches", "kinds_ai-model": "AI models", "kinds_ai-data": "Agents' data", "kinds_agent-temp": "Agents' scratch folders", "kinds_vm": "Virtual machines",
+    b_quietDesktop: "the Claude session “{s}” is open and quiet for {d} days; archive it to free this",
+    b_quietCodex: "the Codex thread “{s}” is open and quiet for {d} days; archive it to free this",
+    ramTitle: "Memory", ramHigh: "Memory is under pressure: {free} available.",
+    histNone: "Nothing was removed yet.",
+    yoursText: "How long things are kept, and from what size they are listed. Only you change these: sparekit's agent tools can't.",
+    howItText: "For each kind: when it is offered, how it goes, how it comes back, and where sparekit looked.",
+    agentTitle: "Through your agent or the terminal", agentText: "The same checks, and the same question before anything goes. The text below names what is ticked now.",
     // How each kind is judged, removed and brought back. A test fails when one is missing.
     howIt: "How it works",
-    hwKinds: "Each kind, and its rule",
     hwAlways: "Always stays, whatever you set",
     hwKind: "Kind",
     hwWhen: "Offered when",
@@ -287,7 +344,6 @@ const T = {
     rl_min_process_hours: "How long a forgotten process must have run",
     rl_save_limit_mb: "Copy out local files of a worktree, up to",
     rl_min_build_mb: "Don't list folders smaller than",
-    advShared: "also applies to other kinds",
     "hw_worktree": ["no uncommitted or untracked changes; no process working in it; no open agent session holding it; not locked in git; its commits are on a branch; no finished package (`.dmg`, `.ipa`…) in its build folders. With no session record about it, also {recent} days since it was last touched", "`git worktree remove`, never with `--force`. Git-ignored files that aren't build output, like `.env`, are copied out first, up to {save} MB; with more, the worktree stays", "`sparekit restore`: the worktree on its branch, with the copied files. Build folders are built again"],
     "hw_sim-device": ["not running, not used for {device} days, and with no apps or pictures someone put in it", "`xcrun simctl delete`, at once", "no. Xcode makes a new empty one"],
     "hw_sim-runtime": ["no simulator on it is running or has apps, it wasn't used for {device} days, and simctl says it can be deleted", "`xcrun simctl runtime delete`, at once", "Xcode downloads it again"],
@@ -319,7 +375,6 @@ const T = {
     hwa_procs: ["Any process sparekit doesn't recognise: it isn't even listed.", "A running agent session. Its memory is shown, and sparekit never stops it.", "Anything that couldn't be checked."],
     tab_ai: "AI models & agents",
     tab_procs: "Forgotten processes",
-    tabd_ai: "Downloaded models, and what coding agents keep: conversations, sessions, app data",
     tabd_procs: "Emulators, simulators and servers still running after whatever started them ended. This is memory, not disk space",
     "kind_ai-model": "AI model",
     "kind_ai-data": "Agent data",
@@ -343,25 +398,17 @@ const T = {
     "how_rustup-uninstall": "`rustup toolchain uninstall {key}`",
     how_terminate: "asked to end, never forced",
     "how_simctl-shutdown": "`xcrun simctl shutdown {key}`",
-    st_stoppable: "Can be stopped",
     thMemory: "Memory",
     k_started: "Started", k_stopLoses: "Loses", k_stopBack: "Starts again with", k_stopHow: "How",
-    tabStop: "can be stopped",
-    tabNoStop: "nothing to stop",
     ifStopped: "If you stop it",
     ifStoppedWould: "If it were stopped",
     whyRunning: "Why it stays running",
     go_remove: "Remove {n} items ({size})…", go_removeOne: "Remove 1 item ({size})…", go_stopOne: "Stop 1 ({size} of memory)…", go_stop: "Stop {n} ({size} of memory)…", go_remove1: "Remove this one…", go_stop1: "Stop this one…",
-    otherWays: "Or through your agent or the terminal",
-    otherWaysText: "Same checks, and the same question before anything goes.",
     go_checking: "Checking again what can go…", go_asking: "Waiting for your answer in the window that opened", go_working: "Working: {n} of {of}",
     go_declined: "Cancelled. Nothing was removed or stopped.", go_error: "Nothing was done: {why}",
     go_removed: "Removed: {n}. Free space gained, measured: {size}.", go_trashed: "{n} of them went to the Trash: their space comes back when you empty it.", go_allTrashed: "Moved to the Trash: {n}. The space comes back when you empty it.",
     go_stopped: "Stopped: {n}.", go_kept: "Stayed: {n}, because:",
-    stopTitle: "How to stop these {n} ({size} of memory)",
-    stopText: "This page never stops anything. Either way below, each process is checked again right before, and nothing stops until you confirm.",
     prompt_procs: "Use sparekit to stop the {n} forgotten process(es) it says can be stopped: {ids}. Before stopping, show me what each one is, and stop only what I confirm.",
-    removeTextAi: "This page never deletes anything. Either way below, each model is rechecked right before removal, you see what it costs, and nothing goes until you confirm. Models go to the Trash: the space comes back when you empty it.",
     f_model_open: "{command} (pid {pid}) has it open",
     f_open_unknown: "couldn't check whether a process has it open",
     f_hf_layout: "Hugging Face's shared files are in a layout sparekit doesn't know",
@@ -439,14 +486,9 @@ const T = {
     justNow: "just now", minAgo: "{n} min ago", hAgo: "{n} h ago", dAgo: "{n} days ago",
     ramUsed: "RAM in use", ramComp: "Of it, compressed", ramFree: "Available", ramSwap: "Moved to disk (swap)", ramPressure: "Memory pressure",
     ram_normal: "normal", ram_warning: "high", ram_critical: "critical",
-    freesK: "freed at least, safely", freesS: "{n} item(s), {size} by size", freesLeast: "frees {size}+", freesRow: "Frees at least", freesWhy: "{size}. The rest is shared with files that stay, or only between files inside it", diskOf: "of {size}", restOfDisk: "Other files, not checked", free: "Free on this disk", measuredNow: "measured now", safe: "Safe to remove", kept: "Found, won't be removed", onDisk: "{size} on disk",
+    freesRow: "Frees at least", freesWhy: "{size}. The rest is shared with files that stay, or only between files inside it", diskOf: "of {size}", free: "Free on this disk", 
     looked: "What sparekit looked at",
-    thWorktree: "Worktree", thSize: "Size", thStatus: "Status", thBranch: "Branch", thWhy: "Why", thId: "ID",
-    all: "All {n}",
-    st_removable: "Safe to remove", st_uncommitted: "Uncommitted work", st_inuse: "In use", st_session: "Open session",
-    st_recent: "Recently used", st_locked: "Locked", st_kept: "Kept",
-    merged: "merged", notMerged: "{n} not merged",
-    whyClean: "Clean, the branch stays", whyIgnored: "Clean; {n} git-ignored file(s) that aren't build output are copied out first",
+    thSize: "Size", thId: "ID",
     b_dirtyUnknown: "couldn't check for uncommitted changes",
     b_dirty: "{n} uncommitted or untracked change(s)",
     b_procDesktop: "a Claude Code session of the desktop app is working inside it (pid {pid})",
@@ -496,22 +538,14 @@ const T = {
     no_snapshots: "Time Machine keeps {n} local snapshot(s) on this disk. Space of files deleted after a snapshot was taken comes back only when macOS deletes it, usually within a day.",
     no_procs: "Couldn't list running processes, so nothing is marked removable.",
     no_desktop: "The Claude desktop app's registry couldn't be used, so its worktrees go by the recency rule.",
-    removeTitle: "How to remove the {n} safe ones ({size})",
-    removeText: "This page never deletes anything. Either way below, each worktree is rechecked right before removal, you see what it costs, and nothing goes until you confirm.",
     howAgent: "Ask your agent", howAgentText: "Paste this into Claude Code, or any client that has the sparekit MCP:",
-    howTerminal: "Or in a terminal", howTerminalText: "Copy and run:",
+    howTerminal: "Or in a terminal", 
     mcpSetup: "The agent doesn't have sparekit yet? Add it once, then start a new session:",
-    prompt_wt: "Use sparekit to remove the {n} worktree(s) it found safe to remove: {ids}. Before removing, show me what each one holds and what removing it costs, and remove only what I confirm.",
     prompt_dev: "Use sparekit to remove the {n} item(s) it found safe to remove: {ids}. Before removing, show me what each one holds, what removing it costs and how it comes back, and remove only what I confirm.",
-    nothing: "Nothing here.", firstScan: "No scan yet. One is starting.", stopped: "The sparekit page server stopped.",
+    firstScan: "No scan yet. One is starting.", stopped: "The sparekit page server stopped.",
     nItems: "{n} item(s)",
-    tabSafe: "safe to remove", tabNone: "nothing to remove", tabShown: "shown only", tabTotal: "{n} · {size} in all",
     tab_wt: "Worktrees", tab_dev: "Simulators & emulators", tab_vm: "Virtual machines",
-    tabd_wt: "Copies of your repos that coding agents left behind",
-    tabd_dev: "iOS simulators and runtimes, Android emulators and system images",
-    tabd_vm: "Parallels, UTM, Docker, Colima and the like: measured, never removed",
     tab_build: "Build output & caches",
-    tabd_build: "Xcode DerivedData and archives, build folders, old tool versions, package caches",
     "kind_xcode-derived": "Xcode DerivedData", "kind_xcode-device-support": "Xcode device support",
     "kind_worktree-build": "Build folder of a worktree",
     kind_worktree: "Worktree",
@@ -563,21 +597,14 @@ const T = {
     h_finished: "**{who}**: the {what} \"{title}\" is archived",
     h_more: "and {n} more",
     h_mixed: "{done} is done here, but {busy} is still at work in the same folder.",
-    view_type: "By type", view_project: "By project",
-    projNone: "Not in a project", projNoneDesc: "Simulators, models, caches and tools that belong to the whole machine.",
-    projDesc: "its worktrees, build output and forgotten processes",
-    o_candidate: "Can go", o_protected: "Protected", o_missing: "Couldn't check", o_review: "Yours to decide",
-    od_candidate: "Every check passed. Open a row to see what removing it costs.",
-    od_protected: "Something uses it or it holds work: an agent, a process, a session, uncommitted changes or recent use.",
-    od_missing: "sparekit couldn't check something it needs, so it doesn't offer these. Nothing says they are in use.",
-    od_review: "Nothing uses these and nothing is unknown, but removing them isn't sparekit's call: a finished package, a locked worktree, a cache its own tool cleans.",
+    projNone: "Not in a project", 
     sessTitle: "{n} agent session(s) running, holding {size} of memory",
     sessText: "Each session with everything it started, counting what macOS compressed or moved to disk. sparekit only shows them: close a session in its own app to give its memory back.",
     sessSession: "Session", sessRunning: "Still running in it", sessFor: "Started", sessProcs: "{n} process(es)", sessIdle: "nothing it started", sessAge: "{ago}",
     histTitle: "What sparekit removed, and what came back",
     histText: "Each line under a removal was checked on disk or asked of git right after it, not assumed.",
     histRemoved: "removed {ago}", histFreed: "free space gained, measured: {size}", histNotMeasured: "free space not measured", histTrash: "in the Trash: its space comes back when you empty it",
-    histRestored: "Brought back {ago}:", histCan: "Can come back.", histPartly: "Can come back in part: {why}.", histCant: "Can't come back: {why}", histBack: "Bring back",
+    histRestored: "Brought back {ago}:", histPartly: "Can come back in part: {why}.", histCant: "Can't come back: {why}", histBack: "Bring back",
     c_ok: "Checked:", c_bad: "Not as expected:",
     c_gone: "the folder is gone", c_gone_no: "the folder is still there",
     c_commit_kept: "its last commit `{commit}` is still in the repo", c_commit_kept_no: "its last commit `{commit}` is not in the repo",
@@ -589,7 +616,7 @@ const T = {
     c_branch_back: "on branch `{branch}` again", c_branch_back_no: "not on branch `{branch}` (it is gone or checked out elsewhere)",
     c_files_back: "all {n} git-ignored file(s) are back, with the size they had", c_files_back_no: "{got} of {n} git-ignored file(s) are back as they were",
     c_moved_back: "all {n} piece(s) are where they were", c_moved_back_no: "{got} of {n} piece(s) are where they were",
-    yoursTitle: "The rules, and what you changed",
+    yoursTitle: "Your rules",
     mail_ask: "Something went wrong, or a rule should be different?",
     mail_support: "Report a problem",
     mail_feedback: "Suggest a change",
@@ -609,7 +636,7 @@ const T = {
     y_keep: "**You always keep:** {paths}",
     y_local: "**You also count as local files, copied out of build folders:** {names}",
     y_skip: "**You turned off:** {parts}",
-    y_file: "You change these in {path}, or under How it works → Advanced. Only you do: sparekit's agent tools can't.",
+    y_file: "The settings file is {path}.",
     y_error: "**Your settings can't be read, so nothing is removed until they are fixed.** {e}",
     b_release: "{n} finished package(s) in its build folders, which a rebuild doesn't bring back the same ({names}); move them out first",
     b_releaseUnknown: "couldn't read all of its build folders, which may hold finished packages",
@@ -634,11 +661,9 @@ const T = {
     s_build: "Build folders of {mb} MB or more in {n} repo(s) under the scanned folders. The {r} worked on in the last {d} days keep theirs",
     s_lsofBuild: "Processes working inside a repo (lsof): {n} checked",
     s_cache: "{name} cache (`{path}`): measured, never removed", s_cacheMissing: "{name} cache (`{path}`): not on this machine",
-    removeTextBuild: "This page never deletes anything. Either way below, each folder is rechecked right before removal, you see what it costs, and nothing goes until you confirm. Everything here goes to the Trash: the space comes back when you empty it.",
-    thName: "Name", thKind: "Kind",
+    thKind: "Kind",
     "kind_sim-device": "iOS simulator", "kind_sim-runtime": "Simulator runtime", "kind_android-avd": "Android emulator",
     "kind_android-image": "Android system image", kind_vm: "Virtual machine",
-    st_needed: "Needed", st_shown: "Shown only",
     loses: "Loses", comesBackK: "Comes back", howK: "How", lastUsed: "Last used", usedNever: "no record",
     ifRemovedWould: "If it were removed",
     how_trash: "moved to the Trash", "how_simctl-delete": "`xcrun simctl delete {key}`",
@@ -688,13 +713,53 @@ const T = {
     s_vm: "{name} ({path}): measured, never removed", s_vmMissing: "{name} ({path}): not on this machine",
     s_devRecent: "Simulators, emulators and runtimes used in the last {d} days are kept",
     s_devOff: "Simulators, emulators and VMs weren't part of this scan.",
-    removeTextDev: "This page never deletes anything. Either way below, each item is rechecked right before removal, you see what it costs, and nothing goes until you confirm. Android emulators and images go to the Trash: the space comes back when you empty it.",
-    nothingVm: "No virtual machine found."
   },
   he: {
+    view_space: "פינוי מקום", view_mem: "זיכרון ותהליכים", view_hist: "היסטוריה", view_rules: "כללים", view_agent: "סוכן וטרמינל",
+    by_type: "לפי סוג", by_project: "לפי פרויקט",
+    heroCan: "אפשר לפנות בבטחה · {n} פריטים",
+    canGo: "מה אפשר לפנות", canGoText: "כל הבדיקות עברו. מסומן מראש רק מה שעובר לפח או יורד שוב מהרשת, ואין בו שום דבר שלך. את השאר צריך לסמן ידנית.",
+    nothingCan: "אין כרגע מה לפנות. למטה מופיע מה נשאר, ומה ישחרר אותו.",
+    staysTitle: "מה נשאר, ולמה", staysText: "את אלה sparekit לא מציע להסיר. בכל שורה כתוב מה ישחרר אותם, ולחיצה פותחת את הרשימה.",
+    showMore: "עוד {n} מתוך {of}", hide: "הסתר", ofSize: "מתוך {size}",
+    pickSome: "יש לסמן מה להסיר.", pickSomeProc: "יש לסמן מה לעצור.", trashNote: "{size} מזה עוברים לפח: המקום הזה מתפנה כשמרוקנים אותו.",
+    go_removeNone: "לא סומן כלום", go_stopNone: "לא סומן כלום", goCommands: "פקודות ל-{n} שסומנו ({size})",
+    go_back: "הוחזרו: {n}.",
+    price_trash: "עובר לפח; בנייה או הורדה יוצרות אותו שוב", price_trashOnly: "עובר לפח; שום דבר לא יוצר אותו שוב",
+    price_download: "נמחק מייד; אפשר להוריד שוב", price_final: "נמחק מייד, בלי דרך חזרה",
+    price_wt: "הענף נשאר; `restore` מחזיר את התיקייה", price_wtCopies: "הענף נשאר; קבצים מקומיים מועתקים קודם ({n})",
+    price_proc: "מתבקש להיסגר, אף פעם לא בכוח",
+    readyIn: "ישתחרר בעוד {d} ימים, אם לא ייגעו בו",
+    stay_recent: "בשימוש לאחרונה", stay_uncommitted: "עבודה שלא נשמרה", stay_session: "סשן פתוח מחזיק בו", stay_use: "בשימוש עכשיו",
+    stay_needed: "משהו אחר צריך אותו", stay_holds: "יש בו מה שאף build לא יוצר", stay_unchecked: "לא הצלחנו לבדוק", stay_yours: "להחלטתך",
+    stay_little: "כמעט לא יפנה מקום", stay_you: "תמיד נשמר, לפי בחירתך",
+    free_recent: "ישתחרר מעצמו אחרי זמן שקט", free_in: "ישתחרר בעוד {d} ימים, אם לא ייגעו בו", free_between: "ישתחררו בעוד {d} עד {hi} ימים, אם לא ייגעו בהם",
+    free_uncommitted: "לשמור את השינויים ב-commit, או לוותר עליהם", free_session: "לארכב את הסשן באפליקציה שלו", free_use: "לסגור את מה שמשתמש בו",
+    free_needed: "ישתחרר כששום דבר לא יבקש אותו", free_holds: "להוציא משם את הקבצים האלה", free_unchecked: "בכל אחד כתוב מה היה חסר",
+    free_yours: "מוצג בלבד; בכל אחד כתוב איך להסיר אותו לבד", free_little: "המקום שלו משותף עם קבצים שנשארים", free_you: "אפשר לשנות בקובץ ההגדרות",
+    free_proc_recent: "ישתחרר אחרי שירוץ מספיק זמן", free_proc_use: "הוא עובד, או שמישהו מחובר אליו", free_proc_unchecked: "בכל אחד כתוב מה היה חסר",
+    free_proc_yours: "שרת שמשאירים דלוק גם מבחירה", free_proc_you: "אפשר לשנות בקובץ ההגדרות", free_proc_needed: "", free_proc_session: "",
+    "kinds_worktree": "Worktrees", "kinds_sim-device": "סימולטורים של iOS", "kinds_sim-runtime": "Runtimes של סימולטורים", "kinds_android-avd": "אמולטורים של Android", "kinds_android-image": "System images של Android",
+    "kinds_build-dir": "תיקיות בנייה", "kinds_worktree-build": "תיקיות בנייה בתוך worktrees", "kinds_xcode-derived": "Xcode DerivedData", "kinds_xcode-device-support": "קבצי מכשירים של Xcode",
+    "kinds_android-ndk": "גרסאות NDK של Android", "kinds_playwright-browser": "דפדפנים של Playwright", "kinds_rust-toolchain": "גרסאות Rust", "kinds_xcode-archive": "ארכיונים של Xcode",
+    "kinds_cache": "Caches של חבילות", "kinds_ai-model": "מודלים של AI", "kinds_ai-data": "נתונים של סוכנים", "kinds_agent-temp": "תיקיות זמניות של סוכנים", "kinds_vm": "מכונות וירטואליות",
+    b_quietDesktop: "הסשן ״{s}״ ב-Claude פתוח ושקט {d} ימים; ארכוב שלו ישחרר את זה",
+    b_quietCodex: "השיחה ״{s}״ ב-Codex פתוחה ושקטה {d} ימים; ארכוב שלה ישחרר את זה",
+    ramTitle: "זיכרון", ramHigh: "יש עומס על הזיכרון: {free} פנויים.",
+    histNone: "עוד לא הוסר שום דבר.",
+    yoursText: "כמה זמן דברים נשמרים, ומאיזה גודל הם מוצגים. רק אתה יכול לשנות: לכלים של sparekit לסוכנים אין דרך לשנות אותם.",
+    howItText: "לכל סוג: מתי הוא מוצע, איך הוא יורד, איך הוא חוזר, ואיפה sparekit חיפש.",
+    agentTitle: "דרך הסוכן או הטרמינל", agentText: "אותן בדיקות, ואותה שאלה לפני שמשהו יורד. הטקסט למטה כולל את מה שמסומן עכשיו.",
+    sv_taken: "כבר יש משהו ב-{a0}", sv_noRepo: "ברישום לא כתוב לאיזה ריפו הוא שייך", sv_repoGone: "הריפו שלו {a0} כבר לא קיים",
+    sv_noCommit: "הענף שלו והקומיט האחרון שלו כבר לא נמצאים בריפו", sv_sim: "מחיקה של סימולטור היא סופית. אפשר ליצור חדש ב-Xcode (Window > Devices and Simulators)",
+    sv_runtime: "מחיקה של runtime היא סופית. אפשר להוריד אותו שוב ב-Xcode (Settings > Components)", sv_rust: "הסרה של גרסת Rust היא סופית. `rustup toolchain install` מוריד אותה שוב",
+    sv_noMoves: "ברישום לא כתוב לאן הוא הועבר", sv_notInTrash: "{a0} כבר לא בפח", sv_partly: "מתוך {a1} קבצים מקומיים שהועתקו נשארו {a0}",
+    sv_changed: "משהו השתנה בו מאז הסריקה", sv_notSafe: "הבדיקה שלפני ההסרה מצאה שלא בטוח להסיר אותו. הסריקה הבאה תראה למה", sv_worked: "הוא עבד מאז הסריקה",
+    sv_keep: "ההגדרות שלך שומרות תמיד את {a0}", sv_old: "הסריקה האחרונה ישנה מדי. צריך לסרוק שוב", sv_settings: "אי אפשר לקרוא את ההגדרות שלך, ולכן שום דבר לא הוסר",
+    sv_log: "אי אפשר לכתוב לרישום, ובלי רישום אי אפשר להחזיר. שום דבר לא הוסר", sv_copy: "לא הצלחנו להעתיק קודם את הקבצים המקומיים שלו",
+    sv_stubborn: "הוא התבקש להיסגר ועדיין רץ. sparekit לא סוגר בכוח", sv_nothingBack: "אין פריט כזה שמחכה להחזרה",
     // How each kind is judged, removed and brought back. A test fails when one is missing.
     howIt: "איך זה עובד",
-    hwKinds: "כל סוג והכלל שלו",
     hwAlways: "תמיד נשאר, בלי קשר להגדרות",
     hwKind: "סוג",
     hwWhen: "מוצע להסרה כש…",
@@ -718,7 +783,6 @@ const T = {
     rl_min_process_hours: "כמה זמן תהליך שנשכח צריך לרוץ",
     rl_save_limit_mb: "להעתיק קבצים מקומיים של worktree עד",
     rl_min_build_mb: "לא להציג תיקיות קטנות מ-",
-    advShared: "חל גם על סוגים אחרים",
     "hw_worktree": ["אין בו שינויים שלא נשמרו ב-commit או קבצים שלא נוספו; אף תהליך לא עובד בו; אף סשן פתוח של סוכן לא מחזיק בו; הוא לא נעול ב-git; הקומיטים שלו על ענף; אין חבילה מוכנה (`.dmg`, `.ipa`…) בתיקיות הבנייה שלו. אם אין עליו רישום של סשן, גם {recent} ימים מאז שנגעו בו", "`git worktree remove`, אף פעם לא עם `--force`. קבצים ש-git מתעלם מהם ואינם תוצר בנייה, כמו `.env`, מועתקים קודם, עד {save} MB. אם יש יותר, הוא נשאר", "`sparekit restore`: ה-worktree על הענף שלו, עם הקבצים שהועתקו. את תיקיות הבנייה בונים מחדש"],
     "hw_sim-device": ["לא רץ, לא היה בשימוש {device} ימים, ואין בו אפליקציות או תמונות ששמו בו", "`xcrun simctl delete`, מייד", "לא. אפשר ליצור ב-Xcode סימולטור ריק חדש"],
     "hw_sim-runtime": ["אף סימולטור שמשתמש בו לא רץ ואין בהם אפליקציות, לא היה בשימוש {device} ימים, ו-simctl אומר שאפשר למחוק אותו", "`xcrun simctl runtime delete`, מייד", "Xcode מוריד אותו שוב"],
@@ -750,7 +814,6 @@ const T = {
     hwa_procs: ["תהליך ש-sparekit לא מזהה: הוא אפילו לא מופיע ברשימה.", "סשן של סוכן שרץ. הזיכרון שלו מוצג, ו-sparekit אף פעם לא עוצר אותו.", "כל מה שלא הצלחנו לבדוק."],
     tab_ai: "מודלים וסוכני AI",
     tab_procs: "תהליכים שנשכחו",
-    tabd_ai: "מודלים שהורדו, ומה שסוכני קוד שומרים: שיחות, סשנים ונתוני אפליקציה",
     tabd_procs: "אמולטורים, סימולטורים ושרתים שממשיכים לרוץ אחרי שמי שהפעיל אותם נסגר. זה זיכרון, לא מקום בדיסק",
     "kind_ai-model": "מודל AI",
     "kind_ai-data": "נתוני סוכן",
@@ -774,25 +837,17 @@ const T = {
     "how_rustup-uninstall": "`rustup toolchain uninstall {key}`",
     how_terminate: "בקשה להיסגר, אף פעם לא בכוח",
     "how_simctl-shutdown": "`xcrun simctl shutdown {key}`",
-    st_stoppable: "אפשר לעצור",
     thMemory: "זיכרון",
     k_started: "התחיל", k_stopLoses: "מה אובד", k_stopBack: "איך מפעילים שוב", k_stopHow: "איך נעצר",
-    tabStop: "אפשר לעצור",
-    tabNoStop: "אין מה לעצור",
     ifStopped: "אם עוצרים אותו",
     ifStoppedWould: "אם היו עוצרים אותו",
     whyRunning: "למה הוא ממשיך לרוץ",
     go_remove: "הסר {n} פריטים ({size})…", go_removeOne: "הסר פריט אחד ({size})…", go_stopOne: "עצור תהליך אחד ({size} זיכרון)…", go_stop: "עצור {n} תהליכים ({size} זיכרון)…", go_remove1: "הסר את הפריט הזה…", go_stop1: "עצור את התהליך הזה…",
-    otherWays: "או דרך הסוכן או הטרמינל",
-    otherWaysText: "אותן בדיקות, ואותה שאלה לפני שמשהו מוסר.",
     go_checking: "בודק שוב מה אפשר להסיר…", go_asking: "מחכה לתשובה שלך בחלון שנפתח", go_working: "עובד: {n} מתוך {of}",
     go_declined: "בוטל. שום דבר לא הוסר ולא נעצר.", go_error: "שום דבר לא נעשה: {why}",
     go_removed: "הוסרו: {n}. המקום שהתפנה, לפי מדידה: {size}.", go_trashed: "{n} מהם עברו לפח: המקום שלהם מתפנה כשמרוקנים אותו.", go_allTrashed: "עברו לפח: {n}. המקום מתפנה כשמרוקנים אותו.",
     go_stopped: "נעצרו: {n}.", go_kept: "נשארו: {n}, כי:",
-    stopTitle: "איך לעצור את {n} התהליכים האלה ({size} זיכרון)",
-    stopText: "הדף הזה אף פעם לא עוצר כלום. בכל אחת משתי הדרכים שלמטה, כל תהליך נבדק שוב רגע לפני, ושום דבר לא נעצר עד שמאשרים.",
     prompt_procs: "השתמש ב-sparekit כדי לעצור את {n} התהליכים שנשכחו ושלפיו אפשר לעצור: {ids}. לפני העצירה הראה לי מה כל אחד, ועצור רק מה שאאשר.",
-    removeTextAi: "הדף הזה אף פעם לא מוחק. בכל אחת משתי הדרכים שלמטה, כל מודל נבדק שוב רגע לפני ההסרה, רואים מה הוא עולה, ושום דבר לא נמחק עד שמאשרים. מודלים עוברים לפח: המקום מתפנה כשמרוקנים אותו.",
     f_model_open: "{command} (pid {pid}) מחזיק אותו פתוח",
     f_open_unknown: "אי אפשר לבדוק אם תהליך מחזיק אותו פתוח",
     f_hf_layout: "הקבצים המשותפים של Hugging Face שמורים במבנה ש-sparekit לא מכיר",
@@ -870,14 +925,9 @@ const T = {
     justNow: "עכשיו", minAgo: "לפני {n} דק׳", hAgo: "לפני {n} שע׳", dAgo: "לפני {n} ימים",
     ramUsed: "זיכרון RAM בשימוש", ramComp: "מתוכו דחוס", ramFree: "זמין", ramSwap: "הועבר לדיסק (swap)", ramPressure: "עומס על הזיכרון",
     ram_normal: "רגיל", ram_warning: "גבוה", ram_critical: "קריטי",
-    freesK: "לפחות יתפנו בבטחה", freesS: "{n} פריטים, {size} לפי גודל", freesLeast: "יתפנו {size}+", freesRow: "יתפנו לפחות", freesWhy: "{size}. השאר משותף עם קבצים שנשארים, או רק בין קבצים שבתוכו", diskOf: "מתוך {size}", restOfDisk: "קבצים אחרים, לא נבדקו", free: "מקום פנוי בדיסק", measuredNow: "נמדד עכשיו", safe: "אפשר להסיר בבטחה", kept: "נמצאו ולא יוסרו", onDisk: "{size} בדיסק",
+    freesRow: "יתפנו לפחות", freesWhy: "{size}. השאר משותף עם קבצים שנשארים, או רק בין קבצים שבתוכו", diskOf: "מתוך {size}", free: "מקום פנוי בדיסק", 
     looked: "מה sparekit בדק",
-    thWorktree: "worktree", thSize: "גודל", thStatus: "מצב", thBranch: "ענף", thWhy: "למה", thId: "מזהה",
-    all: "הכול {n}",
-    st_removable: "אפשר להסיר", st_uncommitted: "עבודה שלא נשמרה", st_inuse: "בשימוש", st_session: "סשן פתוח",
-    st_recent: "בשימוש לאחרונה", st_locked: "נעול", st_kept: "נשמר",
-    merged: "ממוזג", notMerged: "{n} לא ממוזגים",
-    whyClean: "נקי, הענף נשאר", whyIgnored: "נקי; {n} קבצים ש-git מתעלם מהם ואינם תוצרי בנייה יועתקו קודם",
+    thSize: "גודל", thId: "מזהה",
     b_dirtyUnknown: "לא הצלחתי לבדוק אם יש בו שינויים שלא נשמרו",
     b_dirty: "{n} שינויים שלא נשמרו או קבצים שלא נוספו ל-git",
     b_procDesktop: "סשן של Claude Code מאפליקציית הדסקטופ עובד בתוכו (pid {pid})",
@@ -939,22 +989,14 @@ const T = {
     no_snapshots: "‏Time Machine שומר {n} snapshots מקומיים בדיסק הזה. המקום של קובץ שנמחק אחרי שצולם snapshot חוזר רק כש-macOS מוחק אותו, בדרך כלל תוך יום.",
     no_procs: "לא הצלחתי לרשום את התהליכים שרצים, ולכן שום worktree לא מסומן כבטוח להסרה.",
     no_desktop: "לא הצלחתי להשתמש ברישום של אפליקציית הדסקטופ, ולכן ה-worktrees שלה נבחנים לפי כלל הזמן.",
-    removeTitle: "איך להסיר את {n} הפריטים הבטוחים ({size})",
-    removeText: "הדף הזה אף פעם לא מוחק. בכל אחת משתי הדרכים שלמטה, כל worktree נבדק שוב רגע לפני ההסרה, רואים מה הוא עולה, ושום דבר לא נמחק בלי אישור שלך.",
     howAgent: "לבקש מהסוכן", howAgentText: "הדבק את זה ב-Claude Code, או בכל לקוח שמותקן בו ה-MCP של sparekit:",
-    howTerminal: "או בטרמינל", howTerminalText: "העתק והרץ:",
+    howTerminal: "או בטרמינל", 
     mcpSetup: "ל-sparekit עוד אין גישה לסוכן? הוסף אותו פעם אחת, ופתח סשן חדש:",
-    prompt_wt: "השתמש ב-sparekit כדי להסיר את {n} ה-worktrees שהוא מצא שבטוח להסיר: {ids}. לפני ההסרה הראה לי מה יש בכל אחד ומה עולה להסיר אותו, והסר רק מה שאאשר.",
     prompt_dev: "השתמש ב-sparekit כדי להסיר את {n} הפריטים שהוא מצא שבטוח להסיר: {ids}. לפני ההסרה הראה לי מה יש בכל אחד, מה עולה להסיר אותו ואיך הוא חוזר, והסר רק מה שאאשר.",
-    nothing: "אין כאן כלום.", firstScan: "עוד אין סריקה. סריקה מתחילה עכשיו.", stopped: "שרת הדף של sparekit נעצר.",
+    firstScan: "עוד אין סריקה. סריקה מתחילה עכשיו.", stopped: "שרת הדף של sparekit נעצר.",
     nItems: "{n} פריטים",
-    tabSafe: "אפשר להסיר", tabNone: "אין מה להסיר", tabShown: "מוצג בלבד", tabTotal: "{n} · {size} בסך הכול",
     tab_wt: "worktrees", tab_dev: "סימולטורים ואמולטורים", tab_vm: "מכונות וירטואליות",
-    tabd_wt: "עותקים של הריפו שסוכני קוד השאירו אחריהם",
-    tabd_dev: "סימולטורים ו-runtimes של iOS, אמולטורים ו-system images של אנדרואיד",
-    tabd_vm: "Parallels, UTM, Docker, Colima ודומיהם: נמדדים, אף פעם לא מוסרים",
     tab_build: "תוצרי בנייה ו-caches",
-    tabd_build: "DerivedData וארכיונים של Xcode, תיקיות בנייה, גרסאות ישנות של כלים, מטמוני חבילות",
     "kind_xcode-derived": "DerivedData של Xcode", "kind_xcode-device-support": "device support של Xcode",
     "kind_worktree-build": "תיקיית בנייה של worktree",
     kind_worktree: "Worktree",
@@ -1006,21 +1048,14 @@ const T = {
     h_finished: "**{who}**: {what} \"{title}\" בארכיון",
     h_more: "ועוד {n}",
     h_mixed: "{done} סיים כאן, אבל {busy} עדיין עובד באותה תיקייה.",
-    view_type: "לפי סוג", view_project: "לפי פרויקט",
-    projNone: "לא שייך לפרויקט", projNoneDesc: "סימולטורים, מודלים, caches וכלים ששייכים למחשב כולו.",
-    projDesc: "ה-worktrees שלו, תוצרי הבנייה ותהליכים שנשכחו",
-    o_candidate: "אפשר לפנות", o_protected: "מוגן", o_missing: "לא הצלחנו לבדוק", o_review: "להחלטתך",
-    od_candidate: "כל הבדיקות עברו. פתחו שורה כדי לראות מה ההסרה עולה.",
-    od_protected: "משהו משתמש בזה או שיש בו עבודה: סוכן, תהליך, סשן, שינויים שלא נשמרו או שימוש מהזמן האחרון.",
-    od_missing: "sparekit לא הצליח לבדוק משהו שהוא צריך, ולכן לא מציע אותם. שום דבר לא אומר שהם בשימוש.",
-    od_review: "שום דבר לא משתמש בהם ושום דבר לא חסר, אבל ההסרה היא לא החלטה של sparekit: חבילת הפצה מוכנה, worktree נעול, cache שהכלי שלו מנקה.",
+    projNone: "לא שייך לפרויקט", 
     sessTitle: "{n} סשנים של סוכנים רצים, ומחזיקים {size} זיכרון",
     sessText: "כל סשן עם כל מה שהוא הפעיל, כולל מה ש-macOS דחס או העביר לדיסק. sparekit רק מציג אותם: כדי לשחרר את הזיכרון, סוגרים את הסשן באפליקציה שלו.",
     sessSession: "סשן", sessRunning: "עדיין רץ בתוכו", sessFor: "התחיל", sessProcs: "{n} תהליכים", sessIdle: "שום דבר שהוא הפעיל", sessAge: "{ago}",
     histTitle: "מה sparekit הסיר, ומה חזר",
     histText: "כל שורה מתחת להסרה נבדקה בדיסק או מול git מיד אחריה. שום דבר כאן אינו הנחה.",
     histRemoved: "הוסר {ago}", histFreed: "מקום שהתפנה, נמדד: {size}", histNotMeasured: "המקום שהתפנה לא נמדד", histTrash: "בפח: המקום מתפנה כשמרוקנים אותו",
-    histRestored: "הוחזר {ago}:", histCan: "אפשר להחזיר.", histPartly: "אפשר להחזיר רק בחלקו: {why}.", histCant: "אי אפשר להחזיר: {why}", histBack: "החזר",
+    histRestored: "הוחזר {ago}:", histPartly: "אפשר להחזיר רק בחלקו: {why}.", histCant: "אי אפשר להחזיר: {why}", histBack: "החזר",
     c_ok: "נבדק:", c_bad: "לא כמצופה:",
     c_gone: "התיקייה נמחקה", c_gone_no: "התיקייה עדיין קיימת",
     c_commit_kept: "הקומיט האחרון שלו `{commit}` עדיין בריפו", c_commit_kept_no: "הקומיט האחרון שלו `{commit}` לא נמצא בריפו",
@@ -1032,7 +1067,7 @@ const T = {
     c_branch_back: "שוב על הענף `{branch}`", c_branch_back_no: "לא על הענף `{branch}` (הוא נמחק, או פתוח במקום אחר)",
     c_files_back: "כל {n} הקבצים ש-git מתעלם מהם חזרו, באותו גודל", c_files_back_no: "{got} מתוך {n} הקבצים ש-git מתעלם מהם חזרו כמו שהיו",
     c_moved_back: "כל {n} החלקים חזרו למקומם", c_moved_back_no: "{got} מתוך {n} החלקים חזרו למקומם",
-    yoursTitle: "הכללים, ומה ששינית",
+    yoursTitle: "הכללים שלך",
     mail_ask: "משהו לא עבד, או שכלל צריך להיות אחר?",
     mail_support: "דיווח על תקלה",
     mail_feedback: "הצעה לשינוי",
@@ -1052,7 +1087,7 @@ const T = {
     y_keep: "**תמיד נשמר לפי בחירתך:** {paths}",
     y_local: "**נחשבים אצלך גם קבצים מקומיים, ומועתקים מתיקיות בנייה:** {names}",
     y_skip: "**כיבית:** {parts}",
-    y_file: "משנים את הכללים בקובץ {path}, או תחת איך זה עובד ← מתקדם. רק אתה יכול: לכלים של sparekit לסוכנים אין דרך לשנות אותם.",
+    y_file: "קובץ ההגדרות: {path}.",
     y_error: "**אי אפשר לקרוא את ההגדרות שלך, ולכן שום דבר לא מוסר עד שהן יתוקנו.** {e}",
     b_release: "{n} חבילות הפצה מוכנות בתיקיות הבנייה שלו, ובנייה חוזרת לא תחזיר אותן כמו שהן ({names}). העבירו אותן קודם למקום אחר",
     b_releaseUnknown: "לא הצלחנו לקרוא את כל תיקיות הבנייה שלו, וייתכן שיש בהן חבילות הפצה",
@@ -1077,11 +1112,9 @@ const T = {
     s_build: "תיקיות בנייה של {mb} MB ומעלה ב-{n} ריפו בתיקיות שנסרקו. {r} הריפו שעבדו בהם ב-{d} הימים האחרונים שומרים את שלהם",
     s_lsofBuild: "תהליכים שעובדים בתוך ריפו (lsof): {n} נבדקו",
     s_cache: "cache של {name} ‏(`{path}`): נמדד, אף פעם לא מוסר", s_cacheMissing: "cache של {name} ‏(`{path}`): לא קיים במחשב הזה",
-    removeTextBuild: "הדף הזה אף פעם לא מוחק. בכל אחת משתי הדרכים שלמטה, כל תיקייה נבדקת שוב רגע לפני ההסרה, רואים מה היא עולה, ושום דבר לא נמחק בלי אישור שלך. כל מה שכאן עובר לפח: המקום מתפנה כשמרוקנים אותו.",
-    thName: "שם", thKind: "סוג",
+    thKind: "סוג",
     "kind_sim-device": "סימולטור iOS", "kind_sim-runtime": "runtime של סימולטור", "kind_android-avd": "אמולטור אנדרואיד",
     "kind_android-image": "system image של אנדרואיד", kind_vm: "מכונה וירטואלית",
-    st_needed: "נחוץ", st_shown: "להצגה בלבד",
     loses: "מה נמחק", comesBackK: "איך חוזר", howK: "איך מוסר", lastUsed: "שימוש אחרון", usedNever: "אין רישום",
     ifRemovedWould: "אם היו מסירים אותו",
     how_trash: "מועבר לפח", "how_simctl-delete": "`xcrun simctl delete {key}`",
@@ -1131,21 +1164,64 @@ const T = {
     s_vm: "{name} ‏({path}): נמדד, אף פעם לא מוסר", s_vmMissing: "{name} ‏({path}): לא קיים במחשב הזה",
     s_devRecent: "סימולטורים, אמולטורים ו-runtimes שהיו בשימוש ב-{d} הימים האחרונים נשמרים",
     s_devOff: "סימולטורים, אמולטורים ומכונות וירטואליות לא נכללו בסריקה הזו.",
-    removeTextDev: "הדף הזה אף פעם לא מוחק. בכל אחת משתי הדרכים שלמטה, כל פריט נבדק שוב רגע לפני ההסרה, רואים מה הוא עולה, ושום דבר לא נמחק בלי אישור שלך. אמולטורים ו-images של אנדרואיד עוברים לפח: המקום מתפנה כשמרוקנים אותו.",
-    nothingVm: "לא נמצאה מכונה וירטואלית."
   }
 };
-
 const $ = id => document.getElementById(id);
 let data = null, open = new Set(), timer = 0;
 let lang = localStorage.getItem("sparekit.lang") || ((navigator.language || "").startsWith("he") ? "he" : "en");
 
 // A value inside a sentence keeps its own direction (paths and branches stay left-to-right).
-const iso = v => "⁨" + v + "⁩";
+const iso = v => /^\d+$/.test(v) ? v : "⁨" + v + "⁩";
+// One is not many. English texts say "item(s)"; the Hebrew ones are written for many, and
+// these are the same words for none, one and two.
+const HE_FEW = [
+  [/לפני 0 ימים/g, "היום"], [/לפני 1 ימים/g, "אתמול"],
+  [/ב-1 הימים האחרונים/g, "ביום האחרון"], [/ב-2 הימים האחרונים/g, "ביומיים האחרונים"],
+  [/מ-1 הימים האחרונים/g, "מהיום האחרון"], [/מ-2 הימים האחרונים/g, "מהיומיים האחרונים"],
+  [/(^|[^\d.,])1 קבצים ש-git מתעלם מהם ואינם תוצרי בנייה יועתקו/g, "$1קובץ אחד ש-git מתעלם ממנו ואינו תוצר בנייה יועתק"],
+  [/(^|[^\d.,])1 קבצים ש-git מתעלם מהם ואינם תוצרי בנייה/g, "$1קובץ אחד ש-git מתעלם ממנו ואינו תוצר בנייה"],
+  [/(^|[^\d.,])1 קבצים ש-git מתעלם מהם נמצאים/g, "$1קובץ אחד ש-git מתעלם ממנו נמצא"],
+  [/(^|[^\d.,])1 שינויים שלא נשמרו או קבצים שלא נוספו ל-git/g, "$1שינוי אחד שלא נשמר או קובץ שלא נוסף ל-git"],
+  [/(^|[^\d.,])1 קומיטים שלא נמצאים/g, "$1קומיט אחד שלא נמצא"], [/(^|[^\d.,])1 קומיטים לא נמצאים/g, "$1קומיט אחד לא נמצא"],
+  [/(^|[^\d.,])1 חבילות הפצה מוכנות/g, "$1חבילת הפצה מוכנה"], [/לא תחזיר אותן כמו שהן/g, "לא תחזיר אותן כמו שהן"],
+  [/ב-1 סימולטורים שמשתמשים בו מותקנות/g, "בסימולטור אחד שמשתמש בו מותקנות"],
+  [/(^|[^\d.,])1 הסימולטורים שמשתמשים בו יפסיקו לעבוד עד שיחזור \(באף אחד אין אפליקציות\)/g, "$1הסימולטור שמשתמש בו יפסיק לעבוד עד שיחזור (אין בו אפליקציות)"],
+  [/(^|[^\d.,])1 האפליקציות של הסימולטור וכל מה שהן שמרו/g, "$1האפליקציה של הסימולטור וכל מה שהיא שמרה"],
+  [/(^|[^\d.,])1 השינויים שלא נשמרו ב-worktree נשארים/g, "$1השינוי שלא נשמר ב-worktree נשאר"],
+  [/(^|[^\d.,])1 סשנים של סוכנים רצים, ומחזיקים/g, "$1סשן אחד של סוכן רץ, ומחזיק"],
+  [/(^|[^\d.,])1 פריטים שנבחרו/g, "$1פריט אחד שנבחר"],
+  [/(^|[^\d.,])1 ימים/g, "$1יום"], [/(^|[^\d.,])2 ימים/g, "$1יומיים"],
+  [/(^|[^\d.,])1 שעות/g, "$1שעה"], [/(^|[^\d.,])2 שעות/g, "$1שעתיים"],
+  [/(^|[^\d.,])1 קבצים/g, "$1קובץ אחד"], [/(^|[^\d.,])1 פריטים/g, "$1פריט אחד"], [/(^|[^\d.,])1 תהליכים/g, "$1תהליך אחד"],
+  [/(^|[^\d.,])1 שינויים/g, "$1שינוי אחד"], [/(^|[^\d.,])1 קומיטים/g, "$1קומיט אחד"],
+];
+function few(s) {
+  if (lang === "he") return /(^|[^\d.,])[012] /.test(s) ? HE_FEW.reduce((a, [from, to]) => a.replace(from, to), s) : s;
+  return s.replace(/(^|[^\d.,])(\d+)( (?:[\w-]+ ){0,4}?[\w-]+?)\((e?s)\)/g, (m, b, n, w, e) => b + n + w + (n === "1" ? "" : e))
+    .replace(/\((e?s)\)/g, "$1").replace(/\b0 days ago/g, "today").replace(/\b1 (day|hour)s\b/g, "1 $1");
+}
+function fill(s, args) { return few(s.replace(/\{(\w+)\}/g, (m, k) => args[k] == null ? m : iso(String(args[k])))); }
 function t(key, args) {
-  let s = (T[lang] && T[lang][key]) ?? T.en[key] ?? key;
-  if (args) s = s.replace(/\{(\w+)\}/g, (m, k) => args[k] == null ? m : iso(args[k]));
-  return s;
+  const s = (T[lang] && T[lang][key]) ?? T.en[key] ?? key;
+  return args ? fill(s, args) : s;
+}
+// What the program answers in English when something didn't go, in the page's language.
+const SAID = [
+  [/^something is already at (.+)$/, "sv_taken"], [/^the log doesn't name its repo$/, "sv_noRepo"], [/^its repo (.+) is gone$/, "sv_repoGone"],
+  [/^neither its branch nor its last commit/, "sv_noCommit"], [/^xcrun simctl delete can't be undone/, "sv_sim"],
+  [/^xcrun simctl runtime delete can't be undone/, "sv_runtime"], [/^rustup toolchain uninstall can't be undone/, "sv_rust"],
+  [/^the log doesn't say where it was moved$/, "sv_noMoves"], [/^(.+) isn't in the Trash any more$/, "sv_notInTrash"],
+  [/^only (\d+) of the (\d+) git-ignored files copied to (.+) are still there$/, "sv_partly"],
+  [/^changed since (the scan|you were asked)/, "sv_changed"], [/^(not safe now|the scan kept it|not idle now)/, "sv_notSafe"],
+  [/^it has been working since the scan$/, "sv_worked"], [/^your settings always keep (.+)$/, "sv_keep"],
+  [/^The last scan is from/, "sv_old"], [/^Your settings can't be read/, "sv_settings"], [/^the log can't be written/, "sv_log"],
+  [/^couldn't copy its git-ignored files first/, "sv_copy"], [/^it was asked to stop and is still running/, "sv_stubborn"],
+  [/waiting to (be restored|come back)$/, "sv_nothingBack"],
+];
+function said(s) {
+  if (!s || lang === "en") return s || "";
+  const hit = SAID.find(([re]) => re.test(s));
+  return hit ? t(hit[1], Object.fromEntries((s.match(hit[0]) || []).slice(1).map((x, i) => ["a" + i, x]))) : s;
 }
 // Text with `code` spans, as nodes.
 function rich(s) {
@@ -1184,14 +1260,6 @@ function tilde(p) { return data.home && p && p.startsWith(data.home + "/") ? "~"
 function base(p) { return p.split("/").filter(Boolean).pop() || p; }
 function ltr(text, cls) { return el("span", { dir: "ltr", class: cls == null ? "mono" : cls }, text); }
 
-function status(w) {
-  if (w.removable) return "removable";
-  if (w.dirty == null || w.dirty > 0) return "uncommitted";
-  if (w.in_use.length || w.in_use_unknown) return "inuse";
-  if (w.held) return w.held.by === "recent" ? "recent" : "session";
-  if (w.locked != null) return "locked";
-  return "kept";
-}
 function procText(p) {
   if (p.kind === "claude-session" || (p.session && !p.kind)) return t("b_procClaude", { s: p.session || "", pid: p.pid });
   if (p.kind === "desktop-session" || (!p.kind && p.command.startsWith("a Claude Code session"))) return t("b_procDesktop", { pid: p.pid });
@@ -1201,6 +1269,8 @@ function procText(p) {
 function heldText(w) {
   if (!w.held) return null;
   if (w.held.by === "recent") return t("b_heldRecent", { d: w.held.days ?? "?", limit: data.report.recent_days });
+  // Quiet sessions say what would free them. How long doesn't change the rule.
+  if (w.held.days >= 7 && w.held.session) return t(w.held.by === "codex" ? "b_quietCodex" : "b_quietDesktop", { s: w.held.session, d: w.held.days });
   if (w.held.by === "codex") return t(w.held.days != null ? "b_heldCodex" : "b_heldCodexNoDays", { s: w.held.session, d: w.held.days });
   if (w.held.session) return t(w.held.days != null ? "b_heldDesktop" : "b_heldDesktopNoDays", { s: w.held.session, d: w.held.days });
   return w.held.detail;
@@ -1213,6 +1283,7 @@ function blockers(w) {
   for (const p of w.in_use) b.push(procText(p));
   if (w.in_use_unknown) b.push(t("b_procsUnknown"));
   if (w.held) b.push(heldText(w));
+  if (w.lease === "unread" && !(w.kept_by || []).some(f => f.code === "wt_session_unread")) b.push(t("f_wt_session_unread"));
   if (w.locked != null) b.push(w.locked ? t("b_lockedR", { r: w.locked }) : t("b_locked"));
   if (w.detached && w.merged !== true) b.push(t("b_detached"));
   if (!w.head) b.push(t("b_noHead"));
@@ -1308,9 +1379,6 @@ function pageNotes(r) {
 // ---- items: simulators, emulators, runtimes, images, VMs ----
 const TABS = ["wt", "dev", "build", "ai", "vm", "procs"];
 const BUILD_KINDS = ["xcode-derived", "xcode-device-support", "build-dir", "worktree-build", "cache", "android-ndk", "playwright-browser", "rust-toolchain", "xcode-archive"];
-let tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : (localStorage.getItem("sparekit.tab") || "wt");
-if (!TABS.includes(tab)) tab = "wt";
-const filters = Object.fromEntries(TABS.map(k => [k, "all"]));
 function tabOf(i) { return i.kind === "vm" ? "vm" : (i.kind.startsWith("ai-") || i.kind === "agent-temp") ? "ai" : i.kind.startsWith("proc-") ? "procs" : BUILD_KINDS.includes(i.kind) ? "build" : "dev"; }
 function itemsOf(r, which) { return which === "procs" ? (r.processes || []) : (r.items || []).filter(i => tabOf(i) === which); }
 function fx(f) {
@@ -1321,16 +1389,6 @@ function fx(f) {
 }
 function fxVmShrink(f) { const k = "f_vm_shrink_" + ((f.args || {}).tool || ""); return T.en[k] ? t(k) : t("f_vm_shrink"); }
 function factText(f) { return f.code === "vm_shrink" ? fxVmShrink(f) : fx(f); }
-function itemStatus(i) {
-  if (i.removable) return tabOf(i) === "procs" ? "stoppable" : "removable";
-  const c = i.blockers.length ? i.blockers[0].code : "";
-  if (["booted", "emulator_running", "devices_booted", "procs_unknown", "procs_in_repo", "procs_unknown_repo", "model_open", "temp_session_open", "temp_in_use", "open_unknown", "wt_in_use", "wt_in_use_unknown", "proc_window", "proc_connected", "proc_busy", "proc_tty", "proc_agent_inside", "proc_self", "proc_tests"].includes(c)) return "inuse";
-  if (["recent", "repo_recent", "installed_recent", "wt_recent", "wt_session_recent", "proc_young"].includes(c)) return "recent";
-  if (["used_by_avds", "devices_with_apps", "not_deletable", "newest_support", "not_ignored", "tracked_files", "release_files", "version_used", "version_newest", "ndk_unclear", "playwright_used", "playwright_unclear", "rust_default", "rust_no_default"].includes(c)) return "needed";
-  if (c === "wt_locked") return "locked";
-  if (c.endsWith("report_only")) return "shown";
-  return "kept";
-}
 function howText(i) { return rich(t("how_" + i.method, { key: i.key })); }
 
 // Blocks shared with other files (hard links, APFS clones) aren't freed. A scan made before
@@ -1338,23 +1396,248 @@ function howText(i) { return rich(t("how_" + i.method, { key: i.key })); }
 const measured = r => r.totals.removable_frees_bytes != null;
 const gives = (r, i) => measured(r) ? i.frees_bytes || 0 : i.size_bytes || 0;
 const partly = i => i.removable && i.frees_bytes != null && i.size_bytes && i.frees_bytes < 0.95 * i.size_bytes;
-function sizeCell(i) {
-  return el("td", { class: "num" }, human(i.size_bytes), partly(i) ? el("div", { class: "sub" }, t("freesLeast", { size: human(i.frees_bytes) })) : null);
+
+// ---- the views ----
+const VIEWS = ["space", "mem", "hist", "rules", "agent"];
+let view = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "space";
+// One list, two ways to group it: by what kind of thing it is, or by the project it belongs to.
+let by = localStorage.getItem("sparekit.by") === "project" ? "project" : "type";
+// What the user ticked or unticked; anything else goes by `ticked`.
+const sel = new Map();
+// How many rows of a long list are shown, by the list's key.
+const more = new Map();
+const opened = new Set();
+
+const isWt = x => !x.kind;
+const isProc = x => (x.kind || "").startsWith("proc-");
+const kindOf = x => isWt(x) ? "worktree" : x.kind;
+const nameOf = x => isWt(x) ? base(x.path) : x.name;
+const projectOf = x => x.project || x.repo || "";
+const things = r => [...r.worktrees, ...(r.items || [])];
+const bytesOf = x => isProc(x) ? x.mem_bytes || 0 : gives(data.report, x);
+const sum = (list, f) => list.reduce((a, x) => a + (f(x) || 0), 0);
+const showSize = (x, n) => (isProc(x) ? mem : human)(n);
+// Nothing of the user's is in it: output a build makes, or a download.
+const NOTHING_LOST = ["downloaded_only", "model_setup", "build_output", "derived_data", "cache_downloads", "proc_state", "proc_device_state", "device_empty"];
+const losesMine = x => !isWt(x) && x.loses.some(f => !NOTHING_LOST.includes(f.code));
+// Ticked to begin with: only what goes to the Trash or comes back by a download, with
+// nothing of the user's in it. Everything else waits for the user's own tick.
+const DOWNLOADS = ["sim-runtime", "rust-toolchain"];
+const ticked = x => sel.has(x.id) ? sel.get(x.id) : !isWt(x) && !isProc(x) && !losesMine(x) && (x.method === "trash" || DOWNLOADS.includes(x.kind));
+const chosen = proc => (proc ? data.report.processes || [] : things(data.report)).filter(x => x.removable && ticked(x));
+function price(x) {
+  if (isWt(x)) return t(x.ignored_other.length ? "price_wtCopies" : "price_wt", { n: x.ignored_other.length });
+  if (isProc(x)) return t("price_proc");
+  if (x.method === "trash") return t(losesMine(x) ? "price_trashOnly" : "price_trash");
+  return t(DOWNLOADS.includes(x.kind) ? "price_download" : "price_final");
+}
+function subOf(x, withKind) {
+  const bits = [];
+  if (withKind) bits.push(t("kind_" + kindOf(x)));
+  if (isWt(x)) { if (by !== "project") bits.push(ltr(base(x.repo), "")); }
+  else {
+    const f = x.facts.find(f => ["device_runtime", "avd_image", "model_from", "proc_cwd", "archive_uploaded"].includes(f.code));
+    if (f) bits.push(el("span", {}, rich(fx(f))));
+    else if (by !== "project" && projectOf(x) && base(projectOf(x)) !== x.name) bits.push(ltr(base(projectOf(x)), ""));
+  }
+  return bits.length ? el("div", { class: "sub" }, bits.flatMap((b, i) => i ? [" · ", b] : [b])) : null;
+}
+function sizeBox(x) {
+  const n = bytesOf(x);
+  return el("div", { class: "num" }, x.size_bytes == null && !isProc(x) ? "–" : showSize(x, x.removable ? n : isProc(x) ? n : x.size_bytes),
+    partly(x) ? el("div", { class: "sub" }, t("ofSize", { size: human(x.size_bytes) })) : null);
+}
+function nameButton(x, withKind) {
+  const b = el("button", { class: "nm", "aria-expanded": String(open.has(x.id)), "data-k": "o:" + x.id }, el("span", { class: isWt(x) || x.kind === "worktree-build" ? "" : "" }, ltr(nameOf(x), "")), subOf(x, withKind));
+  b.onclick = () => { open.has(x.id) ? open.delete(x.id) : open.add(x.id); render(); };
+  return b;
+}
+function check(on, some, label, key, change) {
+  const c = el("input", { type: "checkbox", "aria-label": label, "data-k": key });
+  c.checked = on; c.indeterminate = !on && some; c.disabled = moving();
+  c.onchange = () => { change(c.checked); render(); };
+  return c;
+}
+const PAGE = 50;
+function upTo(key, list, first) {
+  const n = more.get(key) || first, out = list.slice(0, n);
+  if (list.length <= n) return [out, null];
+  const b = el("button", { class: "link", "data-k": "m:" + key }, t("showMore", { n: Math.min(PAGE, list.length - n), of: list.length }));
+  b.onclick = () => { more.set(key, n + PAGE); render(); };
+  return [out, el("div", { class: "more" }, b)];
+}
+// `same`: the whole group costs the same, and its heading says it.
+function rowCan(x, withKind, same) {
+  const row = el("div", { class: "it" }, check(ticked(x), false, nameOf(x), "c:" + x.id, on => sel.set(x.id, on)),
+    nameButton(x, withKind), el("div", { class: "price" }, same ? "" : rich(price(x))), sizeBox(x));
+  return open.has(x.id) ? [row, details(x)] : [row];
+}
+function groupBox(key, title, list, withKind) {
+  list.sort((a, b) => bytesOf(b) - bytesOf(a));
+  const on = list.filter(ticked).length;
+  const [rows, rest] = upTo("g:" + key, list, 10);
+  const same = list.every(x => price(x) === price(list[0]));
+  return [el("div", { class: "grp" },
+      check(on === list.length, on > 0, title, "g:" + key, v => { for (const x of list) sel.set(x.id, v); }),
+      el("div", {}, el("bdi", {}, title), " ", el("bdi", { class: "n" }, "· " + t("nItems", { n: list.length }))),
+      el("div", { class: "num" }, showSize(list[0], sum(list, bytesOf))),
+      same ? el("div", { class: "cost sub" }, rich(price(list[0]))) : null),
+    ...rows.flatMap(x => rowCan(x, withKind, same)), rest];
+}
+function groupsOf(list, key) {
+  const m = new Map();
+  for (const x of list) { const k = key(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
+  return [...m];
+}
+const projTitle = p => p ? base(p) : t("projNone");
+function renderCan(r) {
+  const list = things(r).filter(x => x.removable);
+  const groups = groupsOf(list, by === "project" ? projectOf : kindOf)
+    .sort((a, b) => (a[0] === "") - (b[0] === "") || sum(b[1], bytesOf) - sum(a[1], bytesOf));
+  $("groups").replaceChildren(...(list.length
+    ? groups.flatMap(([k, l]) => groupBox(k, by === "project" ? projTitle(k) : t("kinds_" + k), l, by === "project")).filter(Boolean)
+    : [el("p", { class: "empty" }, t("nothingCan"))]));
 }
 
-function renderTabs(r) {
-  const parts = Object.fromEntries(TABS.map(k => [k, (k === "wt" ? r.worktrees : itemsOf(r, k)).map(i => [i.removable, k === "procs" ? i.mem_bytes : i.size_bytes, k === "procs" ? i.mem_bytes : gives(r, i)])]));
-  $("tabs").replaceChildren(...TABS.map(k => {
-    const all = parts[k], rem = all.filter(x => x[0]);
-    const size = all.reduce((a, x) => a + (x[1] || 0), 0);
-    const remSize = rem.reduce((a, x) => a + (x[2] || 0), 0);
-    return el("button", { class: tab === k ? "on" : "", "data-tab": k, role: "tab", "aria-selected": String(tab === k) },
-      el("span", { class: "tt" }, t("tab_" + k)),
-      k === "vm" || !rem.length
-        ? el("span", { class: "big" }, "—")
-        : el("span", { class: "big ok" }, (k === "procs" ? mem : human)(remSize)),
-      el("span", { class: "n" }, (k === "vm" ? t("tabShown") : t(k === "procs" ? (rem.length ? "tabStop" : "tabNoStop") : rem.length ? "tabSafe" : "tabNone")) + " · " + t("tabTotal", { n: all.length, size: (k === "procs" ? mem : human)(size) })));
-  }));
+// ---- what stays, and why ----
+const STAYS = ["recent", "uncommitted", "session", "use", "needed", "holds", "unchecked", "yours", "little", "you"];
+const stayOf = x => x.stays && STAYS.includes(x.stays) ? x.stays : "yours";
+function whyStays(x) {
+  if (x.ready_in_days) return rich(t("readyIn", { d: x.ready_in_days }));
+  if (!isWt(x)) return rich(x.blockers.length ? fx(x.blockers[0]) : "");
+  const all = blockers(x);
+  const want = { uncommitted: () => t(x.dirty == null ? "b_dirtyUnknown" : "b_dirty", { n: x.dirty }), use: () => x.in_use.length ? procText(x.in_use[0]) : null, session: () => heldText(x) }[stayOf(x)];
+  return rich((want && want()) || all[0] || "");
+}
+function rowStay(x, withKind) {
+  const row = el("div", { class: "it noc" }, nameButton(x, withKind), el("div", { class: "price" }, whyStays(x)), sizeBox(x));
+  return open.has(x.id) ? [row, details(x)] : [row];
+}
+// Archives come in dozens for one app: one line for each app.
+function cluster(list) {
+  const out = [], apps = new Map();
+  for (const x of list) {
+    if (x.kind !== "xcode-archive") { out.push([x]); continue; }
+    const app = x.name.replace(/ \S+ \(.*\)$/, "");
+    if (!apps.has(app)) { apps.set(app, []); out.push(apps.get(app)); }
+    apps.get(app).push(x);
+  }
+  return out.sort((a, b) => sum(b, x => x.size_bytes) - sum(a, x => x.size_bytes));
+}
+function stayBox(key, title, frees, list, withKind, size) {
+  const on = opened.has(key);
+  const b = el("button", { "aria-expanded": String(on), "data-k": "s:" + key },
+    el("span", { class: "tt" }, title), el("span", { class: "sub free" }, frees),
+    el("span", { class: "num sub cnt" }, t("nItems", { n: list.length })), el("span", { class: "num" }, showSize(list[0], size)));
+  b.onclick = () => { on ? opened.delete(key) : opened.add(key); render(); };
+  const box = el("div", { class: "stay" }, b);
+  if (!on) return box;
+  const [rows, rest] = upTo("s:" + key, cluster(list), PAGE);
+  box.append(el("div", { class: "list" }, rows.flatMap(g => {
+    if (g.length === 1) return rowStay(g[0], withKind);
+    const k = "a:" + g[0].name, app = g[0].name.replace(/ \S+ \(.*\)$/, "");
+    const nm = el("button", { class: "nm", "aria-expanded": String(opened.has(k)), "data-k": k }, ltr(app, ""), el("div", { class: "sub" }, t("kinds_xcode-archive") + " · " + g.length));
+    nm.onclick = () => { opened.has(k) ? opened.delete(k) : opened.add(k); render(); };
+    const row = el("div", { class: "it noc" }, nm, el("div", { class: "price" }, rich(fx(g[0].blockers[0]))), el("div", { class: "num" }, human(sum(g, x => x.size_bytes))));
+    return opened.has(k) ? [row, ...g.flatMap(x => rowStay(x, withKind))] : [row];
+  }), rest));
+  return box;
+}
+// A worktree's size holds its build folders, which are listed on their own too: counted once.
+function ownSizes(r) {
+  const inside = new Map();
+  const wts = r.worktrees.map(w => w.path).sort((a, b) => b.length - a.length);
+  for (const i of r.items || []) if (i.kind === "worktree-build" && i.path) {
+    const w = wts.find(p => i.path.startsWith(p + "/"));
+    if (w) inside.set(w, (inside.get(w) || 0) + (i.size_bytes || 0));
+  }
+  return x => isProc(x) ? x.mem_bytes || 0 : Math.max(0, (x.size_bytes || 0) - (isWt(x) ? inside.get(x.path) || 0 : 0));
+}
+function stayLines(box, r, list, own) {
+  const kind = list.some(x => kindOf(x) !== kindOf(list[0]));
+  const lines = by === "project" && !list.some(isProc)
+    ? groupsOf(list, projectOf).sort((a, b) => (a[0] === "") - (b[0] === "") || sum(b[1], own) - sum(a[1], own)).map(([p, l]) => {
+      const why = groupsOf(l, stayOf).sort((a, b) => sum(b[1], own) - sum(a[1], own)).slice(0, 2).map(([s]) => t("stay_" + s));
+      return stayBox("p:" + p, projTitle(p), why.join(", "), l, true, sum(l, own));
+    })
+    : groupsOf(list, stayOf).sort((a, b) => STAYS.indexOf(a[0]) - STAYS.indexOf(b[0])).map(([s, l]) => {
+      const days = l.map(x => x.ready_in_days).filter(Boolean), lo = Math.min(...days), hi = Math.max(...days);
+      const frees = isProc(l[0]) ? t("free_proc_" + s) : s === "recent" && days.length ? t(lo === hi ? "free_in" : "free_between", { d: lo, hi }) : t("free_" + s);
+      return stayBox((isProc(l[0]) ? "proc:" : "") + s, t("stay_" + s), frees, l, kind, sum(l, own));
+    });
+  box.replaceChildren(...lines);
+}
+function renderStays(r) {
+  const list = things(r).filter(x => !x.removable);
+  $("staysBox").hidden = !list.length;
+  if (list.length) stayLines($("stays"), r, list, ownSizes(r));
+}
+
+function renderProcs(r) {
+  const all = r.processes || [], can = all.filter(x => x.removable), stay = all.filter(x => !x.removable);
+  const below = el("div", { style: "margin-top:26px" });
+  if (stay.length) stayLines(below, r, stay, x => x.mem_bytes);
+  $("procs").replaceChildren(...groupsOf(can, kindOf).flatMap(([k, l]) => groupBox(k, t("kind_" + k), l, false)).filter(Boolean), ...(all.length ? [below] : [el("p", { class: "empty" }, t("nothingProcs"))]));
+}
+
+// ---- the one action, and where it stands ----
+function renderBar(proc) {
+  const box = $(proc ? "bar_mem" : "bar_space"), list = chosen(proc);
+  const any = (proc ? data.report.processes || [] : things(data.report)).some(x => x.removable);
+  const busy = moving() && says && MOVING.includes(says.state) && says.verb !== "restore";
+  box.hidden = !any && !busy;
+  if (box.hidden) return;
+  const size = (proc ? mem : human)(sum(list, bytesOf));
+  const trash = sum(list.filter(x => x.method === "trash"), bytesOf);
+  const note = busy ? t("go_" + says.state, says) : !list.length ? t(proc ? "pickSomeProc" : "pickSome") : trash ? t("trashNote", { size: human(trash) }) : "";
+  const b = el("button", { class: "now", "data-k": "act" }, inApp
+    ? t(!list.length ? (proc ? "go_stopNone" : "go_removeNone") : (proc ? "go_stop" : "go_remove") + (list.length === 1 ? "One" : ""), { n: list.length, size })
+    : t("goCommands", { n: list.length, size }));
+  b.disabled = !list.length || moving();
+  b.onclick = () => inApp ? act(list.map(x => x.id), proc) : go("agent");
+  box.replaceChildren(b, el("p", { class: "sub", role: "status" }, note));
+}
+// How the last request ended, with the way back for what can come back.
+function renderSaid() {
+  for (const v of ["space", "mem", "hist"]) $("said_" + v).replaceChildren();
+  if (!says || MOVING.includes(says.state) && says.verb !== "restore") return;
+  const box = el("div", { class: "said", role: "status" });
+  const kept = says.kept || [], done = says.done || [], back = says.verb === "restore";
+  const proc = says.verb === "stop";
+  let line = "";
+  if (says.state === "done") {
+    const n = done.length;
+    if (n) line = back ? t("go_back", { n }) : proc ? t("go_stopped", { n }) : says.trashed === n ? t("go_allTrashed", { n }) : t("go_removed", { n, size: human(says.freed) }) + (says.trashed ? " " + t("go_trashed", { n: says.trashed }) : "");
+    if (kept.length) line += (line ? " " : "") + t("go_kept", { n: kept.length });
+  } else line = t("go_" + says.state, { ...says, why: said(says.why) });
+  const x = el("button", { class: "link", "data-k": "hide" }, t("hide"));
+  x.onclick = () => { says = null; render(); };
+  box.append(el("div", { class: "back" }, el("b", {}, line), moving() ? null : x));
+  if (kept.length) box.append(el("ul", { class: "plain sub" }, kept.map(k => el("li", {}, ltr(k.name || k.id, ""), ": ", ...(k.because && k.because.length ? k.because.flatMap((f, i) => i ? ["; ", ...rich(fx(f))] : rich(fx(f))) : rich(said(k.why)))))));
+  if (!back && !proc) for (const id of done) {
+    const h = (data.history || []).find(h => h.id === id && h.restorable && !h.restored_at);
+    if (h) box.append(el("div", { class: "back", style: "margin-top:8px" }, el("span", {}, ltr(h.path ? tilde(h.path) : h.name, "")), backButton(h)));
+  }
+  $("said_" + (goTab || "space")).replaceChildren(box);
+}
+function backButton(h) {
+  if (!inApp) return el("code", { dir: "ltr" }, "sparekit restore " + h.id);
+  const b = el("button", { class: "link", "data-k": "b:" + h.id + h.time }, t("histBack"));
+  b.disabled = moving();
+  b.onclick = () => bringBack(h.id);
+  return b;
+}
+function renderAgent() {
+  const proc = chosen(false).length ? false : chosen(true).length > 0, list = chosen(proc), ids = list.map(x => x.id);
+  $("agentSel").hidden = !ids.length;
+  $("prompt").textContent = t(proc ? "prompt_procs" : "prompt_dev", { n: ids.length, ids: ids.join(", ") });
+  $("cmd").textContent = (proc ? "sparekit stop " : "sparekit remove ") + ids.join(" ");
+}
+function go(v) {
+  view = v;
+  history.replaceState(null, "", v === "space" ? location.pathname : "#" + v);
+  window.scrollTo(0, 0);
+  render();
 }
 
 function showFree() {
@@ -1367,6 +1650,7 @@ function showFree() {
 // as available: it gives that up as soon as a program needs it.
 function showMemory(m) {
   $("ram").hidden = !m;
+  $("pressure").hidden = !m || !["warning", "critical"].includes(m.pressure);
   if (!m) return;
   $("ramUsed").textContent = mem(m.used_bytes);
   $("ramTotal").textContent = t("diskOf", { size: mem(m.total_bytes) });
@@ -1376,68 +1660,66 @@ function showMemory(m) {
   $("ramPressureBox").hidden = !m.pressure;
   $("ramPressure").textContent = m.pressure ? t("ram_" + m.pressure) : "";
   $("ramPressure").className = "v " + m.pressure;
+  const link = el("button", { class: "link" }, t("view_mem"));
+  link.onclick = () => go("mem");
+  $("pressure").replaceChildren(t("ramHigh", { free: mem(m.free_bytes + m.cached_bytes) }), " ", link);
   $("mRamUsed").style.width = (100 * (m.used_bytes - m.compressed_bytes) / m.total_bytes) + "%";
   $("mRamComp").style.width = (100 * m.compressed_bytes / m.total_bytes) + "%";
 }
 
 function render() {
+  // Everything is drawn again: the keyboard's place is kept.
+  const at = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null;
   const r = data.report;
   const st = [];
   if (data.scanning) st.push(t("scanning"));
   else if (r) st.push(t("scanned", { ago: ago(r.scanned_at) }));
   if (!data.scanning && data.next_scan_at > data.now) st.push(t("next", { n: Math.max(1, Math.round((data.next_scan_at - data.now) / 60)) }));
   $("status").textContent = st.join(" · ") || t("noScan");
-  if (data.last_error) $("status").append(" · ", el("span", { class: "err" }, data.last_error));
+  if (data.last_error) $("status").append(" · ", el("span", { class: "err" }, said(data.last_error)));
   $("rescan").disabled = data.scanning;
+  const stop = r ? (r.processes || []).filter(x => x.removable).length : 0;
+  $("views").replaceChildren(...VIEWS.map(v => {
+    const b = el("button", { class: view === v ? "on" : "", "aria-current": view === v ? "page" : "false", "data-k": "v:" + v }, t("view_" + v) + (v === "mem" && stop ? " (" + stop + ")" : ""));
+    b.onclick = () => go(v);
+    return b;
+  }));
+  for (const v of VIEWS) $("v_" + v).hidden = view !== v;
   showFree();
   renderHistory();
-  if (!r) { $("rows").replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "empty" }, t("firstScan")))); return; }
-
-  const tt = r.totals;
-  const freed = measured(r) ? tt.removable_frees_bytes : tt.removable_bytes;
-  $("rem").textContent = human(freed);
-  $("remK").textContent = t(measured(r) ? "freesK" : "safe");
-  $("remS").textContent = t(measured(r) ? "freesS" : "nItems", { n: tt.removable_count, size: human(tt.removable_bytes) });
-  $("kept").textContent = human(tt.blocked_bytes);
-  $("keptS").textContent = t("nItems", { n: tt.blocked_count });
-  // The bar is the whole disk. Shared blocks are counted more than once, so the parts can
-  // add up to more than the disk; then nothing is left for "everything else".
-  const known = (data.free_bytes || 0) + freed + tt.blocked_bytes;
-  const other = Math.max(0, (data.disk_bytes || 0) - known), sum = known + other || 1;
-  $("other").textContent = human(other);
-  document.querySelector(".disk .other").hidden = !other;
-  $("mOther").style.width = (100 * other / sum) + "%";
-  $("mFree").style.width = (100 * (data.free_bytes || 0) / sum) + "%";
-  $("mSafe").style.width = (100 * freed / sum) + "%";
-  $("mKeep").style.width = (100 * tt.blocked_bytes / sum) + "%";
-  $("viewsw").replaceChildren(...["type", "project"].map(v => el("button", { class: view === v ? "on" : "", "data-view": v }, t("view_" + v))));
-  if (view === "project") renderProjectNav(r); else renderTabs(r);
-  $("catTitle").textContent = t("tab_" + tab);
-  $("catDesc").textContent = t("tabd_" + tab);
-
-  renderHow(r);
   renderMail();
-  const mine = [];
-  if (r.settings_error) mine.push(t("y_error", { e: r.settings_error }));
-  for (const x of r.rules || []) {
-    const unit = t("y_unit_" + x.unit);
-    mine.push(t("y_" + x.key, { v: x.value, unit }) + " " + (x.changed ? t(x.looser ? "y_looser" : "y_stricter", { d: x.default, unit }) : t("y_default")));
+  if (r) {
+    const list = things(r).filter(x => x.removable), safe = sum(list, bytesOf);
+    $("rem").textContent = human(safe);
+    $("remK").textContent = t("heroCan", { n: list.length });
+    const disk = data.disk_bytes || 0, pct = n => disk ? Math.max(0, Math.min(100, 100 * n / disk)) + "%" : "0";
+    $("mSafe").style.width = pct(safe);
+    $("mKeep").style.width = pct(disk - (data.free_bytes || 0) - safe);
+    $("by").replaceChildren(...["type", "project"].map(v => {
+      const b = el("button", { class: by === v ? "on" : "", "data-k": "by:" + v, "aria-pressed": String(by === v) }, t("by_" + v));
+      b.onclick = () => { by = v; localStorage.setItem("sparekit.by", v); render(); };
+      return b;
+    }));
+    renderCan(r);
+    renderStays(r);
+    renderProcs(r);
+    renderBar(false);
+    renderBar(true);
+    renderSaid();
+    renderSessions(r);
+    renderRules(r);
+    renderAgent();
+    const pn = pageNotes(r);
+    $("notesBox").hidden = !pn.length;
+    $("notes").replaceChildren(...pn.map(x => el("li", {}, x)));
+  } else {
+    $("staysBox").hidden = true;
+    $("groups").replaceChildren(el("p", { class: "empty" }, t("firstScan")));
   }
-  if ((r.keep || []).length) mine.push(t("y_keep", { paths: r.keep.map(tilde).join(", ") }));
-  if ((r.local_files || []).length) mine.push(t("y_local", { names: r.local_files.join(", ") }));
-  if ((r.skipped || []).length) mine.push(t("y_skip", { parts: r.skipped.join(", ") }));
-  $("yours").replaceChildren(...mine.map(x => el("li", {}, rich(x))));
-  $("yoursFile").replaceChildren(...(r.settings_file ? rich(t("y_file", { path: tilde(r.settings_file) })) : []));
-  if (view === "project") renderProject(r); else if (tab === "wt") renderWorktrees(r); else renderItems(r);
-  renderSessions(r);
-
-  const pn = pageNotes(r);
-  $("notesBox").hidden = !pn.length;
-  $("notes").replaceChildren(...pn.map(x => el("li", {}, x)));
+  if (at) { const e = document.querySelector(`[data-k="${CSS.escape(at)}"]`); if (e) e.focus({ preventScroll: true }); }
 }
 
-// Each kind explains itself: where sparekit looked, when it is offered, how it goes and how
-// it comes back. The numbers are the settings as they are now.
+// ---- the rules: the thresholds, and how each kind is judged ----
 const KINDS_OF = {
   wt: ["worktree"],
   dev: ["sim-device", "sim-runtime", "android-avd", "android-image"],
@@ -1446,7 +1728,7 @@ const KINDS_OF = {
   vm: ["vm"],
   procs: ["proc-dev", "proc-mcp", "proc-shell", "proc-emulator", "proc-simulator"],
 };
-// The thresholds that decide in each tab; some decide in several.
+// The thresholds that decide for each of them; some decide for several.
 const RULES_OF = {
   wt: ["recent_days", "save_limit_mb"],
   dev: ["device_days"],
@@ -1455,32 +1737,53 @@ const RULES_OF = {
   vm: [],
   procs: ["min_process_hours"],
 };
+const RULE_ORDER = [...new Set(Object.values(RULES_OF).flat())];
 const rulesNow = r => data.rules || r.rules || [];
-function renderHow(r) {
-  $("howit").hidden = view !== "type";
-  if (view !== "type") return;
-  const src = ({ wt: sources, dev: sourcesDev, build: sourcesBuild, ai: sourcesAi, vm: sourcesVm, procs: sourcesProcs })[tab](r);
-  $("sources").replaceChildren(...src.map(x => el("li", {}, x)));
+function renderRules(r) {
+  renderAdvanced(r);
+  const mine = [];
+  if (r.settings_error) mine.push(t("y_error", { e: said(r.settings_error) }));
+  for (const x of rulesNow(r)) {
+    const unit = t("y_unit_" + x.unit);
+    mine.push(t("y_" + x.key, { v: x.value, unit }) + " " + (x.changed ? t(x.looser ? "y_looser" : "y_stricter", { d: x.default, unit }) : t("y_default")));
+  }
+  if ((r.keep || []).length) mine.push(t("y_keep", { paths: r.keep.map(tilde).join(", ") }));
+  if ((r.local_files || []).length) mine.push(t("y_local", { names: r.local_files.join(", ") }));
+  if ((r.skipped || []).length) mine.push(t("y_skip", { parts: r.skipped.join(", ") }));
+  $("yours").replaceChildren(...mine.map(x => el("li", {}, rich(x))));
+  $("yoursFile").replaceChildren(...(r.settings_file ? rich(t("y_file", { path: tilde(r.settings_file) })) : []));
+
+  // Each kind explains itself: where sparekit looked, when it is offered, how it goes and
+  // how it comes back. The numbers are the settings as they are now.
   const v = Object.fromEntries(rulesNow(r).map(x => [x.key, x.value]));
   const nums = { recent: v.recent_days, device: v.device_days, tool: v.tool_days, wtb: v.worktree_build_days, stale: v.build_stale_days, model: Math.max(v.model_idle_days || 0, v.tool_days || 0), hours: v.min_process_hours, save: v.save_limit_mb, min: v.min_build_mb };
-  const fill = s => rich(s.replace(/\{(\w+)\}/g, (_, k) => nums[k] == null ? "?" : nums[k]));
-  $("hwHead").replaceChildren(el("tr", {}, ["hwKind", "hwWhen", "hwHow", "hwBack"].map(k => el("th", {}, t(k)))));
-  $("hwRows").replaceChildren(...KINDS_OF[tab].map(k => el("tr", {}, el("td", {}, t("kind_" + k)), T[lang]["hw_" + k].map(x => el("td", {}, fill(x))))));
-  $("hwAlways").replaceChildren(...T[lang]["hwa_" + tab].map(x => el("li", {}, rich(x))));
-  renderAdvanced(r);
+  const src = { wt: sources, dev: sourcesDev, build: sourcesBuild, ai: sourcesAi, vm: sourcesVm, procs: sourcesProcs };
+  $("how").replaceChildren(...TABS.map(k => {
+    const d = el("details", { class: "rule" }, el("summary", { "data-k": "how:" + k }, t("tab_" + k)));
+    d.open = opened.has("how:" + k);
+    d.ontoggle = () => d.open ? opened.add("how:" + k) : opened.delete("how:" + k);
+    d.append(el("div", {},
+      el("div", { class: "tablewrap" }, el("table", {},
+        el("thead", {}, el("tr", {}, ["hwKind", "hwWhen", "hwHow", "hwBack"].map(h => el("th", {}, t(h))))),
+        el("tbody", {}, KINDS_OF[k].map(x => el("tr", {}, el("td", {}, t("kind_" + x)), T[lang]["hw_" + x].map(s => el("td", {}, rich(fill(s, nums))))))))),
+      el("h3", {}, t("hwAlways")), el("ul", { class: "plain" }, T[lang]["hwa_" + k].map(x => el("li", {}, rich(x)))),
+      el("h3", {}, t("looked")), el("ul", { class: "plain" }, src[k](r).map(x => el("li", {}, x)))));
+    return d;
+  }));
 }
 // What is typed and not saved yet. A refresh of the page's data must not wipe it.
 let draft = {}, advDrawn = "", ruleSays = null;
+// Off until it is ticked.
 let advanced = localStorage.getItem("sparekit.advanced") === "1";
 function renderAdvanced(r) {
-  const rules = rulesNow(r).filter(x => RULES_OF[tab].includes(x.key)).sort((a, b) => RULES_OF[tab].indexOf(a.key) - RULES_OF[tab].indexOf(b.key));
+  const rules = rulesNow(r).filter(x => RULE_ORDER.includes(x.key)).sort((a, b) => RULE_ORDER.indexOf(a.key) - RULE_ORDER.indexOf(b.key));
   $("advBox").hidden = !inApp || !data.rules || !rules.length;
   $("advOn").checked = advanced;
-  $("advForm").hidden = !advanced;
-  $("advSays").hidden = !advanced || !ruleSays;
-  if (ruleSays) $("advSays").textContent = t("adv_" + ruleSays.state, ruleSays);
+  $("advForm").hidden = !advanced || $("advBox").hidden;
+  $("advSays").hidden = $("advForm").hidden || !ruleSays;
+  if (ruleSays) $("advSays").textContent = t("adv_" + ruleSays.state, { ...ruleSays, why: said(ruleSays.why) });
   const busy = moving();
-  const sig = JSON.stringify([tab, lang, busy, rules]);
+  const sig = JSON.stringify([lang, busy, rules]);
   if (sig === advDrawn) return;
   advDrawn = sig;
   const save = el("button", { class: "now", type: "submit" }, t("advSave"));
@@ -1492,8 +1795,9 @@ function renderAdvanced(r) {
     i.disabled = busy;
     i.oninput = () => { draft[x.key] = i.value; check(); };
     return el("div", { class: "knob" },
-      el("label", { for: "knob-" + x.key }, t("rl_" + x.key), ["recent_days", "min_build_mb"].includes(x.key) ? el("span", { class: "sub" }, " · " + t("advShared")) : null),
-      i, el("span", {}, t("y_unit_" + x.unit)), el("span", { class: "sub" }, t("advDefault", { d: x.default })));
+      el("label", { for: "knob-" + x.key }, t("rl_" + x.key)),
+      i, el("span", {}, t("y_unit_" + x.unit)), el("span", { class: "sub def" }, t("advDefault", { d: x.default })),
+      x.changed ? el("div", { class: "sub chg" }, rich(t(x.looser ? "y_looser" : "y_stricter", { d: x.default, unit: t("y_unit_" + x.unit) }))) : null);
   }), save, el("p", { class: "sub" }, t("advNote")));
   check();
   $("advForm").onsubmit = e => {
@@ -1503,13 +1807,6 @@ function renderAdvanced(r) {
     if (list.length) askRules(Object.fromEntries(list.map(x => [x.key, Number(draft[x.key])])));
   };
 }
-$("advOn").addEventListener("change", e => {
-  advanced = e.target.checked;
-  localStorage.setItem("sparekit.advanced", advanced ? "1" : "0");
-  render();
-});
-$("howit").open = localStorage.getItem("sparekit.how") === "1";
-$("howit").addEventListener("toggle", () => localStorage.setItem("sparekit.how", $("howit").open ? "1" : "0"));
 
 // Writing to sparekit's makers: links the server made, and only mail links.
 function renderMail() {
@@ -1520,90 +1817,6 @@ function renderMail() {
   $("mailSupport").href = m.support;
   $("mailFeedback").href = m.feedback;
   $("mailNote").textContent = t("mail_note", { address: data.mail.address });
-}
-
-function head(keys) {
-  $("head").replaceChildren(el("tr", {}, keys.map(([k, num]) => el("th", num ? { class: "num" } : {}, t(k)))));
-}
-// The four answers a scan gives. A scan saved before they existed has none: then by the old status.
-const OUTCOMES = ["candidate", "protected", "missing", "review"];
-function outcomeOf(x) { return x.outcome || (x.removable ? "candidate" : "protected"); }
-function shown(x) { const f = filters[place()] || "all"; return f === "all" || f === outcomeOf(x); }
-function filterButtons(list) {
-  const f = filters[place()] || "all";
-  const counts = {};
-  for (const x of list) { const k = outcomeOf(x); counts[k] = (counts[k] || 0) + 1; }
-  const fb = [el("button", { class: f === "all" ? "on" : "", "data-f": "all" }, t("all", { n: list.length }))];
-  for (const k of OUTCOMES) if (counts[k]) fb.push(el("button", { class: f === k ? "on" : "", "data-f": k, title: t("od_" + k) }, t("o_" + k) + " " + counts[k]));
-  $("filters").replaceChildren(...fb);
-  const said = f !== "all" && T.en["od_" + f] ? t("od_" + f) : "";
-  $("filters").append(el("span", { class: "sub", style: "flex-basis:100%" }, said));
-}
-
-// One screen, two ways in: by what kind of thing it is, or by the project it belongs to.
-let view = localStorage.getItem("sparekit.view") === "project" ? "project" : "type";
-let proj = localStorage.getItem("sparekit.proj") || "";
-function place() { return view === "project" ? "p:" + proj : tab; }
-function projectOf(x) { return x.project || x.repo || ""; }
-function projects(r) {
-  const m = new Map();
-  const add = (x, isProc) => {
-    const p = projectOf(x);
-    if (!m.has(p)) m.set(p, { path: p, things: [], size: 0, safe: 0, n: 0 });
-    const g = m.get(p);
-    g.things.push(x); g.n++;
-    if (!isProc) { g.size += x.size_bytes || 0; if (x.removable) g.safe += gives(r, x); }
-  };
-  for (const w of r.worktrees) add(w);
-  for (const i of r.items || []) add(i);
-  for (const i of r.processes || []) add(i, true);
-  const list = [...m.values()].sort((a, b) => (a.path === "") - (b.path === "") || b.safe - a.safe || b.size - a.size);
-  return list;
-}
-function renderProjectNav(r) {
-  const list = projects(r);
-  if (!list.some(g => g.path === proj)) proj = list.length ? list[0].path : "";
-  $("tabs").replaceChildren(...list.map(g => el("button", { class: proj === g.path ? "on" : "", "data-proj": g.path, role: "tab", "aria-selected": String(proj === g.path) },
-    el("span", { class: "tt" }, g.path ? ltr(base(g.path), "") : t("projNone")),
-    g.safe ? el("span", { class: "big ok" }, human(g.safe)) : el("span", { class: "big" }, "—"),
-    el("span", { class: "n" }, t(g.safe ? "tabSafe" : "tabNone") + " · " + t("tabTotal", { n: g.n, size: human(g.size) })))));
-}
-function renderProject(r) {
-  const g = projects(r).find(x => x.path === proj) || { things: [], path: "" };
-  $("catTitle").textContent = g.path ? base(g.path) : t("projNone");
-  $("catDesc").textContent = g.path ? tilde(g.path) + " · " + t("projDesc") : t("projNoneDesc");
-  head([["thName"], ["thKind"], ["thSize", 1], ["thStatus"], ["thWhy"], ["thId"]]);
-  filterButtons(g.things);
-  const rows = [];
-  for (const x of g.things) {
-    if (!shown(x)) continue;
-    const isWt = !x.kind, proc = !isWt && x.kind.startsWith("proc-");
-    const k = isWt ? status(x) : itemStatus(x);
-    const why = isWt
-      ? (x.removable ? (x.ignored_other.length ? t("whyIgnored", { n: x.ignored_other.length }) : t("whyClean")) : (blockers(x)[0] || ""))
-      : (x.removable ? rich(t(proc ? "k_stopLoses" : "loses") + ": " + x.loses.map(fx).join("; ")) : rich(fx(x.blockers[0])));
-    rows.push(el("tr", { class: "row", "data-id": x.id },
-      el("td", {}, el("div", { class: "wt" }, ltr(isWt ? base(x.path) : x.name, "")), isWt ? el("div", { class: "sub" }, ltr(x.branch || "(detached)")) : null),
-      el("td", {}, isWt ? t("kind_worktree") : t("kind_" + x.kind)),
-      proc ? el("td", { class: "num" }, mem(x.mem_bytes), el("div", { class: "sub" }, t("thMemory"))) : sizeCell(x),
-      el("td", {}, el("span", { class: "chip " + k }, t("st_" + k))),
-      el("td", { class: "reason" }, why),
-      el("td", {}, ltr(x.id))));
-    if (open.has(x.id)) rows.push(isWt ? detail(x) : itemDetail(x));
-  }
-  $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 6, class: "empty" }, t("nothing")))]));
-  // Removing and stopping are two different requests: the one button here removes.
-  removeBox(g.things.filter(x => x.removable && !(x.kind || "").startsWith("proc-")), "removeTextDev", "prompt_dev");
-}
-function removeBox(list, textKey, promptKey) {
-  const ids = list.map(x => x.id);
-  $("removeBox").hidden = !ids.length;
-  const stop = tab === "procs" && view === "type";
-  renderGo(list, stop);
-  $("removeOpen").textContent = inApp ? t("otherWays") : t(stop ? "stopTitle" : "removeTitle", { n: ids.length, size: (stop ? mem : human)(list.reduce((a, x) => a + ((stop ? x.mem_bytes : gives(data.report, x)) || 0), 0)) });
-  $("removeText").textContent = t(inApp ? "otherWaysText" : textKey);
-  $("prompt").textContent = t(promptKey, { n: ids.length, ids: ids.join(", ") });
-  $("cmd").textContent = (stop ? "sparekit stop " : "sparekit remove ") + ids.join(" ");
 }
 
 // The page can ask for a removal, a stop or a restore. It only names ids: the program that
@@ -1618,11 +1831,11 @@ async function post(path, body) {
   } catch (e) { return String(e); }
 }
 async function ask(verb, ids) {
-  goTab = place();
-  says = { state: "checking" };
+  goTab = view;
+  says = { state: "checking", verb };
   render();
   const why = await post("/api/act", { verb, ids });
-  if (why) { says = { state: "error", why }; render(); }
+  if (why) { says = { state: "error", why, verb }; render(); }
   load();
 }
 async function askRules(rules) {
@@ -1644,11 +1857,9 @@ function checkLine(c) {
   const text = T.en[key] ? t(key, c.args || {}) : c.code;
   return el("li", c.ok ? {} : { class: "err" }, rich((c.ok ? t("c_ok") : t("c_bad")) + " " + text));
 }
-// Sessions that run now and what they hold. Shown where memory is the subject: the
-// processes tab, or the session's own project.
+// Sessions that run now and what they hold.
 function renderSessions(r) {
-  const all = r ? (r.sessions || []) : [];
-  const list = view === "project" ? all.filter(s => (s.project || "") === proj) : tab === "procs" ? all : [];
+  const list = r.sessions || [];
   $("sessionsBox").hidden = !list.length;
   if (!list.length) return;
   $("sessTitle").textContent = t("sessTitle", { n: list.length, size: mem(list.reduce((a, s) => a + s.mem_bytes, 0)) });
@@ -1659,31 +1870,27 @@ function renderSessions(r) {
     el("td", {}, (s.running || []).length ? ltr(s.running.join(", ")) : el("span", { class: "sub" }, t("sessIdle"))),
     el("td", { class: "sub" }, t("sessAge", { ago: ago(r.scanned_at - s.elapsed_secs) })))));
 }
+let histShown = 5;
 function renderHistory() {
   const h = data.history || [];
-  $("historyBox").hidden = !h.length;
-  if (!h.length) return;
   const secs = iso => Math.floor(Date.parse(iso) / 1000);
-  $("history").replaceChildren(...h.slice(0, 30).map(r => {
+  const rest = h.length - histShown;
+  const b = el("button", { class: "link", "data-k": "hist" }, t("showMore", { n: Math.min(PAGE, rest), of: h.length }));
+  b.onclick = () => { histShown += PAGE; render(); };
+  $("history").replaceChildren(...(h.length ? [] : [el("p", { class: "empty" }, t("histNone"))]), ...h.slice(0, histShown).map(r => {
     const box = el("div", { class: "receipt" });
     const freed = r.trashed ? t("histTrash") : r.freed_bytes == null ? t("histNotMeasured") : t("histFreed", { size: human(Math.max(0, r.freed_bytes)) });
-    box.append(el("div", {}, el("strong", {}, ltr(r.path ? tilde(r.path) : r.name)), " · ", t("kind_" + r.kind), " · ", t("histRemoved", { ago: ago(secs(r.time)) }), " · ", freed));
+    const can = !r.restored_at && r.restorable;
+    box.append(el("div", { class: "back" }, el("span", {}, el("b", {}, ltr(r.path ? tilde(r.path) : r.name, ""))), can ? backButton(r) : null),
+      el("div", { class: "sub" }, t("kind_" + r.kind), " · ", t("histRemoved", { ago: ago(secs(r.time)) }), " · ", freed));
     if (r.checks.length) box.append(el("ul", { class: "plain sub" }, r.checks.map(checkLine)));
     if (r.restored_at) {
-      box.append(el("div", {}, t("histRestored", { ago: ago(secs(r.restored_at)) })));
+      box.append(el("div", { class: "sub" }, t("histRestored", { ago: ago(secs(r.restored_at)) })));
       if ((r.restored_checks || []).length) box.append(el("ul", { class: "plain sub" }, r.restored_checks.map(checkLine)));
-    } else if (r.restorable) {
-      const line = el("div", {}, r.partly ? t("histPartly", { why: r.partly }) : t("histCan"), " ");
-      if (inApp) {
-        const b = el("button", { class: "now" }, t("histBack"));
-        b.disabled = moving();
-        b.onclick = () => bringBack(r.id);
-        line.append(b);
-      } else line.append(el("code", { dir: "ltr" }, "sparekit restore " + r.id));
-      box.append(line);
-    } else box.append(el("div", { class: "sub" }, t("histCant", { why: r.why_not || "" })));
+    } else if (can) { if (r.partly) box.append(el("div", { class: "sub" }, t("histPartly", { why: said(r.partly) }))); }
+    else box.append(el("div", { class: "sub" }, rich(t("histCant", { why: said(r.why_not || "") }))));
     return box;
-  }));
+  }), rest > 0 ? el("div", { class: "more" }, b) : "");
 }
 function act(ids, stop) {
   if (moving() || !ids.length) return;
@@ -1696,7 +1903,9 @@ function hear(v) {
     if (v.state === "done") draft = {};
     return;
   }
-  says = v;
+  // The names are known now; after the next scan they may be gone from it.
+  const names = new Map(data && data.report ? [...things(data.report), ...(data.report.processes || [])].map(x => [x.id, nameOf(x)]) : []);
+  says = { ...v, kept: (v.kept || []).map(k => ({ ...k, name: names.get(k.id) })) };
   if (v.state === "done" && v.verb !== "restore") for (const id of v.done) gone.add(id);
 }
 // What went stays out of the list until a scan made after it.
@@ -1714,81 +1923,12 @@ function dropGone(r) {
     return false;
   });
 }
-function renderGo(list, stop) {
-  const here = says && goTab === place();
-  $("go").hidden = !inApp || !(list.length || here);
-  if ($("go").hidden) return;
-  const size = list.reduce((a, x) => a + ((stop ? x.mem_bytes : gives(data.report, x)) || 0), 0);
-  $("goAll").hidden = !list.length;
-  $("goAll").disabled = moving();
-  $("goAll").textContent = t((stop ? "go_stop" : "go_remove") + (list.length === 1 ? "One" : ""), { n: list.length, size: (stop ? mem : human)(size) });
-  $("goAll").onclick = () => act(list.map(x => x.id), stop);
-  const kept = (here && says.kept) || [];
-  let line = "";
-  if (here && says.state === "done") {
-    const n = says.done.length;
-    if (n) line = stop ? t("go_stopped", { n }) : says.trashed === n ? t("go_allTrashed", { n }) : t("go_removed", { n, size: human(says.freed) }) + (says.trashed ? " " + t("go_trashed", { n: says.trashed }) : "");
-    if (kept.length) line += " " + t("go_kept", { n: kept.length });
-  } else if (here) line = t("go_" + says.state, says);
-  $("goSays").hidden = !line;
-  $("goSays").textContent = line;
-  $("goKept").hidden = !kept.length;
-  $("goKept").replaceChildren(...kept.map(k => el("li", {}, ltr(k.id), " ", ltr(k.why, ""))));
-}
 function oneButton(id, stop) {
   if (!inApp) return null;
   const b = el("button", { class: "now" }, t(stop ? "go_stop1" : "go_remove1"));
   b.disabled = moving();
   b.onclick = () => act([id], stop);
   return b;
-}
-
-function renderWorktrees(r) {
-  head([["thWorktree"], ["thSize", 1], ["thStatus"], ["thBranch"], ["thWhy"], ["thId"]]);
-  filterButtons(r.worktrees);
-  const rows = [];
-  for (const w of r.worktrees) {
-    const k = status(w);
-    if (!shown(w)) continue;
-    const why = w.removable
-      ? (w.ignored_other.length ? t("whyIgnored", { n: w.ignored_other.length }) : t("whyClean"))
-      : (blockers(w)[0] || "");
-    const merged = w.merged === true ? t("merged") : w.merged === false ? t("notMerged", { n: w.ahead || 0 }) : "";
-    rows.push(el("tr", { class: "row", "data-id": w.id },
-      el("td", {}, el("div", { class: "wt" }, ltr(base(w.path), "")), el("div", { class: "sub" }, ltr(base(w.repo), ""), " · ", t("src_" + w.source))),
-      sizeCell(w),
-      el("td", {}, el("span", { class: "chip " + k }, t("st_" + k))),
-      el("td", {}, el("div", {}, ltr(w.branch || "(detached)")), el("div", { class: "sub" }, merged)),
-      el("td", { class: "reason" }, why),
-      el("td", {}, ltr(w.id))));
-    if (open.has(w.id)) rows.push(detail(w));
-  }
-  $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 6, class: "empty" }, t("nothing")))]));
-  removeBox(r.worktrees.filter(w => w.removable), "removeText", "prompt_wt");
-}
-
-function renderItems(r) {
-  const list = itemsOf(r, tab);
-  head([["thName"], ["thKind"], [tab === "procs" ? "thMemory" : "thSize", 1], ["thStatus"], ["thWhy"], ["thId"]]);
-  filterButtons(list);
-  const rows = [];
-  for (const i of list) {
-    const k = itemStatus(i);
-    if (!shown(i)) continue;
-    const why = i.removable ? rich(t(tab === "procs" ? "k_stopLoses" : "loses") + ": " + i.loses.map(fx).join("; ")) : rich(fx(i.blockers[0]));
-    const sub = i.facts.find(f => ["device_runtime", "avd_image", "model_from", "proc_cwd", "archive_uploaded"].includes(f.code));
-    rows.push(el("tr", { class: "row", "data-id": i.id },
-      el("td", {}, el("div", { class: "wt" }, ltr(i.name, "")), sub ? el("div", { class: "sub" }, rich(fx(sub))) : null),
-      el("td", {}, t("kind_" + i.kind)),
-      tab === "procs" ? el("td", { class: "num" }, mem(i.mem_bytes)) : sizeCell(i),
-      el("td", {}, el("span", { class: "chip " + k }, t("st_" + k))),
-      el("td", { class: "reason" }, why),
-      el("td", {}, ltr(i.id))));
-    if (open.has(i.id)) rows.push(itemDetail(i));
-  }
-  const empty = !list.length && T.en["nothing" + tab[0].toUpperCase() + tab.slice(1)] ? t("nothing" + tab[0].toUpperCase() + tab.slice(1)) : t("nothing");
-  $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 6, class: "empty" }, empty))]));
-  removeBox(list.filter(i => i.removable), ({ build: "removeTextBuild", ai: "removeTextAi", procs: "stopText" })[tab] || "removeTextDev", tab === "procs" ? "prompt_procs" : "prompt_dev");
 }
 
 function holderText(h) {
@@ -1807,7 +1947,7 @@ function holdersMixed(hs) {
 }
 function holdersBox(box, hs, title) {
   if (!hs || !hs.length) return;
-  box.append(el("h2", {}, t(title)));
+  box.append(el("h4", {}, t(title)));
   const m = holdersMixed(hs);
   if (m) box.append(el("p", { style: "margin:0 0 6px" }, m));
   const shown = hs.slice(0, 8).map(h => el("li", {}, rich(holderText(h))));
@@ -1815,14 +1955,17 @@ function holdersBox(box, hs, title) {
   box.append(el("ul", { class: "plain", style: "margin-bottom:12px" }, shown));
 }
 
+const details = x => isWt(x) ? detail(x) : itemDetail(x);
+// What each way to use an id needs, kept out of the rows.
+function idLine(x) { return el("div", { class: "sub", style: "margin-top:10px" }, t("thId") + " ", ltr(x.id)); }
 function itemDetail(i) {
-  const box = el("td", { colspan: 6 }), proc = i.kind.startsWith("proc-");
+  const box = el("div", { class: "detail" }), proc = i.kind.startsWith("proc-");
   if (i.path) box.append(el("div", { class: "sub", style: "margin-bottom:8px" }, ltr(tilde(i.path))));
   if (!i.removable) {
-    box.append(el("h2", {}, t(proc ? "whyRunning" : "whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, i.blockers.map(b => el("li", {}, rich(fx(b))))));
+    box.append(el("h4", {}, t(proc ? "whyRunning" : "whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, i.blockers.map(b => el("li", {}, rich(fx(b))))));
   }
   holdersBox(box, i.holders, "h_titleRepo");
-  box.append(el("h2", {}, t(proc ? (i.removable ? "ifStopped" : "ifStoppedWould") : i.removable ? "ifRemoved" : "ifRemovedWould")));
+  box.append(el("h4", {}, t(proc ? (i.removable ? "ifStopped" : "ifStoppedWould") : i.removable ? "ifRemoved" : "ifRemovedWould")));
   const kv = el("div", { class: "kv", style: "margin-bottom:10px" });
   const add = (k, v, cls) => kv.append(el("div", {}, t(k)), el("div", cls ? { class: cls } : {}, v));
   const losesMine = i.loses.some(f => !["downloaded_only", "model_setup", "build_output", "derived_data", "cache_downloads", "proc_state", "proc_device_state"].includes(f.code));
@@ -1837,22 +1980,23 @@ function itemDetail(i) {
   const one = i.removable && oneButton(i.id, proc);
   if (one) box.append(one);
   const facts = i.facts;
-  if (facts.length) box.append(el("ul", { class: "plain facts sub" }, facts.map(f => el("li", {}, rich(factText(f))))));
-  return el("tr", { class: "detail" }, box);
+  if (facts.length) box.append(el("ul", { class: "plain sub", style: "margin-top:8px" }, facts.map(f => el("li", {}, rich(factText(f))))));
+  box.append(idLine(i));
+  return box;
 }
 
 function detail(w) {
-  const box = el("td", { colspan: 6 });
+  const box = el("div", { class: "detail" });
   box.append(el("div", { class: "sub", style: "margin-bottom:8px" }, ltr(tilde(w.path))));
-  if (w.removable) box.append(el("h2", {}, t("ifRemoved")));
-  else box.append(el("h2", {}, t("whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, blockers(w).map(b => el("li", {}, b))));
+  if (w.removable) box.append(el("h4", {}, t("ifRemoved")));
+  else box.append(el("h4", {}, t("whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, blockers(w).map(b => el("li", {}, b))));
   holdersBox(box, w.holders, "h_title");
-  if (!w.removable) box.append(el("h2", {}, t("madeOf")));
+  if (!w.removable) box.append(el("h4", {}, t("madeOf")));
   const max = Math.max(1, ...w.parts.map(p => p.bytes));
   const parts = el("div", { class: "parts" });
   for (const p of w.parts.slice(0, 8)) {
     parts.append(el("div", {}, p.name === "other files" ? partName(p) : ltr(p.name)), el("div", { class: "num" }, human(p.bytes)),
-      el("div", {}, el("div", { class: "bar", style: "width:" + Math.max(2, 100 * p.bytes / max) + "%" }),
+      el("div", {}, el("div", { class: "fill", style: "width:" + Math.max(2, 100 * p.bytes / max) + "%" }),
         el("div", { class: "sub" }, rich(t("comesBack", { x: comesBack(p) })))));
   }
   box.append(parts);
@@ -1879,7 +2023,8 @@ function detail(w) {
   const one = w.removable && oneButton(w.id, false);
   if (one) { one.style.marginTop = "14px"; box.append(one); }
   for (const n of notesFor(w)) box.append(el("div", { class: "sub", style: "margin-top:6px" }, n));
-  return el("tr", { class: "detail" }, box);
+  box.append(idLine(w));
+  return box;
 }
 
 function applyStatic() {
@@ -1918,20 +2063,9 @@ $("lang").addEventListener("change", e => {
   applyStatic();
   if (data) render();
 });
-$("rows").addEventListener("click", e => {
-  const tr = e.target.closest("tr.row"); if (!tr) return;
-  const id = tr.dataset.id; open.has(id) ? open.delete(id) : open.add(id); render();
-});
-$("filters").addEventListener("click", e => { const b = e.target.closest("button"); if (b && b.dataset.f) { filters[place()] = b.dataset.f; render(); } });
-$("viewsw").addEventListener("click", e => {
-  const b = e.target.closest("button"); if (!b) return;
-  view = b.dataset.view; localStorage.setItem("sparekit.view", view);
-  if (data) render();
-});
-$("tabs").addEventListener("click", e => {
-  const b = e.target.closest("button"); if (!b) return;
-  if (b.dataset.proj != null) { proj = b.dataset.proj; localStorage.setItem("sparekit.proj", proj); if (data) render(); return; }
-  tab = b.dataset.tab; localStorage.setItem("sparekit.tab", tab); history.replaceState(null, "", "#" + tab);
+$("advOn").addEventListener("change", e => {
+  advanced = e.target.checked;
+  localStorage.setItem("sparekit.advanced", advanced ? "1" : "0");
   if (data) render();
 });
 $("rescan").addEventListener("click", async () => {

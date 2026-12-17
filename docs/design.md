@@ -188,7 +188,7 @@ nothing more: sparekit never stops a session, and a session is never a forgotten
 ## Four answers, two ways in
 
 "Kept" used to hide three different things. Every worktree, item and process now carries
-one of four answers (`outcome`), and the page filters by them:
+one of four answers (`outcome`):
 
 - **candidate**: every check passed; it can go, and the row says what that costs.
 - **protected**: something uses it or it holds work: an agent, a process, a session,
@@ -200,12 +200,27 @@ one of four answers (`outcome`), and the page filters by them:
 
 In use wins over unknown, and unknown over review, so an answer never understates.
 
-The page is one screen with two ways in. By type (the default: worktrees, simulators,
-build output, models, VMs, processes) or by project: a repo with its worktrees, its build
-output and the forgotten processes that run in it. A worktree's project is its repo;
-build output in a worktree counts for the worktree's repo. Which default serves people
-better is to be tested with users; the project is always worked out, whichever view is
-open, because that is how shared work is protected.
+### The page
+
+It opens on the question people come with: what can go.
+
+- **What can go**: every candidate of every kind in one list, grouped by kind or by project,
+  each with a tick. Ticked to begin with: only what goes to the Trash or downloads again and
+  holds nothing of the user's. A worktree, a simulator, an emulator with its apps or an
+  agent's scratch folder waits for the user's own tick. The one button names how many are
+  ticked and what they give back, and sends exactly those ids; the question and its answer
+  are still the system's dialog.
+- **What stays, and why**: one line for each reason (`stays` on every item), with how many,
+  how large, and what would free them. When only recent use keeps something, `ready_in_days`
+  says when it can go. The reason shown is the one that moves last: a build folder used
+  yesterday that also holds a signed package is listed under the package, not under "used
+  recently". A worktree's line counts its size without the build folders listed on their own.
+- Memory and processes, the history, the rules and the agent's commands are screens of their
+  own. What went and what stayed after a request shows where it was asked, with the way back.
+
+By project, a repo stands with its worktrees and its build output. A worktree's project is
+its repo. The project is always worked out, whichever grouping is open, because that is how
+shared work is protected.
 
 ## The receipt
 
@@ -241,7 +256,7 @@ process in the folder.
 
 ## Each kind explains itself
 
-Decided by the owner on 2026-12-17. At the head of each type the page has "How it works":
+Decided by the owner on 2026-12-17. The page's Rules screen has "How it works" for each type:
 where the last scan looked and what it couldn't check, then a row for each kind (when it is
 offered, how it goes, how it comes back), then what always stays whatever the settings say.
 The numbers in the sentences are the settings as they are now. The kinds are the core's
@@ -271,8 +286,8 @@ developer can change it. `settings.json` in the state folder holds what they cha
 
 Three limits:
 
-1. **Only a person changes them.** The file is edited by hand, or on the page: "How it
-   works" → Advanced, off until it is ticked (asked for by the owner on 2026-12-17). The page
+1. **Only a person changes them.** The file is edited by hand, or on the page: Rules →
+   Advanced, off until it is ticked (asked for by the owner on 2026-12-17). The page
    has the seven thresholds, 1 to 3650; the rest, and a 0, are for the file. A change that
    keeps more than now is saved at once. One that offers more than now, compared with the
    value it has and not with the default, is saved only after a yes in a dialog of the

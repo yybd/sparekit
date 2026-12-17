@@ -157,6 +157,12 @@ pub struct Worktree {
     /// candidate, protected, missing (sparekit couldn't check something) or review.
     #[serde(default)]
     pub outcome: String,
+    /// Why it stays, in one word (`outcome::STAYS`); None when it can go.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stays: Option<String>,
+    /// In how many days it can go if nobody touches it, when only recent use keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready_in_days: Option<u32>,
     /// What keeps it because sparekit couldn't check something, or because the user's
     /// settings say so. As data, so a page can say it in any language.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -315,6 +321,12 @@ pub struct Item {
     /// candidate, protected, missing (sparekit couldn't check something) or review.
     #[serde(default)]
     pub outcome: String,
+    /// Why it stays, in one word (`outcome::STAYS`); None when it can go.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stays: Option<String>,
+    /// In how many days it can go if nobody touches it, when only recent use keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready_in_days: Option<u32>,
     /// The repo it belongs to, when it belongs to one: build output and processes. A
     /// worktree's project is its `repo`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

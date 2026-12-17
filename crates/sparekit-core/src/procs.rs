@@ -621,6 +621,9 @@ pub struct StopResult {
     pub outcome: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// What keeps it, as data, when that is the reason.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub because: Vec<crate::model::Fact>,
     /// What it took at the scan.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mem_bytes: Option<u64>,
@@ -673,6 +676,7 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
             name: old.map(|i| i.name.clone()).unwrap_or_default(),
             outcome: "refused".into(),
             reason: None,
+            because: vec![],
             mem_bytes: old.and_then(|i| i.mem_bytes),
             token: None,
         };
@@ -684,7 +688,10 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
             Some(o) => match discover(&look, &mut ProcScope::default()).into_iter().find(|i| i.id == id) {
                 None => Some("changed since the scan: it isn't running any more".into()),
                 Some(n) if n.fingerprint != o.fingerprint => Some("changed since the scan".into()),
-                Some(n) if !n.removable => Some(format!("not idle now: {}", why(&n))),
+                Some(n) if !n.removable => {
+                    r.because = n.blockers.clone();
+                    Some(format!("not idle now: {}", why(&n)))
+                }
                 Some(n) if worked(o, &n, now_secs().saturating_sub(scan.scanned_at)) => Some("it has been working since the scan".into()),
                 Some(n) if want.as_ref().is_some_and(|w| *w != token_of(&n)) => {
                     Some("changed since you were asked about it: look at it again".into())

@@ -29,6 +29,9 @@ pub struct ItemResult {
     pub outcome: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// What keeps it, as data, when that is the reason.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub because: Vec<crate::model::Fact>,
     /// Free space after minus before, on the worktree's volume.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub freed_bytes: Option<i64>,
@@ -127,6 +130,7 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
             path: None,
             outcome: "refused".into(),
             reason: None,
+            because: vec![],
             freed_bytes: None,
             size_bytes: None,
             trashed: vec![],
@@ -304,6 +308,7 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item
     r.size_bytes = old.size_bytes;
     if !old.removable {
         let why: Vec<String> = old.blockers.iter().map(fact_en).collect();
+        r.because = old.blockers.clone();
         r.reason = Some(format!("the scan kept it: {}", why.join("; ")));
         log_item(state, dry_run, r, via, old);
         return;
@@ -330,6 +335,7 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item
     }
     if !fresh.removable {
         let why: Vec<String> = fresh.blockers.iter().map(fact_en).collect();
+        r.because = fresh.blockers.clone();
         r.reason = Some(format!("not safe now: {}", why.join("; ")));
         log_item(state, dry_run, r, via, old);
         return;

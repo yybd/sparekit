@@ -9,7 +9,94 @@
 //! - `review`: nothing is using it and nothing is unknown, but removing it isn't
 //!   sparekit's call: a finished package, a locked worktree, a cache its own tool cleans.
 
-use crate::model::{Item, Worktree};
+use crate::model::{Fact, Item, Worktree};
+
+/// Why something stays, in one word: the page has one line for each, with what would free
+/// it. The first that holds is the reason given, from what moves last to what passes by itself.
+pub const STAYS: &[&str] =
+    &["you", "uncommitted", "use", "session", "needed", "holds", "unchecked", "yours", "little", "recent"];
+
+fn stays(code: &str) -> &'static str {
+    match code {
+        "kept_by_you" => "you",
+        "booted" | "emulator_running" | "devices_booted" | "procs_in_repo" | "model_open" | "wt_in_use" | "proc_window"
+        | "proc_connected" | "proc_busy" | "proc_tty" | "proc_agent_inside" | "proc_self" | "proc_tests" | "proc_parent"
+        | "temp_session_open" | "temp_in_use" | "files_open" => "use",
+        "temp_session_idle" => "session",
+        "used_by_avds" | "devices_with_apps" | "not_deletable" | "newest_support" | "version_used" | "version_newest"
+        | "playwright_used" | "rust_default" => "needed",
+        "release_files" | "not_ignored" | "tracked_files" | "build_local_files" | "wt_nested_repo" | "nested_repo" => "holds",
+        "frees_little" | "frees_nothing" | "other_disk" => "little",
+        "proc_young" => "recent",
+        c if missing(c) => "unchecked",
+        c if c.ends_with("recent") => "recent",
+        _ => "yours",
+    }
+}
+
+/// When nothing but recent use keeps it: in how many days it can go, if left alone.
+fn ready(facts: &[Fact]) -> Option<u32> {
+    let left = |f: &Fact| {
+        if stays(&f.code) != "recent" {
+            return None;
+        }
+        let n = |k: &str| f.args.get(k)?.parse::<u32>().ok();
+        Some(n("limit")?.saturating_sub(n("days")?).max(1))
+    };
+    facts.iter().map(left).collect::<Option<Vec<_>>>()?.into_iter().max()
+}
+
+fn first(reasons: &[&str]) -> Option<String> {
+    STAYS.iter().find(|s| reasons.contains(s)).map(|s| s.to_string())
+}
+
+/// The outcome of an item, why it stays and for how long.
+pub fn mark_item(i: &mut Item) {
+    i.outcome = of_item(i).into();
+    if i.removable {
+        (i.stays, i.ready_in_days) = (None, None);
+        return;
+    }
+    // The reason given comes first, so every surface that shows one shows that one.
+    i.blockers.sort_by_key(|b| STAYS.iter().position(|s| *s == stays(&b.code)));
+    i.stays = first(&i.blockers.iter().map(|b| stays(&b.code)).collect::<Vec<_>>());
+    i.ready_in_days = ready(&i.blockers);
+}
+
+/// The same for a worktree; `recent_days` is the limit its last touch is held to.
+pub fn mark_worktree(w: &mut Worktree, recent_days: u32) {
+    w.outcome = of_worktree(w).into();
+    (w.stays, w.ready_in_days) = (None, None);
+    if w.removable {
+        return;
+    }
+    let mut all: Vec<&str> = w.kept_by.iter().map(|f| stays(&f.code)).collect();
+    match w.dirty {
+        None => all.push("unchecked"),
+        Some(n) if n > 0 => all.push("uncommitted"),
+        _ => {}
+    }
+    if !w.in_use.is_empty() {
+        all.push("use");
+    }
+    if w.in_use_unknown || w.release_files_unknown {
+        all.push("unchecked");
+    }
+    if let Some(h) = &w.held {
+        all.push(if h.by == "recent" { "recent" } else { "session" });
+    }
+    if !w.release_files.is_empty() || (!w.ignored_other.is_empty() && !w.keeps_copy) {
+        all.push("holds");
+    }
+    if all.is_empty() {
+        all.push("yours"); // Locked, or commits that may be on no branch.
+    }
+    w.stays = first(&all);
+    if w.blockers.len() == 1 {
+        let held = w.held.as_ref().filter(|h| h.by == "recent");
+        w.ready_in_days = held.and_then(|h| h.days).map(|d| recent_days.saturating_sub(d as u32).max(1));
+    }
+}
 
 const PROTECTED: &[&str] = &[
     "booted", "emulator_running", "devices_booted", "procs_in_repo", "model_open", "wt_in_use", "proc_window",
@@ -55,7 +142,7 @@ pub fn of_worktree(w: &Worktree) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Fact;
+    use crate::model::Hold;
 
     fn item(codes: &[&str]) -> Item {
         Item { blockers: codes.iter().map(|c| Fact::new(c, &[])).collect(), ..Default::default() }
@@ -68,6 +155,42 @@ mod tests {
         assert_eq!(of_item(&item(&["release_files", "open_unknown"])), "missing");
         assert_eq!(of_item(&item(&["release_files"])), "review");
         assert_eq!(of_item(&item(&["cache_report_only"])), "review");
+    }
+
+    #[test]
+    fn everything_that_protects_has_its_own_line() {
+        for c in PROTECTED.iter().filter(|c| !["wt_changes_stay", "wt_session_stays"].contains(c)) {
+            assert!(!["yours", "unchecked"].contains(&stays(c)), "{c}");
+        }
+        for c in ["open_unknown", "age_unknown", "ndk_unclear", "unread_codex"] {
+            assert_eq!(stays(c), "unchecked");
+        }
+    }
+
+    #[test]
+    fn the_day_it_can_go_is_said_only_when_nothing_else_keeps_it() {
+        let recent = |d: &str, l: &str| Fact::new("repo_recent", &[("days", d.into()), ("limit", l.into())]);
+        let mark = |b: Vec<Fact>| {
+            let mut i = Item { blockers: b, ..Default::default() };
+            mark_item(&mut i);
+            (i.stays.unwrap(), i.ready_in_days)
+        };
+        assert_eq!(mark(vec![recent("4", "30")]), ("recent".into(), Some(26)));
+        assert_eq!(mark(vec![recent("4", "30"), recent("6", "7")]), ("recent".into(), Some(26)));
+        assert_eq!(mark(vec![recent("4", "30"), Fact::new("release_files", &[])]), ("holds".into(), None));
+        assert_eq!(mark(vec![recent("4", "30"), Fact::new("procs_in_repo", &[])]), ("use".into(), None));
+        let mut w = Worktree {
+            dirty: Some(0),
+            held: Some(Hold { by: "recent".into(), detail: String::new(), session: None, days: Some(2) }),
+            blockers: vec!["recent".into()],
+            ..Default::default()
+        };
+        mark_worktree(&mut w, 7);
+        assert_eq!((w.stays.as_deref(), w.ready_in_days), (Some("recent"), Some(5)));
+        w.dirty = Some(1);
+        w.blockers.push("dirty".into());
+        mark_worktree(&mut w, 7);
+        assert_eq!((w.stays.as_deref(), w.ready_in_days), (Some("uncommitted"), None));
     }
 
     #[test]

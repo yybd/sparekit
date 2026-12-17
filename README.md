@@ -97,9 +97,10 @@ with their tool's own clean command; general cleaners such as
   copied out (its build folders don't); Android emulators and images come back from the
   Trash while they're still in it. Simulators and runtimes deleted with simctl can't.
 - `sparekit serve` opens a live page of the latest scan on 127.0.0.1, rescanned every
-  5 minutes, with a tab for worktrees, simulators and emulators, build output and caches, AI models, VMs, and forgotten processes, in
-  English or Hebrew (switch on the page). Above them it shows the disk and the Mac's memory
-  right now: RAM in use, swap and memory pressure. Its buttons remove, stop and bring back,
+  5 minutes, in English or Hebrew (switch on the page). It opens on what can go, of every
+  kind in one list, with a tick for each; below it, one line for each reason the rest stays,
+  and what would free it. Memory and processes, the history and the rules are screens of
+  their own. Its buttons remove, stop and bring back,
   each after a dialog of the system shows what was checked again and you say yes there. Over
   SSH, where no dialog can be shown, the page gives you the commands instead.
 - `sparekit-mcp` offers the same `scan`, `explain`, `remove`, `stop` and `restore` to coding agents over MCP.
@@ -108,7 +109,7 @@ with their tool's own clean command; general cleaners such as
 - **The desktop app** (macOS, first version) shows the same page in its own window, keeps the
   scan fresh, and puts the total that is safe to remove in the menu bar. The MCP server and
   the CLI are inside it, and while it runs, agents get the link to its page. Its window
-  also has a Remove button, for everything safe in a tab or for one item: the app checks
+  also has a Remove button, for what you ticked or for one item: the app checks
   again, shows what goes and what it costs in a macOS dialog, and removes only if you say so there.
 
 The plan and the safety rules are in [docs/design.md](docs/design.md).

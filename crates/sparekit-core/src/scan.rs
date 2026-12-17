@@ -136,12 +136,12 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         ..Default::default()
     };
     for w in worktrees.iter_mut() {
-        w.outcome = crate::outcome::of_worktree(w).into();
+        crate::outcome::mark_worktree(w, cfg.recent_days);
         *t.outcomes.entry(w.outcome.clone()).or_default() += 1;
     }
     for it in dev.items.iter_mut().chain(processes.iter_mut()) {
         debug_assert!(crate::items::KINDS.iter().any(|k| k.0 == it.kind), "{} isn't in KINDS, so nothing explains it", it.kind);
-        it.outcome = crate::outcome::of_item(it).into();
+        crate::outcome::mark_item(it);
         *t.outcomes.entry(it.outcome.clone()).or_default() += 1;
     }
     let all = worktrees

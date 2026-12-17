@@ -255,24 +255,26 @@ fn bring_back(
 
 /// The ids that can go now, and why the others can't.
 type Approved = (String, Option<String>);
+/// Id, whether it can go, why not, its token, and what keeps it.
+type Checked = (String, bool, Option<String>, Option<String>, Vec<crate::model::Fact>);
 
 fn check(cfg: &Config, req: &Request) -> Result<(Vec<Approved>, Vec<Value>), String> {
-    let all: Vec<(String, bool, Option<String>, Option<String>)> = match req.verb {
+    let all: Vec<Checked> = match req.verb {
         Verb::Remove => remove(cfg, &req.ids, true, req.via)?
             .results
             .into_iter()
-            .map(|r| (r.id, r.outcome == "would-remove", r.reason, r.token))
+            .map(|r| (r.id, r.outcome == "would-remove", r.reason, r.token, r.because))
             .collect(),
         Verb::Stop => stop(cfg, &req.ids, true, req.via)?
             .into_iter()
-            .map(|r| (r.id, r.outcome == "would-stop", r.reason, r.token))
+            .map(|r| (r.id, r.outcome == "would-stop", r.reason, r.token, r.because))
             .collect(),
         Verb::Restore => vec![],
     };
     let (ok, kept): (Vec<_>, Vec<_>) = all.into_iter().partition(|r| r.1);
     Ok((
         ok.into_iter().map(|r| (r.0, r.3)).collect(),
-        kept.into_iter().map(|r| json!({"id": r.0, "why": r.2.unwrap_or_default()})).collect(),
+        kept.into_iter().map(|r| json!({"id": r.0, "why": r.2.unwrap_or_default(), "because": r.4})).collect(),
     ))
 }
 
