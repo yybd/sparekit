@@ -326,10 +326,12 @@ pub struct DesktopRegistry {
     pub open: usize,
 }
 
-/// An agent's list of conversations (Codex, Antigravity, Cursor): which folder each one works in, and
-/// whether it is archived.
+/// An agent's list of conversations: which folder each one works in, and whether it is
+/// archived. One per agent whose list sparekit knows how to read.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct CodexRecord {
+pub struct ChatRecord {
+    /// The agent's name in codes and keys: codex, antigravity, cursor.
+    pub agent: String,
     /// read, absent, unreadable or off.
     pub state: String,
     pub path: Option<PathBuf>,
@@ -342,12 +344,10 @@ pub struct Scope {
     pub roots: Vec<PathBuf>,
     pub agent_dirs: Vec<AgentDir>,
     pub desktop: DesktopRegistry,
+    /// A list and not a field per agent: another agent is another entry, and the report
+    /// keeps its shape.
     #[serde(default)]
-    pub codex: CodexRecord,
-    #[serde(default)]
-    pub antigravity: CodexRecord,
-    #[serde(default)]
-    pub cursor: CodexRecord,
+    pub chats: Vec<ChatRecord>,
     /// `~/.claude/sessions` and how many sessions are running, when it was read.
     pub claude_sessions_dir: Option<PathBuf>,
     pub claude_sessions_running: usize,
@@ -359,6 +359,12 @@ pub struct Scope {
     pub devices: DeviceScope,
     #[serde(default)]
     pub processes: ProcScope,
+}
+
+impl Scope {
+    pub fn chat(&self, agent: &str) -> Option<&ChatRecord> {
+        self.chats.iter().find(|c| c.agent == agent)
+    }
 }
 
 /// One sentence, as data: a code the page and the CLI turn into words, and its values.

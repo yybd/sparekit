@@ -94,9 +94,16 @@ pub struct HostData {
     /// Records that are on this machine and couldn't be read. Each one may hold a session
     /// that uses a worktree, so while this isn't empty no worktree is offered for removal.
     pub unread: Vec<crate::model::Fact>,
-    pub codex: crate::model::CodexRecord,
-    pub antigravity: crate::model::CodexRecord,
-    pub cursor: crate::model::CodexRecord,
+    pub codex: crate::model::ChatRecord,
+    pub antigravity: crate::model::ChatRecord,
+    pub cursor: crate::model::ChatRecord,
+}
+
+impl HostData {
+    /// Every agent's conversation list, as the report carries them.
+    pub fn chats(&self) -> Vec<crate::model::ChatRecord> {
+        vec![self.codex.clone(), self.antigravity.clone(), self.cursor.clone()]
+    }
 }
 
 /// A record of sessions that is on the machine and couldn't be read.
@@ -110,15 +117,16 @@ pub fn load(cfg: &Config) -> HostData {
     if let Some(dir) = &cfg.claude_desktop_dir {
         load_desktop(dir, &mut h);
     }
-    h.antigravity.state = "off".into();
+    for (agent, r) in [("codex", &mut h.codex), ("antigravity", &mut h.antigravity), ("cursor", &mut h.cursor)] {
+        r.agent = agent.into();
+        r.state = "off".into();
+    }
     if let Some(dir) = &cfg.antigravity_dir {
         load_antigravity(dir, &mut h);
     }
-    h.cursor.state = "off".into();
     if let Some(dir) = &cfg.cursor_dir {
         load_cursor(dir, &mut h);
     }
-    h.codex.state = "off".into();
     if let Some(dir) = &cfg.codex_dir {
         load_codex(dir, &mut h);
     }

@@ -325,9 +325,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             })
             .collect(),
         desktop: ctx.hosts.desktop.clone(),
-        codex: ctx.hosts.codex.clone(),
-        antigravity: ctx.hosts.antigravity.clone(),
-        cursor: ctx.hosts.cursor.clone(),
+        chats: ctx.hosts.chats(),
         claude_sessions_dir: cfg.claude_sessions_dir.clone(),
         claude_sessions_running: ctx.hosts.claude_procs.len(),
         processes_checked: ctx.procs.as_ref().ok().map(Vec::len),

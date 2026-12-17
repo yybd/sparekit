@@ -575,8 +575,8 @@ fn an_open_codex_thread_holds_its_worktree_and_an_archived_one_does_not() {
     f.cfg.codex_dir = Some(codex);
 
     let r = f.scan();
-    assert_eq!(r.scope.codex.state, "read");
-    assert_eq!((r.scope.codex.threads, r.scope.codex.open), (2, 1));
+    assert_eq!(r.scope.chat("codex").unwrap().state, "read");
+    assert_eq!((r.scope.chat("codex").unwrap().threads, r.scope.chat("codex").unwrap().open), (2, 1));
     let w = find(&r, &open);
     assert!(!w.removable);
     assert_eq!(w.source, "codex");
@@ -594,7 +594,7 @@ fn an_unreadable_codex_record_is_reported_and_keeps_every_worktree() {
     fs::write(codex.join("state_5.sqlite"), "not a database").unwrap();
     f.cfg.codex_dir = Some(codex);
     let r = f.scan();
-    assert_eq!(r.scope.codex.state, "unreadable");
+    assert_eq!(r.scope.chat("codex").unwrap().state, "unreadable");
     assert!(r.notes.iter().chain(&r.other_notes).any(|n| n.contains("Codex")), "{:?} {:?}", r.notes, r.other_notes);
     // A thread in it may work in this worktree: what couldn't be checked counts as in use.
     let w = find(&r, &wt);
@@ -634,8 +634,8 @@ fn an_open_antigravity_conversation_holds_its_worktree_and_an_archived_one_does_
     f.cfg.antigravity_dir = Some(home.clone());
 
     let r = f.scan();
-    assert_eq!(r.scope.antigravity.state, "read");
-    assert_eq!((r.scope.antigravity.threads, r.scope.antigravity.open), (4, 3));
+    assert_eq!(r.scope.chat("antigravity").unwrap().state, "read");
+    assert_eq!((r.scope.chat("antigravity").unwrap().threads, r.scope.chat("antigravity").unwrap().open), (4, 3));
     let w = find(&r, &open);
     assert!(!w.removable && w.source == "antigravity");
     assert!(w.blockers.iter().any(|b| b.contains("Fix the parser")), "{:?}", w.blockers);
@@ -646,7 +646,7 @@ fn an_open_antigravity_conversation_holds_its_worktree_and_an_archived_one_does_
     // One of the lists can't be read: what it would have said isn't known.
     fs::write(home.join("antigravity-cli/conversation_summaries.db"), "not a database").unwrap();
     let r = f.scan();
-    assert_eq!(r.scope.antigravity.state, "unreadable");
+    assert_eq!(r.scope.chat("antigravity").unwrap().state, "unreadable");
     assert!(!find(&r, &archived).removable);
 }
 
@@ -690,7 +690,7 @@ fn an_open_cursor_chat_holds_its_worktree_and_an_archived_one_does_not() {
     f.cfg.cursor_dir = Some(home.clone());
 
     let r = f.scan();
-    assert_eq!((r.scope.cursor.state.as_str(), r.scope.cursor.threads, r.scope.cursor.open), ("read", 5, 4));
+    assert_eq!((r.scope.chat("cursor").unwrap().state.as_str(), r.scope.chat("cursor").unwrap().threads, r.scope.chat("cursor").unwrap().open), ("read", 5, 4));
     let w = find(&r, &open);
     assert!(!w.removable && w.source == "cursor");
     assert!(w.blockers.iter().any(|b| b.contains("Fix the parser")), "{:?}", w.blockers);
@@ -705,10 +705,10 @@ fn an_open_cursor_chat_holds_its_worktree_and_an_archived_one_does_not() {
     lost.push(("f", "{}".into(), head("Somewhere", true), 0));
     cursor_db(&home, &lost);
     let r = f.scan();
-    assert!(r.scope.cursor.state == "unreadable" && !find(&r, &archived).removable);
+    assert!(r.scope.chat("cursor").unwrap().state == "unreadable" && !find(&r, &archived).removable);
     fs::write(home.join("User/globalStorage/state.vscdb"), "not a database").unwrap();
     let r = f.scan();
-    assert!(r.scope.cursor.state == "unreadable" && !find(&r, &archived).removable);
+    assert!(r.scope.chat("cursor").unwrap().state == "unreadable" && !find(&r, &archived).removable);
 }
 
 #[test]

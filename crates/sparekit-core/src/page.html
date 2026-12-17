@@ -482,9 +482,8 @@ function sources(r) {
   const out = [t("s_roots", { roots: s.roots.map(tilde).join(", ") })];
   for (const a of s.agent_dirs) out.push(t(a.found ? "s_agentFound" : "s_agentMissing", { name: a.name, path: tilde(a.path) }));
   if (s.desktop && s.desktop.state && s.desktop.state !== "off") out.push(t("s_desktop_" + s.desktop.state, { path: tilde(s.desktop.path || ""), leased: s.desktop.leased, open: s.desktop.open }));
-  for (const k of Object.keys(CHATS)) {
-    const c = s[k];
-    if (c && c.state && c.state !== "off") out.push(t("s_" + k + "_" + c.state, { path: tilde(c.path || ""), n: c.threads, open: c.open }));
+  for (const c of s.chats || []) {
+    if (CHATS[c.agent] && c.state !== "off") out.push(t("s_" + c.agent + "_" + c.state, { path: tilde(c.path || ""), n: c.threads, open: c.open }));
   }
   if (s.claude_sessions_dir) out.push(t("s_sessions", { path: tilde(s.claude_sessions_dir), n: s.claude_sessions_running }));
   out.push(s.processes_checked == null ? t("s_lsofFail") : t("s_lsof", { n: s.processes_checked }));
