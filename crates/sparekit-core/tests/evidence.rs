@@ -280,7 +280,6 @@ fn unreadable_codex() {
     );
 }
 #[test]
-#[ignore = "kept by a commit that follows"]
 fn conflicting_antigravity() {
     let (mut f, w) = old();
     fs::remove_file(w.join("draft.txt")).unwrap();
@@ -380,7 +379,6 @@ finally:
 }
 
 #[test]
-#[ignore = "kept by a commit that follows"]
 fn antigravity_equal_instants_with_different_offsets() {
     let (mut f, w) = old();
     let home = f.base.join("gemini");

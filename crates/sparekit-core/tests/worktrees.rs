@@ -631,6 +631,16 @@ fn an_open_antigravity_conversation_holds_its_worktree_and_an_archived_one_does_
     );
     // The command's own list repeats some of the app's, and doesn't say they are archived.
     antigravity_db(&home.join("antigravity-cli"), &[("b", &uri(&archived), "Old task", 0), ("d", &uri(&second), "From the terminal", 0)]);
+    // A repeat carries the time the app's list has. One with a later time is in the cases
+    // of `evidence.rs`: the conversation went on after it was archived.
+    for d in ["antigravity", "antigravity-cli"] {
+        let out = Command::new("sqlite3")
+            .arg(home.join(d).join("conversation_summaries.db"))
+            .arg("update conversation_summaries set last_modified_time = '2026-01-01 00:00:00.5+00:00' where conversation_id = 'b'")
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    }
     f.cfg.antigravity_dir = Some(home.clone());
 
     let r = f.scan();

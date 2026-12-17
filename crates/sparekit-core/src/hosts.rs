@@ -495,6 +495,10 @@ fn file_uri(s: &str) -> Option<PathBuf> {
 /// Antigravity's app and its `agy` command each keep a `conversation_summaries.db`, with much
 /// the same conversations in both. The rule is the one for Codex: an open conversation holds
 /// the worktree it works in, and a list that is there and can't be read keeps every worktree.
+///
+/// The lists can disagree. One that marks a conversation archived is believed only while no
+/// other list shows the conversation going on after it: a conversation archived in the app
+/// and taken up again from the command is open.
 fn load_antigravity(dir: &Path, h: &mut HostData) {
     let dbs: Vec<PathBuf> = ["antigravity", "antigravity-cli", "antigravity-ide"]
         .iter()
@@ -507,12 +511,16 @@ fn load_antigravity(dir: &Path, h: &mut HostData) {
         return;
     };
     h.antigravity.path = Some(first.clone());
-    let (mut seen, mut archived) = (HashMap::<String, (Vec<PathBuf>, String, Option<u64>)>::new(), std::collections::HashSet::new());
+    let mut seen = HashMap::<String, (Vec<PathBuf>, String, Option<u64>)>::new();
+    // For each conversation, when each list last saw it: the lists that call it archived, and
+    // the ones that don't.
+    let mut marks = HashMap::<String, (Vec<Option<u64>>, Vec<Option<u64>>)>::new();
     for db in &dbs {
+        let mut here = Vec::new();
         let list = rows(
             db,
             "select conversation_id id, title, workspace_uris dirs, \
-             cast(strftime('%s', substr(last_modified_time, 1, 19)) as integer) at from conversation_summaries",
+             cast(strftime('%s', last_modified_time) as integer) at from conversation_summaries",
         );
         let read = list.is_some_and(|list| {
             list.iter().all(|r| {
@@ -525,6 +533,7 @@ fn load_antigravity(dir: &Path, h: &mut HostData) {
                     },
                 };
                 let at = r.get("at").and_then(|v| v.as_u64());
+                here.push((text("id").to_string(), at));
                 let e = seen.entry(text("id").into()).or_default();
                 e.0.extend(dirs.iter().filter_map(|d| file_uri(d)).map(|d| canon(&d)));
                 e.1 = if e.1.is_empty() { text("title").chars().take(80).collect() } else { std::mem::take(&mut e.1) };
@@ -545,11 +554,22 @@ fn load_antigravity(dir: &Path, h: &mut HostData) {
         }
         // Kept in its search table. Without it every conversation counts as open.
         let done = "select conversation_id id from conversations_fts group by 1 having max(cast(archived as integer)) = 1";
-        archived.extend(rows(db, done).unwrap_or_default().iter().filter_map(|r| Some(r.get("id")?.as_str()?.to_string())));
+        let done: std::collections::HashSet<String> =
+            rows(db, done).unwrap_or_default().iter().filter_map(|r| Some(r.get("id")?.as_str()?.to_string())).collect();
+        for (id, at) in here {
+            let m = marks.entry(id.clone()).or_default();
+            if done.contains(&id) { m.0.push(at) } else { m.1.push(at) }
+        }
     }
+    let archived = |id: &String| {
+        let Some((done, open)) = marks.get(id) else { return false };
+        let last = done.iter().flatten().max();
+        // A time that can't be read may be after the archiving.
+        !done.is_empty() && open.iter().all(|at| matches!((at, last), (Some(at), Some(last)) if at <= last))
+    };
     h.antigravity.state = "read".into();
     h.antigravity.threads = seen.len();
-    for (_, (mut dirs, title, at)) in seen.into_iter().filter(|(id, _)| !archived.contains(id)) {
+    for (_, (mut dirs, title, at)) in seen.into_iter().filter(|(id, _)| !archived(id)) {
         h.antigravity.open += 1;
         dirs.sort();
         dirs.dedup();
