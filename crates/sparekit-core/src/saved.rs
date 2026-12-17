@@ -35,6 +35,28 @@ pub fn save(state_dir: &Path, id: &str, stamp: u64, root: &Path, paths: &[String
     }
 }
 
+/// Every file and link of the copy is in `root` as it was copied: same kind, same bytes.
+/// What can't be read counts as gone. A failed removal may drop the copy only on this.
+pub fn all_still_there(saved: &Path, root: &Path) -> bool {
+    let Ok(rd) = fs::read_dir(saved) else { return false };
+    for e in rd {
+        let Ok(e) = e else { return false };
+        let (ours, theirs) = (e.path(), root.join(e.file_name()));
+        let (Ok(a), Ok(b)) = (fs::symlink_metadata(&ours), fs::symlink_metadata(&theirs)) else { return false };
+        let same = if a.is_dir() {
+            b.is_dir() && all_still_there(&ours, &theirs)
+        } else if a.file_type().is_symlink() {
+            b.file_type().is_symlink() && fs::read_link(&ours).ok() == fs::read_link(&theirs).ok()
+        } else {
+            b.is_file() && a.len() == b.len() && matches!((fs::read(&ours), fs::read(&theirs)), (Ok(x), Ok(y)) if x == y)
+        };
+        if !same {
+            return false;
+        }
+    }
+    true
+}
+
 /// How many files and links a saved folder holds. What can't be read counts as missing.
 pub fn count_files(dir: &Path) -> usize {
     let Ok(rd) = fs::read_dir(dir) else { return 0 };
@@ -105,5 +127,28 @@ fn copy_tree(from: &Path, to: &Path, keep_existing: bool) -> Result<(), String> 
         Ok(())
     } else {
         Ok(()) // sockets and fifos: nothing to keep
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_is_dropped_only_when_every_file_of_it_is_still_in_place() {
+        let t = tempfile::tempdir().unwrap();
+        let (saved, root) = (t.path().join("saved"), t.path().join("root"));
+        for d in [&saved, &root] {
+            fs::create_dir_all(d.join("conf")).unwrap();
+            fs::write(d.join(".env"), "A=1\n").unwrap();
+            fs::write(d.join("conf/local.json"), "{}").unwrap();
+        }
+        let there = || all_still_there(&saved, &root);
+        assert!(there());
+        fs::write(root.join("conf/local.json"), "[]").unwrap();
+        assert!(!there(), "same size, other bytes");
+        fs::write(root.join("conf/local.json"), "{}").unwrap();
+        fs::remove_file(root.join(".env")).unwrap();
+        assert!(!there(), "a file is gone");
     }
 }

@@ -12,7 +12,7 @@ use crate::util::{iso, now_secs, tilde};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// One removal from the log that hasn't been restored.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -260,14 +260,27 @@ fn restore_worktree(r: &Removed, notes: &mut Vec<String>) -> Result<Vec<(PathBuf
         .branch
         .as_ref()
         .filter(|b| git::ok(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}")]));
+    // A removal git didn't finish leaves its record of the worktree behind, and git then
+    // refuses to add one at the same path. The record of a folder that is gone is all that
+    // is overridden: a branch checked out somewhere else is still refused.
+    let stale = git::run(repo, &["worktree", "list", "--porcelain"]).is_ok_and(|l| {
+        let mut all = l.split("\n\n").map(|w| (w.lines().next().and_then(|x| x.strip_prefix("worktree ")), w));
+        let here = all.clone().any(|(at, _)| at.is_some_and(|at| Path::new(at) == path.as_path()));
+        let taken = r.branch.as_ref().is_some_and(|b| {
+            let line = format!("branch refs/heads/{b}");
+            all.any(|(at, w)| at.is_some_and(|at| Path::new(at) != path.as_path()) && w.lines().any(|x| x == line))
+        });
+        here && !taken
+    });
+    let add: &[&str] = if stale { &["worktree", "add", "-f"] } else { &["worktree", "add"] };
     match branch {
         Some(b) => {
-            git::run(repo, &["worktree", "add", &p, b])?;
+            git::run(repo, &[add, &[&p, b]].concat())?;
             notes.push(format!("Checked out branch {b} again."));
         }
         None => {
             let h = r.head.as_deref().ok_or("no commit to restore")?;
-            git::run(repo, &["worktree", "add", "--detach", &p, h])?;
+            git::run(repo, &[add, &["--detach", &p, h]].concat())?;
             notes.push(match &r.branch {
                 Some(b) => format!("Branch {b} is gone, so it's back at its last commit, detached."),
                 None => "Back at its last commit, detached, as it was.".into(),

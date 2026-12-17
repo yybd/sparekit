@@ -294,11 +294,38 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
                     r.saved_files,
                 );
             }
+            // git can take the folder and fail after, on its own record of the worktree. So an
+            // error doesn't say the worktree is still there: look, and keep the copy unless
+            // every file of it is where it was.
+            Err(e) if std::fs::symlink_metadata(&old.path).is_err() => {
+                r.outcome = "removed".into();
+                r.reason = Some(format!("git removed the folder and then said: {e}"));
+                r.checks = crate::proof::worktree_removed(
+                    &old.path,
+                    &old.repo,
+                    fresh.branch.as_deref(),
+                    &fresh.head,
+                    r.saved.as_deref(),
+                    r.saved_files,
+                );
+            }
             Err(e) => {
                 r.outcome = "failed".into();
                 r.reason = Some(e);
-                if let Some(d) = r.saved.take() {
-                    let _ = std::fs::remove_dir_all(d); // The worktree is still there.
+                match r.saved.take() {
+                    Some(d) if crate::saved::all_still_there(&d, &old.path) => {
+                        let _ = std::fs::remove_dir_all(d);
+                        r.saved_files = None;
+                    }
+                    Some(d) => {
+                        let e = r.reason.take().unwrap_or_default();
+                        r.reason = Some(format!(
+                            "{e}; some of its git-ignored files are no longer in it, and the copy sparekit made first is kept in {}",
+                            crate::util::tilde(&d)
+                        ));
+                        r.saved = Some(d);
+                    }
+                    None => {}
                 }
             }
         }

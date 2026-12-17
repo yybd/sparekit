@@ -106,6 +106,34 @@ fn a_scan_of_another_computer_or_another_version_removes_nothing() {
     assert_eq!(remove(&f.cfg, std::slice::from_ref(&id), true, "test").unwrap().results[0].outcome, "would-remove");
 }
 
+/// git can delete the folder and then fail on its own record of the worktree. An error
+/// from it is not word that the files are still there: the copy made first is kept.
+#[test]
+fn a_removal_git_fails_half_way_through_loses_no_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fx("node_modules/\n.env\n");
+    let wt = f.add("half");
+    fs::write(wt.join(".env"), "KEY=only-copy\n").unwrap();
+    let id = f.id(&wt);
+    let record = f.repo.join(".git/worktrees/half");
+    let mode = fs::metadata(&record).unwrap().permissions();
+    fs::set_permissions(&record, fs::Permissions::from_mode(0o555)).unwrap();
+    let r = remove(&f.cfg, std::slice::from_ref(&id), false, "test").unwrap();
+    fs::set_permissions(&record, mode).unwrap();
+    let res = &r.results[0];
+    eprintln!("half way: {} {:?}, folder there: {}", res.outcome, res.reason, wt.exists());
+    if res.outcome == "removed" && res.reason.is_none() {
+        return; // This git removed it whole.
+    }
+    if !wt.join(".env").exists() {
+        assert!(res.saved.as_ref().is_some_and(|d| d.join(".env").exists()), "the copy is gone: {res:?}");
+        assert_eq!(res.outcome, "removed", "{res:?}");
+        let back = restore(&f.cfg, std::slice::from_ref(&id), "test").unwrap();
+        assert!(back[0].outcome.starts_with("restored"), "{:?}", back[0]);
+    }
+    assert_eq!(fs::read_to_string(wt.join(".env")).unwrap(), "KEY=only-copy\n");
+}
+
 // Finding 3: a scan between the preview and the answer must not move the approval.
 
 #[test]
