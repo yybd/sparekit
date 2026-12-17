@@ -817,9 +817,11 @@ function showFree() {
   $("trashT").replaceChildren(...(held ? [el("b", {}, human(held)), " ", t("trashIn")] : [t(seen ? "trashMeasuring" : "trashUnseen")]));
   $("trashHow").textContent = [
     held ? t("trashHow") : "",
+    seen ? "" : t(held ? "trashRest" : "trashNoAccess"),
     ours ? t(seen && ours < held ? "trashOurs" : "trashAllOurs", { size: human(ours) }) : "",
-    seen ? "" : t(held ? "trashRest" : "trashHidden"),
-  ].filter(Boolean).join(" ");
+  ].filter(Boolean).join(" · ");
+  // Where to allow it, for whoever asks.
+  $("trashHow").title = seen ? "" : t("trashHidden");
   if (data.report) {
     const safe = sum(things(data.report).filter(x => x.removable), bytesOf);
     const disk = data.disk_bytes || 0, pct = n => disk ? Math.max(0, Math.min(100, 100 * n / disk)) + "%" : "0";
