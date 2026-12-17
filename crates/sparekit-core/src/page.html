@@ -128,6 +128,8 @@
   .receipt:first-child { border-top: 0; }
   .receipt ul { margin: 4px 0; }
   details.decided > ul { padding-top: 14px; }
+  .writeus { margin: 40px 0 0; padding-top: 18px; border-top: 1px solid var(--line); line-height: 1.7; }
+  .writeus a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .howit { margin: 0 0 24px; }
   .howit > summary { display: inline-block; list-style: none; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--bar); }
   .howit > summary::-webkit-details-marker { display: none; }
@@ -249,6 +251,7 @@
     <h2 data-t="notes"></h2>
     <ul class="plain" id="notes"></ul>
   </section>
+  <p class="sub writeus" id="writeUs" hidden><span data-t="mail_ask"></span> <a id="mailSupport" data-t="mail_support"></a> · <a id="mailFeedback" data-t="mail_feedback"></a><br><span id="mailNote"></span></p>
   </div>
   </div>
 </main>
@@ -569,6 +572,10 @@ const T = {
     c_files_back: "all {n} git-ignored file(s) are back, with the size they had", c_files_back_no: "{got} of {n} git-ignored file(s) are back as they were",
     c_moved_back: "all {n} piece(s) are where they were", c_moved_back_no: "{got} of {n} piece(s) are where they were",
     yoursTitle: "The rules, and what you changed",
+    mail_ask: "Something went wrong, or a rule should be different?",
+    mail_support: "Report a problem",
+    mail_feedback: "Suggest a change",
+    mail_note: "Opens a message in your mail program, to {address}. sparekit sends nothing by itself, and adds only its version and your macOS version.",
     y_recent_days: "A worktree no session record covers, a simulator, an emulator or a tool version is kept for {v} {unit} after it was last used.",
     y_worktree_build_days: "Build folders in a worktree that stays are kept until it has been quiet for {v} {unit}.",
     y_build_stale_days: "A repo's build folders are kept until nobody has worked in it for {v} {unit}.",
@@ -988,6 +995,10 @@ const T = {
     c_files_back: "כל {n} הקבצים ש-git מתעלם מהם חזרו, באותו גודל", c_files_back_no: "{got} מתוך {n} הקבצים ש-git מתעלם מהם חזרו כמו שהיו",
     c_moved_back: "כל {n} החלקים חזרו למקומם", c_moved_back_no: "{got} מתוך {n} החלקים חזרו למקומם",
     yoursTitle: "הכללים, ומה ששינית",
+    mail_ask: "משהו לא עבד, או שכלל צריך להיות אחר?",
+    mail_support: "דיווח על תקלה",
+    mail_feedback: "הצעה לשינוי",
+    mail_note: "נפתחת הודעה בתוכנת המייל שלך, אל {address}. שום דבר לא נשלח אוטומטית, ולהודעה מצורפות רק הגרסה של sparekit וגרסת ה-macOS.",
     y_recent_days: "worktree שאף רישום של סשן לא מכסה, סימולטור, אמולטור או גרסה של כלי נשארים {v} {unit} אחרי השימוש האחרון.",
     y_worktree_build_days: "תיקיות בנייה ב-worktree שנשאר נשמרות עד שעברו {v} {unit} של שקט.",
     y_build_stale_days: "תיקיות בנייה של ריפו נשמרות עד שלא עבדו בו {v} {unit}.",
@@ -1363,6 +1374,7 @@ function render() {
   $("catDesc").textContent = t("tabd_" + tab);
 
   renderHow(r);
+  renderMail();
   const mine = [];
   if (r.settings_error) mine.push(t("y_error", { e: r.settings_error }));
   for (const x of r.rules || []) {
@@ -1456,6 +1468,17 @@ $("advOn").addEventListener("change", e => {
 });
 $("howit").open = localStorage.getItem("sparekit.how") === "1";
 $("howit").addEventListener("toggle", () => localStorage.setItem("sparekit.how", $("howit").open ? "1" : "0"));
+
+// Writing to sparekit's makers: links the server made, and only mail links.
+function renderMail() {
+  const m = data.mail && (data.mail[lang] || data.mail.en);
+  const ok = !!m && [m.support, m.feedback].every(u => typeof u === "string" && u.startsWith("mailto:"));
+  $("writeUs").hidden = !ok;
+  if (!ok) return;
+  $("mailSupport").href = m.support;
+  $("mailFeedback").href = m.feedback;
+  $("mailNote").textContent = t("mail_note", { address: data.mail.address });
+}
 
 function head(keys) {
   $("head").replaceChildren(el("tr", {}, keys.map(([k, num]) => el("th", num ? { class: "num" } : {}, t(k)))));
@@ -1828,7 +1851,7 @@ async function load() {
   try {
     const res = await fetch("/api/state", { cache: "no-store" });
     const next = await res.json();
-    const key = d => JSON.stringify([d.report && d.report.scanned_at, d.scanning, d.last_error, d.next_scan_at, d.rules, (d.history || []).map(h => [h.time, h.restored_at, h.restorable])]);
+    const key = d => JSON.stringify([d.report && d.report.scanned_at, d.scanning, d.last_error, d.next_scan_at, d.rules, d.mail, (d.history || []).map(h => [h.time, h.restored_at, h.restorable])]);
     let changed = !data || key(data) !== key(next);
     if (inApp !== !!next.can_act) { inApp = !!next.can_act; document.body.classList.toggle("inapp", inApp); changed = true; }
     // A request made before this page opened is not this page's news.

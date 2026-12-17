@@ -9,7 +9,7 @@
 mod act;
 
 use sparekit_core::util::{human, now_secs};
-use sparekit_core::{web, Config, State};
+use sparekit_core::{contact, web, Config, State};
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
@@ -109,6 +109,8 @@ fn show(app: &AppHandle) {
             // Anything else belongs in the browser, not in this window.
             if matches!(to.scheme(), "http" | "https") {
                 let _ = Command::new("open").arg(to.as_str()).spawn();
+            } else {
+                open_mail(to.as_str());
             }
             false
         })
@@ -149,6 +151,7 @@ impl MenuBar {
             .text("open", words.open)
             .item(&scan)
             .text("copy", words.copy_command)
+            .text("contact", words.contact)
             .separator()
             .text("quit", words.quit)
             .build()?;
@@ -160,6 +163,10 @@ impl MenuBar {
                 "open" => show(app),
                 "scan" => app.state::<web::Page>().rescan(),
                 "copy" => copy(&web::mcp_command()),
+                "contact" => {
+                    let hebrew = sys_locale::get_locale().is_some_and(|l| l.starts_with("he") || l.starts_with("iw"));
+                    open_mail(&contact::mailto(contact::Topic::Support, hebrew, "app"));
+                }
                 "quit" => app.exit(0),
                 _ => {}
             })
@@ -202,6 +209,14 @@ impl MenuBar {
             }
             std::thread::sleep(Duration::from_secs(2));
         }
+    }
+}
+
+/// Open the user's mail program on a message to sparekit's makers, and on nothing else:
+/// the page may ask for a link, and only this address is opened.
+fn open_mail(link: &str) {
+    if link.starts_with(&format!("mailto:{}?", contact::ADDRESS)) {
+        let _ = Command::new("open").arg(link).spawn();
     }
 }
 

@@ -165,6 +165,12 @@ cargo test -p sparekit-app
 It is signed for this machine only (ad hoc), not notarized. Move it to `/Applications`
 before you connect an agent to the server inside it: the command holds the app's path.
 
+## Reporting a problem
+
+The page ends with "Report a problem" and "Suggest a change", and the app's menu bar item
+has "Contact Support…". Each opens a message in your own mail program, to
+support@bdtech.app, with sparekit's version and your macOS version. Nothing is sent for you.
+
 ## License
 
 MIT

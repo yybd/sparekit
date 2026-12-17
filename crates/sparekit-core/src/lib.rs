@@ -10,6 +10,7 @@ pub mod ask;
 mod caches;
 mod classify;
 mod config;
+pub mod contact;
 mod discover;
 mod git;
 mod hosts;

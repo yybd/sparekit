@@ -401,6 +401,7 @@ fn handle(
                 "report": report,
                 // The rules as the settings say now; the report has the ones it was made with.
                 "rules": crate::settings::now(state.dir()).ok(),
+                "mail": mail(doer.via),
                 // What was removed, what was checked then, and what came back.
                 "history": crate::proof::history(&Config::isolated(state.dir().to_path_buf())).unwrap_or_default(),
             });
@@ -426,6 +427,13 @@ fn respond(s: &mut TcpStream, code: &str, ctype: &str, body: &str) -> std::io::R
          script-src 'unsafe-inline'; connect-src 'self'\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
+}
+
+/// The links that open a mail to sparekit's makers, per language and topic.
+fn mail(via: &str) -> serde_json::Value {
+    use crate::contact::{mailto, Topic};
+    let per = |he: bool| json!({"support": mailto(Topic::Support, he, via), "feedback": mailto(Topic::Feedback, he, via)});
+    json!({"en": per(false), "he": per(true), "address": crate::contact::ADDRESS})
 }
 
 #[cfg(test)]
@@ -621,6 +629,19 @@ mod tests {
 
     /// What decides must be explained: a new kind or a new rule without its words on the
     /// page, in both languages, fails here.
+    #[test]
+    fn the_page_has_a_way_to_write_to_us() {
+        let m = mail("app");
+        for lang in ["en", "he"] {
+            for topic in ["support", "feedback"] {
+                assert!(m[lang][topic].as_str().unwrap().starts_with("mailto:support@"), "{lang} {topic}");
+                assert_eq!(PAGE.matches(&format!("mail_{topic}: ")).count(), 2, "{topic} in both languages");
+            }
+        }
+        // The page opens only what the server gave it, and only a mail link.
+        assert!(PAGE.contains(r#"startsWith("mailto:")"#));
+    }
+
     #[test]
     fn the_page_explains_every_kind_and_every_rule() {
         let twice = |what: &str| assert_eq!(PAGE.matches(what).count(), 2, "{what} in both languages");

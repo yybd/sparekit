@@ -458,6 +458,17 @@ bundle, next to the app's own binary, at the same version as the engine.
 - Removal through the MCP keeps asking as it does now (elicitation, or the system dialog),
   and works with the app closed.
 
+### Writing to us
+
+Asked for by the owner on 2026-12-17. The page ends with two links, "Report a problem" and
+"Suggest a change", and the menu bar item has "Contact Support…". Each opens the user's own
+mail program on a message to `support@bdtech.app` with the subject
+`sparekit <version> — Support` (or `— Feedback`), the name first and in English in every
+language. sparekit sends nothing itself. The message starts with the version, the macOS
+version and the surface, and nothing about the machine's files: no path, no item, no log.
+The links are made by the core (`contact.rs`) and come to the page with its state; the app's
+window opens a link only when it is a mail to that address.
+
 ### What the first version leaves out
 
 - Restoring from the window (the CLI and the MCP server do it), starting at login, automatic updates.
