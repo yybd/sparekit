@@ -69,8 +69,22 @@ impl State {
         let f = self.dir.join("last-scan.json");
         let text = fs::read_to_string(&f)
             .map_err(|_| "No scan yet. Run a scan first.".to_string())?;
+        let version = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v.get("version")?.as_u64());
+        if version.is_some_and(|v| v != crate::model::REPORT_VERSION as u64) {
+            return Err("The last scan was made by another version of sparekit. Run a scan again.".into());
+        }
         serde_json::from_str(&text)
             .map_err(|e| format!("The last scan can't be read ({e}). Run a scan again."))
+    }
+
+    /// The last scan, to remove or stop by: only one of this computer.
+    pub fn scan_to_act_on(&self) -> Result<ScanReport, String> {
+        let scan = self.load_scan()?;
+        match (&scan.machine, crate::util::machine()) {
+            (Some(theirs), Some(ours)) if *theirs == ours => Ok(scan),
+            (Some(_), Some(_)) => Err("The last scan was made on another computer. Run a scan here first.".into()),
+            _ => Err("sparekit couldn't tell which computer the last scan is of. Run a scan again.".into()),
+        }
     }
 
     pub fn append_log(&self, entry: &serde_json::Value) -> Result<(), String> {

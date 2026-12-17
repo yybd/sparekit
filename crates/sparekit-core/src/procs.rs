@@ -780,7 +780,7 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
         return Err(format!("Your settings can't be read, and they may keep more than the defaults do. Nothing is stopped until they read again. {e}"));
     }
     let _lock = state.try_lock()?;
-    let scan = state.load_scan()?;
+    let scan = state.scan_to_act_on()?;
     if now_secs().saturating_sub(scan.scanned_at) > cfg.max_scan_age_secs {
         return Err(format!("The last scan is from {}. Run a scan again first.", scan.scanned_at_iso));
     }

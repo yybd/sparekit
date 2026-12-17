@@ -107,7 +107,7 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
     }
     let state = State::new(&cfg.state_dir);
     let _lock = state.try_lock()?;
-    let scan = state.load_scan()?;
+    let scan = state.scan_to_act_on()?;
     let age = now_secs().saturating_sub(scan.scanned_at);
     if age > cfg.max_scan_age_secs {
         return Err(format!(

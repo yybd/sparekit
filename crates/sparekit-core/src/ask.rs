@@ -241,7 +241,7 @@ pub fn run(
     if ok.is_empty() {
         return Ok(json!({"state": "done", "done": [], "kept": kept}));
     }
-    let scan = State::new(&cfg.state_dir).load_scan()?;
+    let scan = State::new(&cfg.state_dir).scan_to_act_on()?;
     tell(json!({"state": "asking"}));
     let ids: Vec<String> = ok.iter().map(|o| o.0.clone()).collect();
     if !ask(question(w, req, &scan, &ids, kept.len())) {

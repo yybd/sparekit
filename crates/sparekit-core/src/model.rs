@@ -245,9 +245,17 @@ pub struct Totals {
     pub outcomes: BTreeMap<String, usize>,
 }
 
+/// Raised whenever a reader of an older report would get a newer one wrong.
+pub const REPORT_VERSION: u32 = 2;
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ScanReport {
+    /// `REPORT_VERSION` of the sparekit that wrote it. Another one's isn't read.
     pub version: u32,
+    /// `util::machine()` where it was made. Nothing is removed or stopped by a scan of
+    /// another computer, or of one that couldn't be told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
     pub scanned_at: u64,
     pub scanned_at_iso: String,
     pub roots: Vec<PathBuf>,

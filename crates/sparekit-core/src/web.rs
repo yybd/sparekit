@@ -476,7 +476,7 @@ mod tests {
     /// A page whose state folder already holds a fresh scan, so its timer never fires.
     fn page(dir: &Path) -> Page {
         let cfg = Config::isolated(dir.to_path_buf());
-        let r = crate::ScanReport { scanned_at: now_secs(), ..Default::default() };
+        let r = crate::ScanReport { version: crate::model::REPORT_VERSION, scanned_at: now_secs(), ..Default::default() };
         State::new(dir).save_scan(&r).unwrap();
         start(&cfg, 0, Duration::from_secs(3600), None, "page").unwrap()
     }
@@ -516,6 +516,7 @@ mod tests {
         let cfg = Config::isolated(dir.path().to_path_buf());
         let old = now_secs() - 600;
         let r = crate::ScanReport {
+            version: crate::model::REPORT_VERSION,
             scanned_at: old,
             roots: vec![roots.path().to_path_buf()],
             ..Default::default()
@@ -541,6 +542,7 @@ mod tests {
         let state = State::new(dir.path());
         let old = now_secs() - 600;
         let r = crate::ScanReport {
+            version: crate::model::REPORT_VERSION,
             scanned_at: old,
             roots: vec![dir.path().to_path_buf()],
             ..Default::default()

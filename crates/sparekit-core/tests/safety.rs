@@ -81,6 +81,31 @@ fn an_id_two_things_share_removes_neither() {
     assert_eq!(id.len(), 12);
 }
 
+/// A state folder can sit on a home two computers share, and can outlive an update.
+#[test]
+fn a_scan_of_another_computer_or_another_version_removes_nothing() {
+    let f = fx("node_modules/\n");
+    let wt = f.add("here");
+    let id = f.id(&wt);
+    let file = f.cfg.state_dir.join("last-scan.json");
+    let scan: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    let with = |key: &str, value: serde_json::Value| {
+        let mut s = scan.clone();
+        match value {
+            serde_json::Value::Null => drop(s.as_object_mut().unwrap().remove(key)),
+            v => s[key] = v,
+        }
+        fs::write(&file, s.to_string()).unwrap();
+        remove(&f.cfg, std::slice::from_ref(&id), false, "test").unwrap_err()
+    };
+    assert!(with("machine", "0000000000000000".into()).contains("another computer"));
+    assert!(with("machine", serde_json::Value::Null).contains("couldn't tell"));
+    assert!(with("version", 1.into()).contains("another version"));
+    assert!(wt.exists());
+    fs::write(&file, scan.to_string()).unwrap();
+    assert_eq!(remove(&f.cfg, std::slice::from_ref(&id), true, "test").unwrap().results[0].outcome, "would-remove");
+}
+
 // Finding 3: a scan between the preview and the answer must not move the approval.
 
 #[test]

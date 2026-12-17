@@ -354,7 +354,8 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
 
     let now = now_secs();
     let report = ScanReport {
-        version: 1,
+        version: crate::model::REPORT_VERSION,
+        machine: crate::util::machine(),
         scanned_at: now,
         scanned_at_iso: iso(now),
         roots: good_roots,

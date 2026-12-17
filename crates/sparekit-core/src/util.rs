@@ -212,6 +212,26 @@ pub fn canon(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
+/// This computer and this user, as a number that says nothing else about them. A scan is
+/// tied to it: a state folder can be on a home shared by two machines, and a scan of one says
+/// nothing true about the other. None when macOS won't say which computer this is.
+pub fn machine() -> Option<String> {
+    let mut id = [0u8; 16];
+    let wait = libc::timespec { tv_sec: 2, tv_nsec: 0 };
+    // SAFETY: `id` is the 16 bytes the call fills, and `wait` outlives it.
+    if unsafe { libc::gethostuuid(id.as_mut_ptr(), &wait) } != 0 || id == [0u8; 16] {
+        return None;
+    }
+    // SAFETY: getuid can't fail and touches no memory.
+    let uid = unsafe { libc::getuid() };
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in b"sparekit".iter().chain(&id).chain(&uid.to_le_bytes()) {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    Some(format!("{h:016x}"))
+}
+
 /// A short, stable id from the worktree's canonical path (FNV-1a, 12 hex digits). Two things
 /// may still get the same one: `ScanReport::shared_id` and `Item::same` are there for that.
 pub fn id_for(p: &Path) -> String {
