@@ -395,6 +395,7 @@ fn handle(
                 "free_bytes": disk.map(|d| d.0),
                 "disk_bytes": disk.map(|d| d.1),
                 "memory": memory_now(),
+                "trash": crate::trash::look(&home().join(".Trash")),
                 "mcp_command": mcp_command(),
                 // Whether this page can ask for removals, and where its last request stands.
                 "can_act": doer.key.is_some(),
@@ -414,6 +415,11 @@ fn handle(
         // so no other web page can trigger a scan.
         ("POST", "/api/rescan") if marked => {
             ask_scan(status, tx);
+            respond(&mut s, "202 Accepted", "application/json", "{}")
+        }
+        // Shows it in Finder, and nothing else: emptying it is the person's to do.
+        ("POST", "/api/open-trash") if marked => {
+            let _ = std::process::Command::new("/usr/bin/open").arg(home().join(".Trash")).status();
             respond(&mut s, "202 Accepted", "application/json", "{}")
         }
         _ => respond(&mut s, "404 Not Found", "text/plain", "not found"),

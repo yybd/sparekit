@@ -33,6 +33,7 @@ pub mod settings;
 mod size;
 mod state;
 mod tools;
+pub mod trash;
 mod versions;
 pub mod util;
 pub mod web;

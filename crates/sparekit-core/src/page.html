@@ -56,10 +56,17 @@
   .hero .k { font-size: 16px; }
   .meter { display: flex; height: 8px; margin: 14px 0 40px; background: var(--tint); }
   .meter span { display: block; height: 100%; }
-  .m-safe { background: var(--ok); } .m-used { background: var(--bar); }
+  .m-safe { background: var(--ok); } .m-used { background: var(--bar); } .m-trash { background: var(--ink); }
+  /* However little it is, it can be seen. */
+  #mSafe.some, #mTrash.some { min-width: 4px; }
+  #mTrash.some { margin-inline: 2px; }
   .m-comp { background: color-mix(in srgb, var(--bar) 75%, var(--ink)); }
-  .trash { margin: -24px 0 34px; }
-  .trash:not([hidden]) + .pressure { margin-top: -26px; }
+  /* Under the bar, and in the ink of its part of the bar. */
+  .trash { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 0 12px; align-items: center; margin: -22px 0 40px; }
+  .trash[hidden] { display: none; }
+  .trash svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .trash .t { font-size: 16px; } .trash .t b { font-variant-numeric: tabular-nums; }
+  .trash:not([hidden]) + .pressure { margin-top: -20px; }
   .pressure { margin: -24px 0 34px; color: var(--warn); }
 
   .sect { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 24px; flex-wrap: wrap; margin-bottom: 4px; }
@@ -206,8 +213,12 @@
       <div><span class="v" id="rem">–</span><span class="k" id="remK"></span></div>
       <div><span data-t="free"></span> <b class="num" id="free">–</b> <span class="sub" id="diskTotal"></span></div>
     </div>
-    <div class="meter" aria-hidden="true"><span class="m-safe" id="mSafe"></span><span class="m-used" id="mKeep"></span></div>
-    <p class="trash sub" id="trash" hidden></p>
+    <div class="meter" aria-hidden="true"><span class="m-safe" id="mSafe"></span><span class="m-trash" id="mTrash"></span><span class="m-used" id="mKeep"></span></div>
+    <div class="trash" id="trash" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M9.5 6.5V4h5v2.5M6 6.5l1 14h10l1-14M10 10.5v6M14 10.5v6"/></svg>
+      <div><div class="t" id="trashT"></div><div class="sub" id="trashHow"></div></div>
+      <button class="link" id="trashOpen" data-t="trashOpen"></button>
+    </div>
     <p class="pressure" id="pressure" hidden></p>
     <section>
       <div class="sect"><h2 data-t="canGo"></h2><div class="by" id="by"></div></div>
@@ -798,9 +809,26 @@ function go(v) {
 function showFree() {
   $("free").textContent = human(data.free_bytes);
   $("diskTotal").textContent = data.disk_bytes ? t("diskOf", { size: human(data.disk_bytes) }) : "";
-  const there = (data.history || []).reduce((n, r) => n + (r.in_trash_bytes || 0), 0);
-  $("trash").hidden = !there;
-  $("trash").textContent = there ? t("trashHolds", { size: human(there) }) : "";
+  // All of the Trash when macOS lets sparekit see it, and what sparekit put there when not.
+  const tr = data.trash || {}, seen = tr.bytes != null;
+  const ours = (data.history || []).reduce((n, r) => n + (r.in_trash_bytes || 0), 0);
+  const held = seen ? Math.max(tr.bytes, ours) : ours;
+  $("trash").hidden = seen && !held && !tr.measuring;
+  $("trashT").replaceChildren(...(held ? [el("b", {}, human(held)), " ", t("trashIn")] : [t(seen ? "trashMeasuring" : "trashUnseen")]));
+  $("trashHow").textContent = [
+    held ? t("trashHow") : "",
+    ours ? t(seen && ours < held ? "trashOurs" : "trashAllOurs", { size: human(ours) }) : "",
+    seen ? "" : t(held ? "trashRest" : "trashHidden"),
+  ].filter(Boolean).join(" ");
+  if (data.report) {
+    const safe = sum(things(data.report).filter(x => x.removable), bytesOf);
+    const disk = data.disk_bytes || 0, pct = n => disk ? Math.max(0, Math.min(100, 100 * n / disk)) + "%" : "0";
+    $("mSafe").style.width = pct(safe);
+    $("mSafe").classList.toggle("some", safe > 0);
+    $("mTrash").style.width = pct(held);
+    $("mTrash").classList.toggle("some", held > 0);
+    $("mKeep").style.width = pct(disk - (data.free_bytes || 0) - safe - held);
+  }
   showMemory(data.memory);
 }
 
@@ -850,9 +878,6 @@ function render() {
     const list = things(r).filter(x => x.removable), safe = sum(list, bytesOf);
     $("rem").textContent = human(safe);
     $("remK").textContent = t("heroCan", { n: list.length });
-    const disk = data.disk_bytes || 0, pct = n => disk ? Math.max(0, Math.min(100, 100 * n / disk)) + "%" : "0";
-    $("mSafe").style.width = pct(safe);
-    $("mKeep").style.width = pct(disk - (data.free_bytes || 0) - safe);
     $("by").replaceChildren(...["type", "project"].map(v => {
       const b = el("button", { class: by === v ? "on" : "", "data-k": "by:" + v, "aria-pressed": String(by === v) }, t("by_" + v));
       b.onclick = () => { by = v; localStorage.setItem("sparekit.by", v); render(); };
@@ -1212,7 +1237,7 @@ async function load() {
     $("status").textContent = t("stopped");
   }
   clearTimeout(timer);
-  timer = setTimeout(load, moving() ? 700 : data && data.scanning ? 2000 : 10000);
+  timer = setTimeout(load, moving() ? 700 : data && (data.scanning || (data.trash || {}).measuring) ? 2000 : 10000);
 }
 
 $("lang").addEventListener("change", e => {
@@ -1226,6 +1251,7 @@ $("advOn").addEventListener("change", e => {
   localStorage.setItem("sparekit.advanced", advanced ? "1" : "0");
   if (data) render();
 });
+$("trashOpen").addEventListener("click", () => fetch("/api/open-trash", { method: "POST", headers: { "X-Sparekit": "1" } }));
 $("rescan").addEventListener("click", async () => {
   await fetch("/api/rescan", { method: "POST", headers: { "X-Sparekit": "1" } });
   if (data) { data.scanning = true; render(); }
