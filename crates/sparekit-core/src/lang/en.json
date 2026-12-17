@@ -366,7 +366,7 @@
     "s_procsNetFail": "Network connections (lsof): couldn't check, so every server is kept",
     "s_procsSvc": "What macOS runs as a service (launchctl): checked",
     "s_procsSvcFail": "What macOS runs as a service (launchctl): couldn't check, so every server is kept",
-    "tagline": "free disk space without losing work",
+    "tagline": "for developers: free disk space and memory without losing work",
     "scanNow": "Scan now",
     "copy": "Copy",
     "copied": "Copied",

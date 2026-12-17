@@ -1,6 +1,6 @@
 [package]
 name = "sparekit"
-description = "CLI: free disk space on a developer machine without losing work"
+description = "For developers: free disk space and memory without losing work"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

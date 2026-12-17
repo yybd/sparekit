@@ -139,7 +139,7 @@ impl Server {
           "protocolVersion": version,
           "capabilities": {"tools": {}},
           "serverInfo": {"name":"sparekit","version":env!("CARGO_PKG_VERSION")},
-          "instructions": "sparekit frees disk space without losing work, and shows the user everything it does. Call scan first; it removes nothing. Every scan returns the link to a live page of the result: always give the user that link, so they can open it and see what was searched, what each item holds and what removing it costs. Only remove or stop ids the user chose. Sizes overcount shared blocks; remove reports the free space it measured."
+          "instructions": "sparekit frees disk space and memory on a developer's machine without losing work, and shows the user everything it does. Call scan first; it removes nothing. Every scan returns the link to a live page of the result: always give the user that link, so they can open it and see what was searched, what each item holds and what removing it costs. Only remove or stop ids the user chose. Sizes overcount shared blocks; remove reports the free space it measured."
         })
     }
 

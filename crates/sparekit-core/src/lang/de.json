@@ -366,7 +366,7 @@
     "s_procsNetFail": "Netzwerkverbindungen (lsof): konnte nicht prüfen, daher bleibt jeder Server",
     "s_procsSvc": "Was macOS als Dienst ausführt (launchctl): geprüft",
     "s_procsSvcFail": "Was macOS als Dienst ausführt (launchctl): konnte nicht prüfen, daher bleibt jeder Server",
-    "tagline": "Speicherplatz freigeben, ohne Arbeit zu verlieren",
+    "tagline": "Für Entwickler: Speicherplatz und Arbeitsspeicher freigeben, ohne Arbeit zu verlieren",
     "scanNow": "Jetzt scannen",
     "copy": "Kopieren",
     "copied": "Kopiert",

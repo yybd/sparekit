@@ -366,7 +366,7 @@
     "s_procsNetFail": "网络连接（lsof）：无法检查，因此所有服务器都保留",
     "s_procsSvc": "macOS 作为服务运行的内容（launchctl）：已检查",
     "s_procsSvcFail": "macOS 作为服务运行的内容（launchctl）：无法检查，因此所有服务器都保留",
-    "tagline": "释放磁盘空间，不丢失工作",
+    "tagline": "面向开发者：释放磁盘和内存，不丢失工作",
     "scanNow": "立即扫描",
     "copy": "拷贝",
     "copied": "已拷贝",

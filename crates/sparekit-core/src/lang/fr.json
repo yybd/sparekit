@@ -366,7 +366,7 @@
     "s_procsNetFail": "Connexions réseau (lsof) : n’a pas pu vérifier, donc tous les serveurs sont conservés",
     "s_procsSvc": "Ce que macOS exécute comme service (launchctl) : vérifié",
     "s_procsSvcFail": "Ce que macOS exécute comme service (launchctl) : n’a pas pu vérifier, donc tous les serveurs sont conservés",
-    "tagline": "libérez de l’espace disque sans perdre de travail",
+    "tagline": "pour les développeurs : libérez disque et mémoire sans perdre de travail",
     "scanNow": "Analyser maintenant",
     "copy": "Copier",
     "copied": "Copié",

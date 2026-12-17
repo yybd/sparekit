@@ -1,6 +1,9 @@
-# sparekit
+# sparekit: disk and memory cleanup for developers
 
-Free disk space on a developer machine without losing work.
+Free disk space and memory on your Mac without losing work. sparekit is made for developers,
+above all those who work with coding agents (Claude Code, Codex, Cursor): it finds the
+worktrees, build folders, simulators, old tool versions, AI models and sessions they leave
+behind. It doesn't look for photos, downloads or other everyday files.
 
 **Status: pre-alpha, macOS only.** `scan`, `explain`, `remove`, `stop` and `restore` work for agent
 worktrees, iOS simulators and runtimes, Android emulators and system images, Xcode's

@@ -366,7 +366,7 @@
     "s_procsNetFail": "Conexiones de red (lsof): no se pudieron comprobar, así que se conservan todos los servidores",
     "s_procsSvc": "Lo que macOS ejecuta como servicio (launchctl): comprobado",
     "s_procsSvcFail": "Lo que macOS ejecuta como servicio (launchctl): no se pudo comprobar, así que se conservan todos los servidores",
-    "tagline": "libera espacio en disco sin perder trabajo",
+    "tagline": "para desarrolladores: libera disco y memoria sin perder trabajo",
     "scanNow": "Analizar ahora",
     "copy": "Copiar",
     "copied": "Copiado",
