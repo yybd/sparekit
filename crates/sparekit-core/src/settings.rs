@@ -30,6 +30,8 @@ pub struct Rule {
 #[serde(deny_unknown_fields)]
 struct File {
     recent_days: Option<u64>,
+    device_days: Option<u64>,
+    tool_days: Option<u64>,
     worktree_build_days: Option<u64>,
     build_stale_days: Option<u64>,
     min_process_hours: Option<u64>,
@@ -91,6 +93,14 @@ pub fn apply(cfg: &mut Config, home: &Path) {
     if let Some(v) = f.recent_days {
         cfg.recent_days = v.min(u32::MAX as u64) as u32;
     }
+    // One number used to decide for all three. A file that raised it keeps them all raised; one
+    // that lowered it, for its worktrees, doesn't lower what deletes a simulator for good.
+    let days = |v: Option<u64>, default: u32| match v {
+        Some(v) => v.min(u32::MAX as u64) as u32,
+        None => default.max(f.recent_days.map_or(0, |r| r.min(u32::MAX as u64) as u32)),
+    };
+    cfg.device_days = days(f.device_days, cfg.device_days);
+    cfg.tool_days = days(f.tool_days, cfg.tool_days);
     if let Some(v) = f.worktree_build_days {
         cfg.worktree_build_days = v.min(u32::MAX as u64) as u32;
     }
@@ -124,6 +134,9 @@ pub fn apply(cfg: &mut Config, home: &Path) {
     cfg.rules = rules(cfg, &f);
 }
 
+/// Thresholds that follow `recent_days` when the file doesn't name them.
+const SPLIT: [&str; 2] = ["device_days", "tool_days"];
+
 /// What a threshold may be set to on the page. The file takes any whole number.
 pub const RANGE: std::ops::RangeInclusive<u64> = 1..=3650;
 
@@ -131,11 +144,14 @@ pub const RANGE: std::ops::RangeInclusive<u64> = 1..=3650;
 pub fn now(state_dir: &Path) -> Result<Vec<Rule>, String> {
     let mut cfg = Config::isolated(state_dir.to_path_buf());
     let d = |k: &str| rules(&cfg, &File::default()).iter().find(|r| r.key == k).map(|r| r.default).unwrap_or(0);
+    let (device, tool) = (d("device_days"), d("tool_days"));
     let (recent, wt, build, model, hours, save, min) = (
         d("recent_days"), d("worktree_build_days"), d("build_stale_days"), d("model_idle_days"),
         d("min_process_hours"), d("save_limit_mb"), d("min_build_mb"),
     );
     cfg.recent_days = recent as u32;
+    cfg.device_days = device as u32;
+    cfg.tool_days = tool as u32;
     cfg.worktree_build_days = wt as u32;
     cfg.build_stale_days = build as u32;
     cfg.model_idle_days = model as u32;
@@ -193,7 +209,14 @@ pub fn save(state_dir: &Path, list: &[Change], via: &str) -> Result<(), String> 
         if r.value != c.from {
             return Err(format!("{} changed in the meantime: look at it again", c.key));
         }
-        if c.to == r.default {
+        if c.key == "recent_days" {
+            // Moving this one alone: the two it used to decide for stay where they are.
+            for k in SPLIT {
+                let now = have.iter().find(|r| r.key == k).map(|r| r.value).unwrap_or(7);
+                v.entry(k).or_insert(now.into());
+            }
+        }
+        if c.to == r.default && !SPLIT.contains(&c.key.as_str()) {
             v.remove(&c.key);
         } else {
             v.insert(c.key.clone(), c.to.into());
@@ -215,11 +238,13 @@ fn rules(cfg: &Config, f: &File) -> Vec<Rule> {
         value,
         default,
         unit: unit.into(),
-        changed: set && value != default,
+        changed: value != default && (set || SPLIT.contains(&key)),
         looser: set && if lower_is_looser { value < default } else { value > default },
     };
     vec![
         rule("recent_days", cfg.recent_days as u64, 7, "days", f.recent_days.is_some(), true),
+        rule("device_days", cfg.device_days as u64, 7, "days", f.device_days.is_some(), true),
+        rule("tool_days", cfg.tool_days as u64, 7, "days", f.tool_days.is_some(), true),
         rule("worktree_build_days", cfg.worktree_build_days as u64, 7, "days", f.worktree_build_days.is_some(), true),
         rule("build_stale_days", cfg.build_stale_days as u64, 30, "days", f.build_stale_days.is_some(), true),
         rule("model_idle_days", cfg.model_idle_days as u64, 30, "days", f.model_idle_days.is_some(), true),
@@ -272,7 +297,7 @@ mod tests {
     fn with(text: &str) -> Config {
         let t = tempfile::tempdir().unwrap();
         let mut cfg = Config::isolated(t.path().to_path_buf());
-        cfg.recent_days = 7;
+        (cfg.recent_days, cfg.device_days, cfg.tool_days) = (7, 7, 7);
         std::fs::write(path(t.path()), text).unwrap();
         apply(&mut cfg, Path::new("/home/x"));
         cfg
@@ -282,11 +307,11 @@ mod tests {
     fn no_file_is_the_defaults_and_nothing_is_changed() {
         let t = tempfile::tempdir().unwrap();
         let mut cfg = Config::isolated(t.path().to_path_buf());
-        cfg.recent_days = 7;
+        (cfg.recent_days, cfg.device_days, cfg.tool_days) = (7, 7, 7);
         cfg.model_idle_days = 30;
         apply(&mut cfg, Path::new("/home/x"));
         assert!(cfg.settings_error.is_none());
-        assert_eq!(cfg.rules.len(), 7);
+        assert_eq!(cfg.rules.len(), 9);
         assert!(cfg.rules.iter().all(|r| !r.changed && !r.looser && r.value == r.default), "{:?}", cfg.rules);
     }
 
@@ -303,6 +328,35 @@ mod tests {
         assert!(!cfg.ai && cfg.skipped == ["ai"]);
         assert!(kept(&cfg, Path::new("/home/x/work/atlas/target")).is_some());
         assert!(kept(&cfg, Path::new("/home/x/work/atlas2")).is_none());
+    }
+
+    /// One number used to decide for worktrees, devices and tools together.
+    #[test]
+    fn the_split_thresholds_never_get_looser_by_themselves() {
+        let d = |text: &str| {
+            let c = with(text);
+            (c.recent_days, c.device_days, c.tool_days)
+        };
+        assert_eq!(d("{}"), (7, 7, 7));
+        assert_eq!(d(r#"{"recent_days": 30}"#), (30, 30, 30));
+        assert_eq!(d(r#"{"recent_days": 2}"#), (2, 7, 7));
+        assert_eq!(d(r#"{"recent_days": 30, "device_days": 3}"#), (30, 3, 30));
+        // Changing one of them on the page leaves the others where they were.
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(path(t.path()), r#"{"recent_days": 30}"#).unwrap();
+        let one = |k: &str, v: u64| save(t.path(), &changes(t.path(), &[(k.to_string(), v)]).unwrap(), "test").unwrap();
+        one("recent_days", 2);
+        let read = || {
+            let mut c = Config::isolated(t.path().to_path_buf());
+            (c.recent_days, c.device_days, c.tool_days) = (7, 7, 7);
+            apply(&mut c, Path::new("/home/x"));
+            assert!(c.settings_error.is_none(), "{:?}", c.settings_error);
+            (c.recent_days, c.device_days, c.tool_days)
+        };
+        assert_eq!(read(), (2, 30, 30));
+        one("tool_days", 7);
+        one("recent_days", 60);
+        assert_eq!(read(), (60, 30, 7), "back to the default, and it stays there");
     }
 
     #[test]
@@ -332,7 +386,7 @@ mod tests {
         save(t.path(), &want("model_idle_days", 60).unwrap(), "page").unwrap();
         save(t.path(), &want("recent_days", 7).unwrap(), "page").unwrap();
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path(t.path())).unwrap()).unwrap();
-        assert_eq!(v, serde_json::json!({"keep": ["/work/atlas"], "model_idle_days": 60}));
+        assert_eq!(v, serde_json::json!({"keep": ["/work/atlas"], "model_idle_days": 60, "device_days": 10, "tool_days": 10}));
         assert!(save(t.path(), &stale, "page").unwrap_err().contains("meantime"));
         let log = std::fs::read_to_string(t.path().join("log.jsonl")).unwrap();
         assert_eq!(log.lines().count(), 2);

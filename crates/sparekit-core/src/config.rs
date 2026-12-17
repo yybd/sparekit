@@ -16,9 +16,13 @@ pub struct Config {
     pub codex_dir: Option<PathBuf>,
     /// Folders where agents keep worktrees outside the repo (Cursor, Codex).
     pub agent_dirs: Vec<(String, PathBuf)>,
-    /// A worktree no host record covers counts as held if it was touched this recently.
-    /// 0 turns the rule off (tests only).
+    /// A worktree no host record covers counts as held if it was touched this recently, and
+    /// so does a scratch folder. 0 turns the rule off (tests only).
     pub recent_days: u32,
+    /// The same for simulators, their runtimes and Android emulators.
+    pub device_days: u32,
+    /// The same for DerivedData, device support and versions of tools.
+    pub tool_days: u32,
     /// Measure allocated size. Off for rechecks, where size doesn't matter.
     pub measure_size: bool,
     /// A remove refuses ids from a scan older than this.
@@ -75,7 +79,7 @@ pub struct Config {
     /// Where agents keep a scratch folder per session: (agent, folder).
     pub agent_temp_dirs: Vec<(String, PathBuf)>,
     /// A downloaded model is kept this long after its files were last read. Longer than
-    /// `recent_days`: a tool can be set up to use a model and not touch it for weeks.
+    /// `tool_days`: a tool can be set up to use a model and not touch it for weeks.
     pub model_idle_days: u32,
     /// From the user's settings: paths that are never offered, whatever else says.
     pub keep: Vec<PathBuf>,
@@ -110,6 +114,8 @@ impl Config {
                 ("codex".into(), home.join(".codex/worktrees")),
             ],
             recent_days: 7,
+            device_days: 7,
+            tool_days: 7,
             measure_size: true,
             max_scan_age_secs: 24 * 3600,
             check_processes: true,
@@ -226,6 +232,8 @@ impl Config {
             codex_dir: None,
             agent_dirs: vec![],
             recent_days: 0,
+            device_days: 0,
+            tool_days: 0,
             measure_size: true,
             max_scan_age_secs: 24 * 3600,
             check_processes: true,
@@ -260,6 +268,14 @@ impl Config {
             rules: vec![],
             settings_error: None,
             live: false,
+        }
+    }
+
+    /// More caution for one scan: everything used in the last `d` days stays. Never less than
+    /// the settings ask for.
+    pub fn at_least_days(&mut self, d: u32) {
+        for days in [&mut self.recent_days, &mut self.device_days, &mut self.tool_days] {
+            *days = d.max(*days);
         }
     }
 

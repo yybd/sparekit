@@ -31,7 +31,7 @@ pub struct Words {
     pub from_to: &'static str,
     /// Days, hours, MB.
     units: [&'static str; 3],
-    rules: [(&'static str, &'static str); 7],
+    rules: [(&'static str, &'static str); 9],
 }
 
 const EN: Words = Words {
@@ -65,13 +65,15 @@ const EN: Words = Words {
     from_to: "from {a} to {b} {unit}",
     units: ["days", "hours", "MB"],
     rules: [
-        ("recent_days", "Kept after its last use: worktrees without a session record, simulators, emulators, DerivedData, tool versions, scratch folders"),
+        ("recent_days", "Kept after its last change: worktrees without a session record, scratch folders"),
+        ("device_days", "Kept after its last use: simulators, their runtimes, Android emulators"),
+        ("tool_days", "Kept after its last use: DerivedData, device support, tool versions"),
         ("worktree_build_days", "Quiet time before the build folders inside a worktree are offered"),
         ("build_stale_days", "Quiet time before a repo's build folders are offered"),
-        ("model_idle_days", "A downloaded AI model is kept after its files were last read"),
+        ("model_idle_days", "A downloaded AI model is kept after it was downloaded or last read"),
         ("min_process_hours", "How long a forgotten process must have run"),
         ("save_limit_mb", "The most local files that are copied out of a worktree; above it the worktree is kept"),
-        ("min_build_mb", "The smallest build folder that is listed"),
+        ("min_build_mb", "The smallest build folder, AI model or scratch folder that is listed"),
     ],
 };
 
@@ -106,13 +108,15 @@ const HE: Words = Words {
     from_to: "מ-{a} ל-{b} {unit}",
     units: ["ימים", "שעות", "MB"],
     rules: [
-        ("recent_days", "כמה זמן נשמרים אחרי השימוש האחרון: worktrees בלי רישום של סשן, סימולטורים, אמולטורים, DerivedData, גרסאות של כלים ותיקיות זמניות"),
+        ("recent_days", "כמה זמן נשמרים אחרי השינוי האחרון: worktrees בלי רישום של סשן ותיקיות זמניות"),
+        ("device_days", "כמה זמן נשמרים אחרי השימוש האחרון: סימולטורים, ה-runtimes שלהם ואמולטורים של Android"),
+        ("tool_days", "כמה זמן נשמרים אחרי השימוש האחרון: DerivedData, קבצי מכשירים וגרסאות של כלים"),
         ("worktree_build_days", "כמה זמן של שקט לפני שמוצעות תיקיות הבנייה שבתוך worktree"),
         ("build_stale_days", "כמה זמן של שקט לפני שמוצעות תיקיות הבנייה של ריפו"),
-        ("model_idle_days", "כמה זמן נשמר מודל AI שהורד אחרי שקראו את הקבצים שלו"),
+        ("model_idle_days", "כמה זמן נשמר מודל AI אחרי ההורדה או הקריאה האחרונה"),
         ("min_process_hours", "כמה זמן תהליך שנשכח צריך לרוץ"),
         ("save_limit_mb", "כמה קבצים מקומיים מועתקים לכל היותר מ-worktree. מעל זה הוא נשמר"),
-        ("min_build_mb", "תיקיית הבנייה הקטנה ביותר שמוצגת"),
+        ("min_build_mb", "תיקיית הבנייה, המודל או התיקייה הזמנית הקטנים ביותר שמוצגים"),
     ],
 };
 

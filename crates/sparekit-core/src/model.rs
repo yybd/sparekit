@@ -336,6 +336,9 @@ pub struct Item {
     /// Memory in use: processes only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mem_bytes: Option<u64>,
+    /// Processes: processor time used so far, with everything under it, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_secs: Option<f64>,
     /// Unix seconds. For a process, when it started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_used: Option<u64>,

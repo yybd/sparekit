@@ -35,7 +35,7 @@ struct Ctx<'a> {
 impl Ctx<'_> {
     /// A blocker when it was used inside the recency window.
     fn recent(&self, last: Option<u64>) -> Option<Fact> {
-        crate::caches::recent(self.now, last, self.cfg.recent_days, "recent")
+        crate::caches::recent(self.now, last, self.cfg.device_days, "recent")
     }
 }
 
@@ -245,6 +245,8 @@ struct Device {
     available: bool,
     data: PathBuf,
     apps: Vec<String>,
+    /// Pictures and videos beyond the samples every simulator comes with.
+    photos: usize,
     last_used: Option<u64>,
     /// As simctl counts it; walking 100 GB of simulators on every scan is too slow.
     size: Option<u64>,
@@ -275,6 +277,7 @@ fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Item, Option<PathBuf>)>,
                     runtime: rt.clone(),
                     available: d.get("isAvailable").and_then(Value::as_bool).unwrap_or(false),
                     apps: sim_apps(&data),
+                    photos: sim_photos(&data),
                     size: d.get("dataPathSize").and_then(Value::as_u64),
                     last_used: booted.max(touched),
                     data,
@@ -297,6 +300,11 @@ fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Item, Option<PathBuf>)>,
             it.blockers.push(Fact::new("booted", &[("state", d.state.clone())]));
         }
         it.blockers.extend(ctx.recent(d.last_used));
+        // `simctl delete` is final, and only the user knows what an app in it holds.
+        if !d.apps.is_empty() || d.photos > 0 {
+            it.blockers.push(f("device_yours"));
+            it.facts.push(Fact::new("device_hint", &[("udid", d.udid.clone())]));
+        }
         it.loses.push(if d.apps.is_empty() {
             f("device_empty")
         } else {
@@ -386,6 +394,15 @@ fn sim_apps(data: &Path) -> Vec<String> {
     apps.sort();
     apps.dedup();
     apps
+}
+
+/// How many samples Apple puts in a new simulator's photo library.
+const SAMPLE_PHOTOS: usize = 6;
+
+fn sim_photos(data: &Path) -> usize {
+    let dirs = fs::read_dir(data.join("Media/DCIM")).into_iter().flatten().flatten();
+    let n: usize = dirs.map(|d| fs::read_dir(d.path()).into_iter().flatten().flatten().count()).sum();
+    n.saturating_sub(SAMPLE_PHOTOS)
 }
 
 /// `com.apple.CoreSimulator.SimRuntime.iOS-27-2` → iOS
@@ -659,6 +676,13 @@ pub fn fact_en(x: &Fact) -> String {
             a("days"),
             a("limit")
         ),
+        "model_recent" => format!(
+            "downloaded, or last known to be read, {} day(s) ago; a model is kept for {} days",
+            a("days"),
+            a("limit")
+        ),
+        "device_yours" => "it holds apps or pictures someone put in it, and deleting a simulator can't be undone".into(),
+        "device_hint" => format!("to remove it yourself: `xcrun simctl delete {}`", a("udid")),
         "used_by_avds" => format!("emulators boot from it: {}", a("names")),
         "devices_booted" => format!("simulators on it are running: {}", a("names")),
         "devices_with_apps" => format!("simulators on it have apps installed: {}", a("names")),
@@ -778,6 +802,8 @@ pub fn fact_en(x: &Fact) -> String {
         "proc_net_unknown" => "couldn't check whether anything is connected to it".into(),
         "proc_connected" => format!("{} open network connection(s)", a("n")),
         "proc_busy" => format!("it is working now ({}% CPU)", a("cpu")),
+        "proc_parent" => "what started it is still running".into(),
+        "proc_server_yours" => "a server people also start for themselves and leave on; only you know if it is still needed".into(),
         "proc_orphan" => "what started it has ended".into(),
         "proc_running" => format!("running in it: {}", a("names")),
         "proc_ports" => format!("listens on port {}", a("ports")),

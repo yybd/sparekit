@@ -30,6 +30,8 @@ struct P {
     start: String,
     elapsed: u64,
     cpu: f64,
+    /// Processor time it has used since it started, in seconds.
+    cpu_secs: f64,
     tty: bool,
     /// Where the program is, or the first word of the name it gave itself. Never its
     /// arguments: see `util::program_path`.
@@ -67,7 +69,7 @@ fn ps() -> Result<Vec<P>, String> {
         .filter_map(|l| l.trim_start().split_once(' '))
         .filter_map(|(p, n)| Some((p.parse().ok()?, crate::util::program_path(n))))
         .collect();
-    let all = run("ps", &["-axww", "-o", "pid=,ppid=,uid=,stat=,pcpu=,tty=,etime=,lstart=,command="])?;
+    let all = run("ps", &["-axww", "-o", "pid=,ppid=,uid=,stat=,pcpu=,time=,tty=,etime=,lstart=,command="])?;
     let v: Vec<P> = all.lines().filter_map(|l| parse_ps(l, &names)).collect();
     if v.is_empty() {
         return Err("ps gave nothing".into());
@@ -91,6 +93,7 @@ fn parse_ps(line: &str, names: &HashMap<i32, &str>) -> Option<P> {
         return None; // Already ended, waiting for its parent to notice.
     }
     let cpu = word().parse().ok()?;
+    let cpu_secs = cpu_time(word())?;
     let tty = !word().starts_with('?');
     let elapsed = etime(word())?;
     let start = (0..5).map(|_| word()).collect::<Vec<_>>().join(" ");
@@ -102,7 +105,12 @@ fn parse_ps(line: &str, names: &HashMap<i32, &str>) -> Option<P> {
         _ => cmd.split_once(' ').map(|(_, a)| a).unwrap_or(""),
     };
     let args = args.split_whitespace().map(str::to_string).collect();
-    Some(P { pid, ppid, uid, start, elapsed, cpu, tty, exe, args })
+    Some(P { pid, ppid, uid, start, elapsed, cpu, cpu_secs, tty, exe, args })
+}
+
+/// `ps`'s processor time: `m:ss.ss`, the minutes without a limit.
+fn cpu_time(s: &str) -> Option<f64> {
+    s.split(':').try_fold(0.0, |n, p| Some(n * 60.0 + p.parse::<f64>().ok()?))
 }
 
 /// `[[dd-]hh:]mm:ss` in seconds.
@@ -181,6 +189,8 @@ const DEV_TOOLS: &[&str] = &[
     "react-native", "parcel", "nodemon", "turbo", "ng", "serve", "http-server", "live-server", "storybook",
     "wrangler", "eleventy", "gatsby", "esbuild", "http.server", "flask", "uvicorn", "rails", "puma",
 ];
+/// Servers people also run for themselves and leave on: idle isn't forgotten.
+const OWN_SERVERS: &[&str] = &["http.server", "flask", "uvicorn", "rails", "puma", "serve", "http-server", "start", "preview"];
 const DEV_SCRIPTS: &[&str] = &["dev", "start", "serve", "watch", "preview", "storybook"];
 
 fn base(s: &str) -> &str {
@@ -231,12 +241,8 @@ fn leftover(p: &P) -> Option<(&'static str, String)> {
         return Some(("proc-shell", "Claude Code".into()));
     }
     if prog == "java" {
-        if p.args.iter().any(|a| a.ends_with(".GradleDaemon")) {
-            return Some(("proc-dev", "Gradle daemon".into()));
-        }
-        if p.args.iter().any(|a| a.ends_with(".KotlinCompileDaemon")) {
-            return Some(("proc-dev", "Kotlin daemon".into()));
-        }
+        // Gradle's and Kotlin's daemons always outlive what started them, and end by
+        // themselves when idle.
         return None;
     }
     let is_mcp = |s: &str| s.split(['-', '_', '.', '@']).any(|w| w == "mcp");
@@ -366,8 +372,27 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
     out
 }
 
-/// Above this, a process is doing something.
+/// Above this share of a processor, a process is doing something.
 const BUSY: f64 = 2.0;
+/// An emulator runs a whole system: it is never quite still.
+const EMULATOR_BUSY: f64 = 10.0;
+
+/// The network connections of a process tree to anything outside it. `adb` connects to every
+/// emulator by itself, so for an emulator it doesn't count as someone using it.
+fn outside_connections(t: &[Tcp], all: &[&P], procs: &[P], emulator: bool) -> usize {
+    let mine: HashSet<&str> =
+        t.iter().filter(|c| c.2 && all.iter().any(|x| x.pid == c.0)).map(|c| c.1.as_str()).collect();
+    let adb = |name: &str| {
+        emulator && t.iter().any(|c| c.2 && c.1 == name && procs.iter().any(|p| p.pid == c.0 && program(p) == "adb"))
+    };
+    // Its own parts talking to each other don't count either.
+    mine.iter()
+        .filter(|c| !c.split_once("->").is_some_and(|(a, b)| {
+            let back = format!("{b}->{a}");
+            mine.contains(back.as_str()) || adb(&back)
+        }))
+        .count()
+}
 
 /// Every candidate with what keeps it, from a snapshot alone.
 fn judge(s: &Snapshot, min_hours: u64) -> Vec<Item> {
@@ -387,6 +412,7 @@ fn judge(s: &Snapshot, min_hours: u64) -> Vec<Item> {
             continue;
         };
         let all = tree(&s.procs, p.pid);
+        let name_of = name.clone();
         let mut it = Item {
             id: id_for(Path::new(&format!("{kind}:{}:{}", p.pid, p.start))),
             kind: kind.into(),
@@ -400,16 +426,22 @@ fn judge(s: &Snapshot, min_hours: u64) -> Vec<Item> {
         if all.iter().any(|x| x.pid == s.me) {
             no(f("proc_self"));
         }
-        if let Some(x) = all.iter().find(|x| matches!(program(x), "claude" | "codex" | "cursor-agent" | "gemini")) {
+        if let Some(x) = all.iter().find(|x| crate::holders::cli_agent(&x.exe).is_some()) {
             no(Fact::new("proc_agent_inside", &[("command", program(x).into()), ("pid", x.pid.to_string())]));
         }
         let hours = p.elapsed / 3600;
         if hours < min_hours {
             no(Fact::new("proc_young", &[("hours", hours.to_string()), ("limit", min_hours.to_string())]));
         }
-        if kind == "proc-emulator" {
-            if !p.args.iter().any(|a| a == "-no-window" || a == "-qt-hide-window") {
+        let emulator = kind == "proc-emulator";
+        if emulator {
+            // Android Studio shows an emulator started with `-qt-hide-window` inside its own
+            // window, so that one counts as hidden only once Studio is gone.
+            let has = |o: &str| p.args.iter().any(|a| a == o);
+            if !(has("-no-window") || (has("-qt-hide-window") && p.ppid == 1)) {
                 no(f("proc_window"));
+            } else if p.ppid != 1 {
+                no(f("proc_parent"));
             }
         } else {
             if s.launchd.is_err() {
@@ -418,25 +450,25 @@ fn judge(s: &Snapshot, min_hours: u64) -> Vec<Item> {
             if all.iter().any(|x| x.tty) {
                 no(f("proc_tty"));
             }
-            match &s.tcp {
-                Err(_) => no(f("proc_net_unknown")),
-                Ok(t) => {
-                    let mine: HashSet<&str> =
-                        t.iter().filter(|c| c.2 && all.iter().any(|x| x.pid == c.0)).map(|c| c.1.as_str()).collect();
-                    // Its own parts talking to each other don't count as someone using it.
-                    let n = mine
-                        .iter()
-                        .filter(|c| !c.split_once("->").is_some_and(|(a, b)| mine.contains(format!("{b}->{a}").as_str())))
-                        .count();
-                    if n > 0 {
-                        no(Fact::new("proc_connected", &[("n", n.to_string())]));
-                    }
+            if it_is_own_server(&name_of) {
+                no(f("proc_server_yours"));
+            }
+        }
+        match &s.tcp {
+            Err(_) => no(f("proc_net_unknown")),
+            Ok(t) => {
+                let n = outside_connections(t, &all, &s.procs, emulator);
+                if n > 0 {
+                    no(Fact::new("proc_connected", &[("n", n.to_string())]));
                 }
             }
-            let cpu: f64 = all.iter().map(|x| x.cpu).sum();
-            if cpu >= BUSY {
-                no(Fact::new("proc_busy", &[("cpu", format!("{cpu:.0}"))]));
-            }
+        }
+        let cpu: f64 = all.iter().map(|x| x.cpu).sum();
+        if cpu >= if emulator { EMULATOR_BUSY } else { BUSY } {
+            no(Fact::new("proc_busy", &[("cpu", format!("{cpu:.0}"))]));
+        }
+        it.cpu_secs = Some(all.iter().map(|x| x.cpu_secs).sum());
+        if !emulator {
             it.facts.push(f("proc_orphan"));
         }
         if kind == "proc-shell" {
@@ -463,6 +495,20 @@ fn judge(s: &Snapshot, min_hours: u64) -> Vec<Item> {
         out.push(it);
     }
     out
+}
+
+fn it_is_own_server(name: &str) -> bool {
+    name.split(' ').next_back().is_some_and(|w| OWN_SERVERS.contains(&w))
+}
+
+/// Whether it did real work between two looks: more processor time than an idle program
+/// needs. A single look can fall between two bursts.
+fn worked(old: &Item, new: &Item, secs: u64) -> bool {
+    let idle = if new.kind == "proc-emulator" { EMULATOR_BUSY } else { 0.5 } / 100.0;
+    match (old.cpu_secs, new.cpu_secs) {
+        (Some(a), Some(b)) => b - a > 1.0 + secs as f64 * idle,
+        _ => new.cpu_secs.is_some(), // A scan from before this was measured.
+    }
 }
 
 fn describe(it: &mut Item) {
@@ -639,6 +685,7 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
                 None => Some("changed since the scan: it isn't running any more".into()),
                 Some(n) if n.fingerprint != o.fingerprint => Some("changed since the scan".into()),
                 Some(n) if !n.removable => Some(format!("not idle now: {}", why(&n))),
+                Some(n) if worked(o, &n, now_secs().saturating_sub(scan.scanned_at)) => Some("it has been working since the scan".into()),
                 Some(n) if want.as_ref().is_some_and(|w| *w != token_of(&n)) => {
                     Some("changed since you were asked about it: look at it again".into())
                 }
@@ -847,7 +894,7 @@ mod tests {
         assert_eq!(l("/x/sparekit-mcp", "").as_deref(), Some("proc-mcp sparekit-mcp"));
         assert_eq!(l("/opt/python3.14", "-m http.server 8000").as_deref(), Some("proc-dev http.server"));
         assert_eq!(l("/opt/node", "/x/node_modules/next/dist/bin/next dev").as_deref(), Some("proc-dev next"));
-        assert_eq!(l("/opt/java", "-Xmx2g org.gradle.launcher.daemon.bootstrap.GradleDaemon 9").as_deref(), Some("proc-dev Gradle daemon"));
+        assert_eq!(l("/opt/java", "-Xmx2g org.gradle.launcher.daemon.bootstrap.GradleDaemon 9"), None, "it ends by itself");
         assert_eq!(l("/bin/zsh", "-c source /u/.claude/shell-snapshots/s.sh").as_deref(), Some("proc-shell Claude Code"));
         assert_eq!(l("/bin/zsh", "-l"), None);
         assert_eq!(l("npm run build", "run build"), None);
@@ -856,8 +903,44 @@ mod tests {
     #[test]
     fn an_emulator_with_a_window_stays() {
         let e = "/sdk/emulator/qemu/qemu-system-aarch64-headless";
-        assert!(one(&snap(vec![p(30, 400, e, "-avd Pixel -no-window")])).removable);
-        assert_eq!(codes(&one(&snap(vec![p(30, 400, e, "-avd Pixel")]))), ["proc_window"]);
+        assert!(one(&snap(vec![p(30, 1, e, "-avd Pixel -no-window")])).removable);
+        assert_eq!(codes(&one(&snap(vec![p(30, 400, e, "-avd Pixel -no-window")]))), ["proc_parent"]);
+        assert_eq!(codes(&one(&snap(vec![p(30, 1, e, "-avd Pixel")]))), ["proc_window"]);
+        // Inside Android Studio's window, and after Studio quit.
+        assert_eq!(codes(&one(&snap(vec![p(30, 400, e, "-avd Pixel -qt-hide-window")]))), ["proc_window"]);
+        assert!(one(&snap(vec![p(30, 1, e, "-avd Pixel -qt-hide-window")])).removable);
+    }
+
+    #[test]
+    fn an_emulator_someone_talks_to_stays_and_adb_alone_is_no_one() {
+        let e = p(30, 1, "/sdk/qemu-system-aarch64-headless", "-avd Pixel -no-window");
+        let mut s = snap(vec![e, p(40, 1, "/sdk/platform-tools/adb", "fork-server"), p(50, 1, "/opt/appium", "")]);
+        s.tcp = Ok(vec![(30, "[::1]:5555->[::1]:600".into(), true), (40, "[::1]:600->[::1]:5555".into(), true)]);
+        assert!(one(&s).removable, "{:?}", one(&s).blockers);
+        s.tcp.as_mut().unwrap().extend([(30, "[::1]:8554->[::1]:700".into(), true), (50, "[::1]:700->[::1]:8554".into(), true)]);
+        assert_eq!(codes(&one(&s)), ["proc_connected"]);
+        s.tcp = Ok(vec![]);
+        s.procs[0].cpu = 40.0;
+        assert_eq!(codes(&one(&s)), ["proc_busy"]);
+    }
+
+    #[test]
+    fn a_server_people_leave_on_is_theirs_to_decide() {
+        for (exe, args) in [("/opt/python3", "-m http.server 80"), ("npm start", "start"), ("/opt/uvicorn", "app:app")] {
+            let i = one(&snap(vec![p(10, 1, exe, args)]));
+            assert_eq!(codes(&i), ["proc_server_yours"], "{exe}");
+            assert_eq!(crate::outcome::of_item(&i), "review");
+        }
+    }
+
+    #[test]
+    fn work_between_the_scan_and_the_stop_is_seen() {
+        let at = |secs| Item { kind: "proc-dev".into(), cpu_secs: Some(secs), ..Default::default() };
+        assert!(!worked(&at(100.0), &at(101.5), 600));
+        assert!(worked(&at(100.0), &at(130.0), 600));
+        assert!(worked(&Item::default(), &at(1.0), 600), "an old scan didn't measure it");
+        assert_eq!(cpu_time("3:06.98"), Some(186.98));
+        assert_eq!(cpu_time("1234:00.50"), Some(74040.5));
     }
 
     #[test]
@@ -883,7 +966,7 @@ mod tests {
         assert_eq!(etime("26-01:02:03"), Some(26 * DAY + 3723));
         assert_eq!(etime("05:07"), Some(307));
         let names = HashMap::from([(7, "/a b/node")]);
-        let l = "  7     1   501 Ss     0.4 ??       02-03:04:05 Sun Dec 13 10:00:00 2026     /a b/node x.js --y";
+        let l = "  7     1   501 Ss     0.4   0:01.50 ??       02-03:04:05 Sun Dec 13 10:00:00 2026     /a b/node x.js --y";
         let x = parse_ps(l, &names).unwrap();
         assert_eq!((x.ppid, x.tty, x.start.as_str()), (1, false, "Sun Dec 13 10:00:00 2026"));
         assert_eq!(x.args, ["x.js", "--y"]);
@@ -896,7 +979,7 @@ mod tests {
     fn a_name_that_holds_arguments_shows_only_the_program() {
         let named = "mcp --header Authorization: Bearer s3cret/abcdef";
         let names = HashMap::from([(7, crate::util::program_path(named))]);
-        let l = format!("7 1 501 S 0.4 ?? 02-03:04:05 Sun Dec 13 10:00:00 2026 {named}");
+        let l = format!("7 1 501 S 0.4 0:01.50 ?? 02-03:04:05 Sun Dec 13 10:00:00 2026 {named}");
         let x = parse_ps(&l, &names).unwrap();
         assert_eq!(x.exe, "mcp");
         // However the name got in, only the program comes out.

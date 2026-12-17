@@ -54,6 +54,7 @@ fn fx() -> Fx {
     cfg.trash_dir = Some(base.join("trash"));
     cfg.min_build_bytes = 1;
     cfg.recent_days = 7;
+    cfg.tool_days = 7;
     cfg.cache_dirs = vec![("npm".into(), base.join("caches/npm"), "npm cache clean --force".into())];
     Fx { _tmp: tmp, base, root, cfg }
 }

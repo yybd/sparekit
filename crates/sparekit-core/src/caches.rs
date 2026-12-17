@@ -175,7 +175,7 @@ fn derived_data(ctx: &Ctx, dir: &Path) -> Vec<(Item, Option<PathBuf>)> {
         it.last_used = last;
         it.fingerprint = format!("{:?}", last);
         it.blockers.extend(ctx.in_use(&p));
-        if let Some(b) = recent(ctx.now, last, ctx.cfg.recent_days, "recent") {
+        if let Some(b) = recent(ctx.now, last, ctx.cfg.tool_days, "recent") {
             it.blockers.push(b);
         }
         match &ws {
@@ -231,7 +231,7 @@ fn device_support(ctx: &Ctx, xcode: &Path) -> Vec<(Item, Option<PathBuf>)> {
                 it.blockers.push(Fact::new("newest_support", &[("platform", platform.to_string())]));
             }
             it.blockers.extend(ctx.in_use(&p));
-            if let Some(b) = recent(ctx.now, last, ctx.cfg.recent_days, "recent") {
+            if let Some(b) = recent(ctx.now, last, ctx.cfg.tool_days, "recent") {
                 it.blockers.push(b);
             }
             it.loses.push(f("downloaded_only"));

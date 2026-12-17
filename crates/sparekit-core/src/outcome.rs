@@ -13,7 +13,7 @@ use crate::model::{Item, Worktree};
 
 const PROTECTED: &[&str] = &[
     "booted", "emulator_running", "devices_booted", "procs_in_repo", "model_open", "wt_in_use", "proc_window",
-    "proc_connected", "proc_busy", "proc_tty", "proc_agent_inside", "proc_self", "proc_tests", "recent",
+    "proc_connected", "proc_busy", "proc_tty", "proc_agent_inside", "proc_self", "proc_tests", "proc_parent", "recent", "model_recent",
     "repo_recent", "installed_recent", "wt_recent", "wt_session_recent", "proc_young", "used_by_avds",
     "devices_with_apps", "newest_support", "version_used", "version_newest", "playwright_used", "rust_default",
     "kept_by_you", "wt_changes_stay", "wt_session_stays", "temp_session_open", "temp_session_idle", "temp_in_use", "files_open",

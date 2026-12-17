@@ -446,6 +446,6 @@ fn a_model_read_three_weeks_ago_is_kept_by_its_own_longer_rule() {
     cfg.model_idle_days = 30;
     let m = model(&cfg);
     assert!(!m.removable);
-    assert_eq!(m.blockers[0].code, "recent");
+    assert_eq!(m.blockers[0].code, "model_recent");
     assert_eq!(m.blockers[0].args["limit"], "30");
 }

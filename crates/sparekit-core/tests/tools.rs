@@ -24,6 +24,7 @@ fn fx() -> Fx {
     cfg.trash_dir = Some(base.join("trash"));
     cfg.min_build_bytes = 1;
     cfg.recent_days = 7;
+    cfg.tool_days = 7;
     Fx { _tmp: tmp, base, cfg }
 }
 
@@ -128,7 +129,7 @@ fn a_recent_or_open_model_is_kept_and_agent_data_is_only_shown() {
     assert!(get(&s, "Whisper old").removable);
     // Nothing tells a downloaded one from one the user made.
     assert_eq!((codes(get(&s, "org/model")), get(&s, "org/model").outcome.as_str()), (vec!["model_imported"], "review"));
-    assert_eq!(codes(get(&s, "Whisper new")), ["recent"]);
+    assert_eq!(codes(get(&s, "Whisper new")), ["model_recent"]);
     let chats = get(&s, "Claude Code");
     assert_eq!(codes(chats), ["ai_report_only"]);
     let rep = remove(&fx.cfg, std::slice::from_ref(&chats.id), false, "test").unwrap();

@@ -79,7 +79,7 @@ fn judge(cfg: &Config, now: u64, open: &Result<Vec<CwdProc>, String>, it: &mut I
         Err(_) => it.blockers.push(f("open_unknown")),
     }
     it.last_used = paths.iter().filter_map(|p| last_used(p, 6)).max();
-    it.blockers.extend(crate::caches::recent(now, it.last_used, cfg.model_idle_days.max(cfg.recent_days), "recent"));
+    it.blockers.extend(crate::caches::recent(now, it.last_used, cfg.model_idle_days.max(cfg.tool_days), "model_recent"));
     it.fingerprint = format!("{:?}|{}", it.last_used, paths.len());
     it.loses.push(f("downloaded_only"));
     it.loses.push(f("model_setup"));

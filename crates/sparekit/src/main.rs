@@ -125,7 +125,7 @@ fn main() -> ExitCode {
                 if d < cfg.recent_days {
                     eprintln!("sparekit: --recent-days {d} is below your settings ({}); the settings stand. Change them in {}", cfg.recent_days, tilde(&sparekit_core::settings::path(&cfg.state_dir)));
                 }
-                cfg.recent_days = d.max(cfg.recent_days);
+                cfg.at_least_days(d);
             }
             cfg.measure_size = !no_size;
             cfg.devices &= !no_devices;
@@ -454,13 +454,15 @@ fn status(w: &Worktree) -> &'static str {
 
 fn rule_en(r: &sparekit_core::settings::Rule) -> String {
     let what = match r.key.as_str() {
-        "recent_days" => "a worktree no session record covers, a simulator or a tool version is kept after its last use for",
-        "model_idle_days" => "a downloaded model is kept after its files were last read for",
+        "recent_days" => "a worktree no session record covers, or a scratch folder, is kept after its last change for",
+        "device_days" => "a simulator, its runtime or an emulator is kept after its last use for",
+        "tool_days" => "DerivedData, device support and tool versions are kept after their last use for",
+        "model_idle_days" => "a downloaded model is kept after it was downloaded or last read for",
         "worktree_build_days" => "build folders in a worktree that stays are kept until it has been quiet for",
         "build_stale_days" => "a repo's build folders are kept until nobody has worked in it for",
         "min_process_hours" => "a forgotten process is kept until it has run for",
         "save_limit_mb" => "a worktree's local files are copied out before it goes, up to",
-        _ => "build folders aren't listed under",
+        _ => "build folders, models and scratch folders aren't listed under",
     };
     let mark = match (r.changed, r.looser) {
         (false, _) => "default".to_string(),

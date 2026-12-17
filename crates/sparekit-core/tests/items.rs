@@ -181,14 +181,14 @@ fn unused_android_image_goes_to_the_trash_used_one_is_kept() {
 #[test]
 fn emulator_used_recently_is_kept_and_an_old_one_goes_with_its_ini() {
     let mut fx = fx();
-    fx.cfg.recent_days = 7;
+    fx.cfg.device_days = 7;
     let r = fx.scan();
     let a = fx.item(&r, "android-avd", "Pixel_Test");
     assert_eq!(a.name, "Pixel Test");
     assert_eq!(codes(&a.blockers), ["recent"]);
     assert!(remove(&fx.cfg, std::slice::from_ref(&a.id), false, "test").unwrap().results[0].outcome == "refused");
 
-    fx.cfg.recent_days = 0;
+    fx.cfg.device_days = 0;
     let r = fx.scan();
     let a = fx.item(&r, "android-avd", "Pixel_Test");
     assert!(a.removable, "{:?}", a.blockers);
@@ -283,15 +283,19 @@ fn without_a_trash_folder_android_items_are_kept() {
 }
 
 #[test]
-fn simulator_shut_down_goes_with_simctl_delete_and_its_apps_are_named() {
+fn simulator_shut_down_goes_with_simctl_delete_and_one_with_apps_is_the_users_to_decide() {
     let fx = fx();
-    device(&fx, "UDID-1", "iPhone Test", "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Shutdown", &["MyApp", "Other"]);
+    device(&fx, "UDID-1", "iPhone Test", "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Shutdown", &[]);
+    device(&fx, "UDID-2", "iPhone Mine", "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Shutdown", &["MyApp", "Other"]);
     let r = fx.scan();
     assert_eq!(r.scope.devices.simctl, "read");
+    let mine = fx.item(&r, "sim-device", "UDID-2");
+    assert_eq!(codes(&mine.blockers), ["device_yours"]);
+    assert_eq!(mine.outcome, "review");
+    assert_eq!(codes(&mine.loses), ["device_apps"]);
+    assert_eq!(mine.loses[0].args["apps"], "MyApp, Other");
     let d = fx.item(&r, "sim-device", "UDID-1");
     assert!(d.removable, "{:?}", d.blockers);
-    assert_eq!(codes(&d.loses), ["device_apps"]);
-    assert_eq!(d.loses[0].args["apps"], "MyApp, Other");
     assert_eq!(d.size_bytes, Some(1000));
     assert_eq!(d.facts[0].args["runtime"], "iOS 27.0");
     let rep = remove(&fx.cfg, std::slice::from_ref(&d.id), false, "test").unwrap();
@@ -352,7 +356,7 @@ fn runtime_is_kept_while_its_simulators_have_apps_or_run_and_removed_when_not() 
 #[test]
 fn runtime_used_recently_is_kept() {
     let mut fx = fx();
-    fx.cfg.recent_days = 7;
+    fx.cfg.device_days = 7;
     let now = sparekit_core::util::iso(sparekit_core::util::now_secs() - 86_400);
     runtime(&fx, "RT", "com.apple.CoreSimulator.SimRuntime.iOS-26-0", "26.0", true, Some(&now));
     let r = fx.scan();

@@ -80,7 +80,7 @@ fn tools() -> Value {
         "description":"Find git worktrees left by coding agents (Claude Code, Cursor, Codex) and classify each: size and what it is made of, branch, merged into the default branch (squash merges included), uncommitted changes, a process working inside it, held by an open agent session, locked. Also finds iOS simulators and runtimes, Android emulators and system images (kept while running, recently used, or needed by another), and VMs (shown, never removed); local AI models, agents' conversations (shown only), and versions of the Android NDK, Rust and Playwright's browsers that no project needs. Also lists forgotten processes: emulators, simulators, and dev or MCP servers left running after whatever started them ended. Removes and stops nothing. Returns ids that `explain` and `remove` accept, and the link to a live page of the scan: always give the user that link.",
         "inputSchema":{"type":"object","properties":{
           "roots":{"type":"array","items":{"type":"string"},"description":"Folders to look in. Default: ~/Developer, ~/Projects, ~/code, ~/src (those that exist)."},
-          "recent_days":{"type":"integer","minimum":1,"description":"Kept if used within this many days: a worktree no host record covers, a simulator, an emulator or a runtime. Default 7."},
+          "recent_days":{"type":"integer","minimum":1,"description":"Keep more than the user's settings do: whatever was used within this many days (worktrees no host record covers, scratch folders, simulators, emulators, runtimes, DerivedData, tool versions). A number below the settings changes nothing."},
           "devices":{"type":"boolean","description":"Also look at simulators, emulators and VMs. Default true."},
           "caches":{"type":"boolean","description":"Also look at build output and caches: Xcode DerivedData and device support, build folders of repos untouched for 30 days and of kept worktrees quiet for 7, package caches (shown only), old tool versions, Xcode archives (shown only). Default true."},
           "ai":{"type":"boolean","description":"Also look at local AI models and agents' data. Default true."},
@@ -179,7 +179,7 @@ impl Server {
         let mut cfg = self.cfg.clone();
         // An agent can ask for more caution than the user's settings, never for less.
         if let Some(d) = a.get("recent_days").and_then(Value::as_u64) {
-            cfg.recent_days = (d.min(3650) as u32).max(cfg.recent_days);
+            cfg.at_least_days(d.min(3650) as u32);
         }
         if let Some(d) = a.get("devices").and_then(Value::as_bool) {
             cfg.devices &= d;

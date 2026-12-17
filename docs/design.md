@@ -255,13 +255,15 @@ developer can change it. `settings.json` in the state folder holds what they cha
 
 | Key | Default | What it sets |
 |---|---|---|
-| `recent_days` | 7 | how long a worktree no session record covers is kept after its last touch |
+| `recent_days` | 7 | how long a worktree no session record covers, or a scratch folder, is kept after its last change |
+| `device_days` | 7 | how long a simulator, its runtime or an emulator is kept after its last use |
+| `tool_days` | 7 | the same for DerivedData, device support and versions of tools |
 | `worktree_build_days` | 7 | how long a kept worktree must be quiet before its build folders are offered |
 | `build_stale_days` | 30 | how long a repo must be untouched before its build folders are offered |
-| `model_idle_days` | 30 | how long a downloaded model is kept after its files were last read |
+| `model_idle_days` | 30 | how long a downloaded model is kept after it was downloaded or last known to be read |
 | `min_process_hours` | 24 | how long a forgotten process must have run |
 | `save_limit_mb` | 100 | how much of a worktree's local files is copied out before it goes |
-| `min_build_mb` | 20 | build folders under this aren't listed |
+| `min_build_mb` | 20 | build folders, models and scratch folders under this aren't listed |
 | `keep` | none | paths that are never offered, whatever else says |
 | `local_files` | none | more names (`*.sqlite`) of files in build folders that are copied out |
 | `roots` | none | the folders to scan when none is named |
@@ -293,6 +295,10 @@ A settings file that is there and can't be read (bad JSON, an unknown key, a rel
 changes nothing and stops every removal: its rules may have been stricter than the defaults.
 
 Not yet settable: which folder names count as build output.
+
+`recent_days` used to decide for devices and tools too. A file that raised it and doesn't name
+the other two keeps all three raised; one that lowered it lowers only its own. Moving it on
+the page writes the other two down as they are.
 
 ## Sessions that hold a worktree
 
@@ -360,7 +366,7 @@ words them in English and the page in any language.
 
 | Kind | Found from | Kept while | Removed with | Loses |
 |---|---|---|---|---|
-| iOS simulator | `xcrun simctl list devices -j` | running, or used in the last N days | `xcrun simctl delete <udid>` | its apps (named) and their data |
+| iOS simulator | `xcrun simctl list devices -j` | running, or used in the last N days | `xcrun simctl delete <udid>` | nothing of yours. One with apps, or pictures beyond the samples, is left for the user to decide: deleting it is final |
 | Simulator runtime | `xcrun simctl runtime list -j` | a simulator on it runs or has apps; used in the last N days; simctl says not deletable | `xcrun simctl runtime delete <id>` | nothing of yours: a download. Empty simulators on it stop working until it is back |
 | Android emulator | `~/.android/avd/*.ini` and `*.avd`, when the folder has an emulator's `config.ini` (an `.ini` can point anywhere) | running (its `-avd` command line, or the pid in its lock file); used in the last N days | moved to the Trash with its `.ini` | its apps, their data, snapshots |
 | Android system image | `<sdk>/system-images/*/*/*` with a package file | an emulator boots from it | moved to the Trash | nothing of yours: a download |
@@ -580,9 +586,21 @@ that nobody is using and that hold memory until someone ends them.
 
 It can be stopped only when it has run for 24 hours and:
 
-- **emulators and simulators:** no window is open, and Xcode isn't building or testing;
+- **simulators:** no window is open, and Xcode isn't building or testing;
+- **emulators:** what started it has ended; it has no window (one started by Android Studio
+  shows inside Studio's, so it counts as hidden only once Studio is gone); nothing but `adb`
+  is connected to it; and it uses under 10% CPU;
 - **the others:** no terminal holds it, no process under it is an agent, it has no open
   connection (except between its own parts) and uses under 2% CPU with everything under it.
+
+A single look can fall between two bursts of work, so the scan also keeps the processor time
+used so far, and the recheck refuses when it moved more than an idle program's would (1 second
+and 0.5% of the time that passed; 10% for an emulator).
+
+A server people also run for themselves and leave on (`http.server`, `uvicorn`, `flask`,
+`rails`, `puma`, `serve`, `npm start`, `npm run preview`) is shown and left to the user.
+Gradle's and Kotlin's daemons aren't listed: they always outlive what started them, and end
+by themselves.
 
 An unknown program is never listed: an orphan can also be someone's own server, started on
 purpose. Stopping sends SIGTERM to the process, waits, and then to what is left of the ones

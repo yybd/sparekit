@@ -217,10 +217,10 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
                 if v.found { "measured, never removed" } else { "not on this machine" }
             ));
         }
-        if cfg.recent_days > 0 {
+        if cfg.device_days > 0 {
             sources.push(format!(
                 "Simulators, emulators and runtimes used in the last {} days are kept",
-                cfg.recent_days
+                cfg.device_days
             ));
         }
     }

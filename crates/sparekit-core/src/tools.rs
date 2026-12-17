@@ -72,7 +72,7 @@ fn aged(ctx: &Ctx, it: &mut Item, p: &Path) {
     it.last_used = newest_mtime([p]);
     it.fingerprint = format!("{:?}", it.last_used);
     it.blockers.extend(ctx.in_use(p));
-    if let Some(b) = recent(ctx.now, it.last_used, ctx.cfg.recent_days, "installed_recent") {
+    if let Some(b) = recent(ctx.now, it.last_used, ctx.cfg.tool_days, "installed_recent") {
         it.blockers.push(b);
     }
 }
