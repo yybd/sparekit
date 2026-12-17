@@ -71,9 +71,11 @@ pub struct Lease {
     pub unread: bool,
 }
 
-/// A Codex thread that isn't archived.
+/// A conversation that isn't archived, in an agent that lists them by folder.
 #[derive(Clone, Debug)]
-pub struct CodexThread {
+pub struct Thread {
+    /// `codex` or `antigravity`.
+    pub agent: &'static str,
     pub cwd: PathBuf,
     pub title: String,
     pub updated_secs: Option<u64>,
@@ -88,11 +90,12 @@ pub struct HostData {
     /// What was read, in plain words, for the scan's list of sources.
     pub sources: Vec<String>,
     pub desktop: crate::model::DesktopRegistry,
-    pub codex_threads: Vec<CodexThread>,
+    pub threads: Vec<Thread>,
     /// Records that are on this machine and couldn't be read. Each one may hold a session
     /// that uses a worktree, so while this isn't empty no worktree is offered for removal.
     pub unread: Vec<crate::model::Fact>,
     pub codex: crate::model::CodexRecord,
+    pub antigravity: crate::model::CodexRecord,
 }
 
 /// A record of sessions that is on the machine and couldn't be read.
@@ -105,6 +108,10 @@ pub fn load(cfg: &Config) -> HostData {
     h.desktop.state = "off".into();
     if let Some(dir) = &cfg.claude_desktop_dir {
         load_desktop(dir, &mut h);
+    }
+    h.antigravity.state = "off".into();
+    if let Some(dir) = &cfg.antigravity_dir {
+        load_antigravity(dir, &mut h);
     }
     h.codex.state = "off".into();
     if let Some(dir) = &cfg.codex_dir {
@@ -433,10 +440,110 @@ fn parse_lsof(text: &str) -> Vec<CwdProc> {
     list
 }
 
+/// A query's rows. Opened read-only, and if that fails (the folder can't take a lock file)
+/// as the file stands, without its write-ahead log.
+fn rows(db: &Path, sql: &str) -> Option<Vec<serde_json::Value>> {
+    let run = |uri: String| -> Option<Vec<serde_json::Value>> {
+        let out = Command::new("sqlite3").args(["-readonly", "-json", &uri, sql]).output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        if text.trim().is_empty() {
+            return Some(vec![]);
+        }
+        serde_json::from_str(&text).ok()
+    };
+    let p = db.to_string_lossy();
+    run(format!("file:{p}?mode=ro")).or_else(|| run(format!("file:{p}?immutable=1")))
+}
+
+/// The folder a `file://` address names.
+fn file_uri(s: &str) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    let b = s.strip_prefix("file://")?.as_bytes();
+    let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
+    while i < b.len() {
+        let hex = (b[i] == b'%').then(|| b.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
+        out.push(hex.unwrap_or(b[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    (out.first() == Some(&b'/')).then(|| PathBuf::from(std::ffi::OsString::from_vec(out)))
+}
+
+/// Antigravity's app and its `agy` command each keep a `conversation_summaries.db`, with much
+/// the same conversations in both. The rule is the one for Codex: an open conversation holds
+/// the worktree it works in, and a list that is there and can't be read keeps every worktree.
+fn load_antigravity(dir: &Path, h: &mut HostData) {
+    let dbs: Vec<PathBuf> = ["antigravity", "antigravity-cli", "antigravity-ide"]
+        .iter()
+        .map(|d| dir.join(d).join("conversation_summaries.db"))
+        // One that can't even be looked at is there, as far as this goes.
+        .filter(|p| !matches!(fs::symlink_metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound))
+        .collect();
+    let Some(first) = dbs.first() else {
+        h.antigravity.state = "absent".into();
+        return;
+    };
+    h.antigravity.path = Some(first.clone());
+    let (mut seen, mut archived) = (HashMap::<String, (Vec<PathBuf>, String, Option<u64>)>::new(), std::collections::HashSet::new());
+    for db in &dbs {
+        let list = rows(
+            db,
+            "select conversation_id id, title, workspace_uris dirs, \
+             cast(strftime('%s', substr(last_modified_time, 1, 19)) as integer) at from conversation_summaries",
+        );
+        let read = list.is_some_and(|list| {
+            list.iter().all(|r| {
+                let text = |k: &str| r.get(k).and_then(|v| v.as_str()).unwrap_or("");
+                let dirs = match text("dirs") {
+                    "" => vec![],
+                    d => match serde_json::from_str::<Option<Vec<String>>>(d) {
+                        Ok(v) => v.unwrap_or_default(),
+                        Err(_) => return false,
+                    },
+                };
+                let at = r.get("at").and_then(|v| v.as_u64());
+                let e = seen.entry(text("id").into()).or_default();
+                e.0.extend(dirs.iter().filter_map(|d| file_uri(d)).map(|d| canon(&d)));
+                e.1 = if e.1.is_empty() { text("title").chars().take(80).collect() } else { std::mem::take(&mut e.1) };
+                e.2 = e.2.max(at);
+                true
+            })
+        });
+        if !read {
+            h.antigravity.state = "unreadable".into();
+            h.antigravity.path = Some(db.clone());
+            h.notes.push(format!(
+                "Couldn't read Antigravity's conversation list ({}), so sparekit can't tell which \
+                 worktrees its open conversations use: none is offered for removal.",
+                crate::util::tilde(db)
+            ));
+            h.unread.push(unread("antigravity", "broken", ""));
+            return;
+        }
+        // Kept in its search table. Without it every conversation counts as open.
+        let done = "select conversation_id id from conversations_fts group by 1 having max(cast(archived as integer)) = 1";
+        archived.extend(rows(db, done).unwrap_or_default().iter().filter_map(|r| Some(r.get("id")?.as_str()?.to_string())));
+    }
+    h.antigravity.state = "read".into();
+    h.antigravity.threads = seen.len();
+    for (_, (mut dirs, title, at)) in seen.into_iter().filter(|(id, _)| !archived.contains(id)) {
+        h.antigravity.open += 1;
+        dirs.sort();
+        dirs.dedup();
+        h.threads.extend(dirs.into_iter().map(|cwd| Thread { agent: "antigravity", cwd, title: title.clone(), updated_secs: at }));
+    }
+    h.sources.push(format!(
+        "Antigravity's conversation list ({}): {} conversation(s), {} not archived",
+        crate::util::tilde(first),
+        h.antigravity.threads,
+        h.antigravity.open
+    ));
+}
+
 /// Codex keeps its threads in `state_<n>.sqlite` (private data, like the desktop registry).
-/// Read with the system's `sqlite3`, read-only; if the open fails (the folder can't take a
-/// lock file), read the file as it stands, without its write-ahead log. A list that is
-/// there and can't be read keeps every worktree: one of its threads may work in it.
+/// A list that is there and can't be read keeps every worktree: one of its threads may work in it.
 fn load_codex(dir: &Path, h: &mut HostData) {
     let rd = match fs::read_dir(dir) {
         Ok(rd) => rd,
@@ -465,20 +572,7 @@ fn load_codex(dir: &Path, h: &mut HostData) {
     };
     h.codex.path = Some(db.clone());
     let sql = "select cwd, title, updated_at, archived from threads";
-    let run = |uri: String| -> Option<Vec<serde_json::Value>> {
-        let out = Command::new("sqlite3").args(["-readonly", "-json", &uri, sql]).output().ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let text = String::from_utf8_lossy(&out.stdout);
-        if text.trim().is_empty() {
-            return Some(vec![]);
-        }
-        serde_json::from_str(&text).ok()
-    };
-    let p = db.to_string_lossy();
-    let rows = run(format!("file:{p}?mode=ro")).or_else(|| run(format!("file:{p}?immutable=1")));
-    let Some(rows) = rows else {
+    let Some(rows) = rows(&db, sql) else {
         h.codex.state = "unreadable".into();
         h.notes.push(format!(
             "Couldn't read Codex's thread list ({}), so sparekit can't tell which worktrees its \
@@ -496,13 +590,14 @@ fn load_codex(dir: &Path, h: &mut HostData) {
             continue;
         }
         let Some(cwd) = r.get("cwd").and_then(|v| v.as_str()) else { continue };
-        h.codex_threads.push(CodexThread {
+        h.threads.push(Thread {
+            agent: "codex",
             cwd: canon(Path::new(cwd)),
             title: r.get("title").and_then(|v| v.as_str()).unwrap_or("").chars().take(80).collect(),
             updated_secs: r.get("updated_at").and_then(|v| v.as_u64()),
         });
     }
-    h.codex.open = h.codex_threads.len();
+    h.codex.open = h.threads.iter().filter(|t| t.agent == "codex").count();
     h.sources.push(format!(
         "Codex's thread list ({}): {} thread(s), {} not archived",
         crate::util::tilde(&db),

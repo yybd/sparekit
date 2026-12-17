@@ -602,6 +602,54 @@ fn an_unreadable_codex_record_is_reported_and_keeps_every_worktree() {
     assert!(w.blockers.iter().any(|b| b.contains("Codex's thread list couldn't be read")), "{:?}", w.blockers);
 }
 
+/// `rows`: conversation, folders as Antigravity writes them, title, archived.
+fn antigravity_db(dir: &Path, rows: &[(&str, &str, &str, i64)]) {
+    fs::create_dir_all(dir).unwrap();
+    let mut sql = String::from(
+        "create table conversation_summaries (conversation_id text, title text, last_modified_time datetime, workspace_uris text);\
+         create virtual table conversations_fts using fts5(conversation_id unindexed, archived unindexed, title);",
+    );
+    for (id, dirs, title, archived) in rows {
+        sql.push_str(&format!(
+            "insert into conversation_summaries values ('{id}', '{title}', strftime('%Y-%m-%d %H:%M:%S','now') || '.5+00:00', '{dirs}');\
+             insert into conversations_fts values ('{id}', {archived}, '{title}');"
+        ));
+    }
+    let out = Command::new("sqlite3").arg(dir.join("conversation_summaries.db")).arg(sql).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn an_open_antigravity_conversation_holds_its_worktree_and_an_archived_one_does_not() {
+    let mut f = fx();
+    let (open, archived, second) = (f.add("ag-open"), f.add("ag-done"), f.add("ag-cli"));
+    let home = f.tmp.path().join("gemini");
+    let uri = |p: &Path| format!("[\"file://{}\"]", p.display().to_string().replace('-', "%2D"));
+    antigravity_db(
+        &home.join("antigravity"),
+        &[("a", &uri(&open), "Fix the parser", 0), ("b", &uri(&archived), "Old task", 1), ("c", "", "No folder", 0)],
+    );
+    // The command's own list repeats some of the app's, and doesn't say they are archived.
+    antigravity_db(&home.join("antigravity-cli"), &[("b", &uri(&archived), "Old task", 0), ("d", &uri(&second), "From the terminal", 0)]);
+    f.cfg.antigravity_dir = Some(home.clone());
+
+    let r = f.scan();
+    assert_eq!(r.scope.antigravity.state, "read");
+    assert_eq!((r.scope.antigravity.threads, r.scope.antigravity.open), (4, 3));
+    let w = find(&r, &open);
+    assert!(!w.removable && w.source == "antigravity");
+    assert!(w.blockers.iter().any(|b| b.contains("Fix the parser")), "{:?}", w.blockers);
+    assert!(w.holders.iter().any(|h| h.who == "Antigravity"), "{:?}", w.holders);
+    assert!(!find(&r, &second).removable);
+    assert!(find(&r, &archived).removable, "{:?}", find(&r, &archived).blockers);
+
+    // One of the lists can't be read: what it would have said isn't known.
+    fs::write(home.join("antigravity-cli/conversation_summaries.db"), "not a database").unwrap();
+    let r = f.scan();
+    assert_eq!(r.scope.antigravity.state, "unreadable");
+    assert!(!find(&r, &archived).removable);
+}
+
 #[test]
 fn everyone_who_depends_on_a_worktree_is_named_and_done_is_told_from_working() {
     let mut f = fx();

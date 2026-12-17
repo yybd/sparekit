@@ -13,12 +13,17 @@ use std::process::Command;
 #[derive(Default)]
 pub struct Owners {
     table: HashMap<i32, (i32, String)>,
+    /// Agents that run inside a runtime, which `table` knows only as `node`.
+    scripts: HashMap<i32, &'static str>,
 }
 
 impl Owners {
     pub fn load() -> Self {
         let out = Command::new("ps").args(["-axo", "pid=,ppid=,comm="]).env("LC_ALL", "C").output();
-        Self::parse(&out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default())
+        let mut all = Self::parse(&out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default());
+        let out = Command::new("ps").args(["-axwwo", "pid=,command="]).env("LC_ALL", "C").output();
+        all.read_scripts(&out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default());
+        all
     }
 
     pub fn parse(text: &str) -> Self {
@@ -31,7 +36,19 @@ impl Owners {
             let Some(ppid) = it.next().and_then(|p| p.parse::<i32>().ok()) else { continue };
             table.insert(pid, (ppid, it.next().unwrap_or("").trim().to_string()));
         }
-        Self { table }
+        Self { table, ..Default::default() }
+    }
+
+    fn read_scripts(&mut self, text: &str) {
+        for l in text.lines() {
+            let Some((pid, cmd)) = l.trim_start().split_once(' ') else { continue };
+            let Some((pid, (_, exe))) = pid.parse().ok().and_then(|p: i32| Some((p, self.table.get(&p)?))) else { continue };
+            let args = cmd.trim_start();
+            let args = args.strip_prefix(exe.as_str()).unwrap_or_else(|| args.split_once(' ').map_or("", |a| a.1));
+            if let Some(a) = script_agent(exe, args.split_whitespace()) {
+                self.scripts.insert(pid, a);
+            }
+        }
     }
 
     /// The agent or app `pid` runs under: itself or its nearest ancestor that is one.
@@ -39,7 +56,7 @@ impl Owners {
         let mut at = pid;
         for _ in 0..40 {
             let (ppid, comm) = self.table.get(&at)?;
-            if let Some(n) = name(comm) {
+            if let Some(n) = self.scripts.get(&at).map(|a| a.to_string()).or_else(|| name(comm)) {
                 return Some(n);
             }
             if *ppid <= 1 {
@@ -61,8 +78,40 @@ pub fn cli_agent(comm: &str) -> Option<&'static str> {
         "opencode" => "opencode",
         "amp" => "Amp",
         "cursor-agent" => "Cursor",
+        "agy" => "Antigravity",
+        "copilot" => "GitHub Copilot CLI",
+        // What runs the agents of Antigravity's own window. Other editors have one of this name.
+        n if n.starts_with("language_server") && comm.contains("/Antigravity") => "Antigravity",
         _ => return None,
     })
+}
+
+/// An agent that is a script: the process is `node` or `python`, and the agent's name is in
+/// the first thing it was given to run.
+fn script_agent<'a>(exe: &str, mut args: impl Iterator<Item = &'a str>) -> Option<&'static str> {
+    let run = exe.rsplit('/').next().unwrap_or(exe);
+    if !matches!(run, "node" | "bun" | "deno") && !run.to_lowercase().starts_with("python") {
+        return None;
+    }
+    let script = args.find(|a| !a.starts_with('-'))?;
+    let package = |p: &str| script.contains(&format!("/node_modules/{p}/"));
+    cli_agent(script).or_else(|| {
+        [
+            ("@google/gemini-cli", "Gemini CLI"),
+            ("@openai/codex", "Codex"),
+            ("@anthropic-ai/claude-code", "Claude Code"),
+            ("@github/copilot", "GitHub Copilot CLI"),
+            ("@sourcegraph/amp", "Amp"),
+        ]
+        .into_iter()
+        .find(|(p, _)| package(p))
+        .map(|x| x.1)
+    })
+}
+
+/// The agent a process is, by its program or by the script it runs.
+pub fn agent(exe: &str, args: &[String]) -> Option<&'static str> {
+    cli_agent(exe).or_else(|| script_agent(exe, args.iter().map(String::as_str)))
 }
 
 /// Command-line agents by program name, then the app a program is inside.
@@ -145,10 +194,10 @@ pub fn of(ctx: &Ctx, owners: &Owners, dir: &Path) -> Vec<Holder> {
             more: 0,
         });
     }
-    for th in ctx.hosts.codex_threads.iter().filter(|t| t.cwd.starts_with(dir)) {
+    for th in ctx.hosts.threads.iter().filter(|t| t.cwd.starts_with(dir)) {
         let days = th.updated_secs.map(days_ago);
         out.push(Holder {
-            who: "Codex".into(),
+            who: if th.agent == "codex" { "Codex" } else { "Antigravity" }.into(),
             what: "thread".into(),
             state: record_state(false, days),
             detail: (!th.title.is_empty()).then(|| th.title.clone()),
@@ -270,5 +319,25 @@ mod tests {
         assert_eq!(mixed_en(&hs).unwrap(), "Codex is done here, but Cursor is still at work in the same folder.");
         assert!(mixed_en(&[h("Codex", "quiet")]).is_none());
         assert!(mixed_en(&[h("Codex", "quiet"), h("Codex", "working")]).is_none(), "one agent isn't two");
+    }
+
+    /// Gemini CLI and Aider run inside `node` and `python`, and Antigravity has programs of
+    /// three kinds. A script that only mentions an agent isn't one.
+    #[test]
+    fn agents_are_known_by_program_and_by_script() {
+        let a = |exe: &str, args: &str| agent(exe, &args.split_whitespace().map(String::from).collect::<Vec<_>>());
+        assert_eq!(a("node", "--no-warnings /opt/homebrew/bin/gemini -m x"), Some("Gemini CLI"));
+        assert_eq!(a("/usr/local/bin/node", "/x/node_modules/@google/gemini-cli/dist/index.js"), Some("Gemini CLI"));
+        assert_eq!(a("/x/Python.app/Contents/MacOS/Python", "/x/bin/aider"), Some("Aider"));
+        assert_eq!(a("/Users/me/.local/bin/agy", ""), Some("Antigravity"));
+        assert_eq!(a("/Applications/Antigravity.app/Contents/Resources/bin/language_server", "--x"), Some("Antigravity"));
+        assert_eq!(a("/Applications/Other.app/Contents/Resources/bin/language_server", ""), None);
+        assert_eq!(a("node", "server.js /opt/homebrew/bin/gemini"), None);
+        assert_eq!(a("node", "/x/node_modules/vite/bin/vite.js"), None);
+        assert_eq!(a("/usr/bin/tail", "/opt/homebrew/bin/gemini"), None);
+
+        let mut o = Owners::parse("10 1 /Applications/iTerm.app/Contents/MacOS/iTerm2\n20 10 node\n30 20 /bin/zsh\n");
+        o.read_scripts("   10 /Applications/iTerm.app/Contents/MacOS/iTerm2\n   20 node /opt/homebrew/bin/gemini\n   30 /bin/zsh -c x\n");
+        assert_eq!(o.of(30).as_deref(), Some("Gemini CLI"));
     }
 }

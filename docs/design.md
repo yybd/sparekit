@@ -24,7 +24,7 @@ to this user only): `last-scan.json`, `log.jsonl`,
 ## Modules, in order
 
 1. **Agent worktrees** (v0): `<repo>/.claude/worktrees/*`, `~/.cursor/worktrees`,
-   `~/.codex/worktrees`, and any worktree that `git worktree list` reports under a scan root.
+   `~/.codex/worktrees`, `~/.gemini/antigravity/worktrees`, and any worktree that `git worktree list` reports under a scan root.
 2. **Simulators, emulators and VMs**: iOS simulators and runtimes, Android emulators and
    system images, and VM disks (Colima, Lima, Docker Desktop, OrbStack, Podman, Parallels, UTM). These are
    the largest items that general cleaners only flag. See below.
@@ -190,7 +190,8 @@ user's (a draft, a download), so removing it is never shown as "nothing of yours
 ## Sessions and their memory
 
 A scan lists every agent session that is running (Claude Code by its own session
-records, other command-line agents by program name) with the memory it and everything it
+records, the others by program name, or by the script when the program is `node` or
+`python`, as with Gemini CLI and Aider) with the memory it and everything it
 started hold, and the largest things it started that still run. A session is never a
 forgotten process, and until 2026-12-17 sparekit stopped none. The owner then approved one
 case, and nothing wider: a person may stop a **quiet** session of the Claude app. All of
@@ -216,8 +217,8 @@ That a session stopped this way goes on with its whole conversation was checked 
 Code 2.1.325 and a local stand-in for the API: after SIGTERM while idle, `--resume` kept the
 session's id and sent every earlier message.
 
-Other agents are shown and no more. Codex serves all its threads from one process, and
-neither it nor the command-line agents keep a record sparekit can read of when a session
+Other agents are shown and no more. Codex and Antigravity serve all their conversations from
+one process, and neither they nor the command-line agents keep a record sparekit can read of when a session
 last worked.
 
 ## Four answers, two ways in
@@ -280,7 +281,7 @@ Two agents often share one checkout, and one of them finishing says nothing abou
 other. Every worktree, and every build folder by its checkout, carries `holders`: each
 process whose working folder is inside it, named by the nearest agent or app above it in
 the process tree (Cursor, Claude Code, Codex, Terminal…), each Claude desktop session that
-leases it and each open Codex thread in it. A holder is working (a process is there now),
+leases it and each open Codex thread or Antigravity conversation in it. A holder is working (a process is there now),
 open (a session record active today), quiet (an open record, no process, not active
 today) or finished (archived). When one agent is quiet or finished and another is at
 work, the page and `explain` say so in one line.
@@ -289,6 +290,19 @@ The list explains; it decides nothing. What keeps a folder is still the rules ab
 they are stricter: any process in a checkout keeps its build folders, whoever owns it.
 Agents with no record sparekit reads (Cursor, Windsurf) appear only while they have a
 process in the folder.
+
+What sparekit knows of each agent:
+
+| agent | running sessions | conversations that hold a worktree | stopping a quiet session |
+|---|---|---|---|
+| Claude Code, Claude app | yes, with their state | yes | a person, in the app |
+| Codex | yes | yes (`state_<n>.sqlite`) | no record says it is quiet |
+| Antigravity, `agy` | yes | yes (`conversation_summaries.db`) | no record says it is quiet |
+| Antigravity IDE | yes | no list of its own: the recency rule | no |
+| Gemini CLI, Aider, opencode, Amp, Copilot CLI, `cursor-agent` | yes | the recency rule | no |
+
+An agent's shell command left behind is recognized only for Claude Code: the others' look
+like any other `zsh -c`, so they aren't offered.
 
 ## Each kind explains itself
 

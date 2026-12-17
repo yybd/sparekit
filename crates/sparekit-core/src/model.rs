@@ -117,8 +117,8 @@ fn is_zero(n: &u32) -> bool {
 /// Why a worktree counts as held by an agent session even though no process is in it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Hold {
-    /// `claude-desktop` (a lease in the app's own registry), `codex` (an open Codex thread
-    /// works in it) or `recent` (the fallback rule).
+    /// `claude-desktop` (a lease in the app's own registry), `codex` or `antigravity`
+    /// (an open conversation there works in it) or `recent` (the fallback rule).
     pub by: String,
     pub detail: String,
     /// The session's title (claude-desktop).
@@ -145,7 +145,8 @@ pub struct Worktree {
     pub path: PathBuf,
     /// The main worktree of the repo this one belongs to.
     pub repo: PathBuf,
-    /// Who made it, as far as sparekit can tell: claude-desktop, claude, cursor, codex, git.
+    /// Who made it, as far as sparekit can tell: claude-desktop, claude, cursor, codex,
+    /// antigravity, git.
     pub source: String,
     pub branch: Option<String>,
     pub head: String,
@@ -317,7 +318,8 @@ pub struct DesktopRegistry {
     pub open: usize,
 }
 
-/// Codex's thread list: which folder each thread works in, and whether it is archived.
+/// An agent's list of conversations (Codex, Antigravity): which folder each one works in, and
+/// whether it is archived.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct CodexRecord {
     /// read, absent, unreadable or off.
@@ -334,6 +336,8 @@ pub struct Scope {
     pub desktop: DesktopRegistry,
     #[serde(default)]
     pub codex: CodexRecord,
+    #[serde(default)]
+    pub antigravity: CodexRecord,
     /// `~/.claude/sessions` and how many sessions are running, when it was read.
     pub claude_sessions_dir: Option<PathBuf>,
     pub claude_sessions_running: usize,

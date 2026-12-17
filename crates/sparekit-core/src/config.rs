@@ -14,7 +14,10 @@ pub struct Config {
     /// Codex's data folder (`~/.codex`). Its `state_<n>.sqlite` lists each thread's folder
     /// and whether it is archived.
     pub codex_dir: Option<PathBuf>,
-    /// Folders where agents keep worktrees outside the repo (Cursor, Codex).
+    /// Antigravity's data folder (`~/.gemini`). Each `conversation_summaries.db` under it
+    /// lists the folders its conversations work in.
+    pub antigravity_dir: Option<PathBuf>,
+    /// Folders where agents keep worktrees outside the repo (Cursor, Codex, Antigravity).
     pub agent_dirs: Vec<(String, PathBuf)>,
     /// A worktree no host record covers counts as held if it was touched this recently, and
     /// so does a scratch folder. 0 turns the rule off (tests only).
@@ -121,9 +124,11 @@ impl Config {
             claude_desktop_dir: Some(home.join("Library/Application Support/Claude")),
             claude_sessions_dir: Some(home.join(".claude/sessions")),
             codex_dir: Some(home.join(".codex")),
+            antigravity_dir: Some(home.join(".gemini")),
             agent_dirs: vec![
                 ("cursor".into(), home.join(".cursor/worktrees")),
                 ("codex".into(), home.join(".codex/worktrees")),
+                ("antigravity".into(), home.join(".gemini/antigravity/worktrees")),
             ],
             recent_days: 7,
             device_days: 7,
@@ -265,6 +270,7 @@ impl Config {
             claude_desktop_dir: None,
             claude_sessions_dir: None,
             codex_dir: None,
+            antigravity_dir: None,
             agent_dirs: vec![],
             recent_days: 0,
             device_days: 0,

@@ -432,12 +432,15 @@ function procText(p) {
   if (p.kind === "open-file") return t("b_openFile", { cmd: p.command, pid: p.pid });
   return t("b_proc", { cmd: p.command, pid: p.pid });
 }
+// Agents that list their conversations by folder.
+const CHATS = { codex: "Codex", antigravity: "Antigravity" };
+
 function heldText(w) {
   if (!w.held) return null;
   if (w.held.by === "recent") return t("b_heldRecent", { d: w.held.days ?? "?", limit: data.report.recent_days });
   // Quiet sessions say what would free them. How long doesn't change the rule.
-  if (w.held.days >= 7 && w.held.session) return t(w.held.by === "codex" ? "b_quietCodex" : "b_quietDesktop", { s: w.held.session, d: w.held.days });
-  if (w.held.by === "codex") return t(w.held.days != null ? "b_heldCodex" : "b_heldCodexNoDays", { s: w.held.session, d: w.held.days });
+  if (w.held.days >= 7 && w.held.session) return t(CHATS[w.held.by] ? "b_quiet" + CHATS[w.held.by] : "b_quietDesktop", { s: w.held.session, d: w.held.days });
+  if (CHATS[w.held.by]) return t("b_held" + CHATS[w.held.by] + (w.held.days != null ? "" : "NoDays"), { s: w.held.session, d: w.held.days });
   if (w.held.session) return t(w.held.days != null ? "b_heldDesktop" : "b_heldDesktopNoDays", { s: w.held.session, d: w.held.days });
   return w.held.detail;
 }
@@ -479,7 +482,10 @@ function sources(r) {
   const out = [t("s_roots", { roots: s.roots.map(tilde).join(", ") })];
   for (const a of s.agent_dirs) out.push(t(a.found ? "s_agentFound" : "s_agentMissing", { name: a.name, path: tilde(a.path) }));
   if (s.desktop && s.desktop.state && s.desktop.state !== "off") out.push(t("s_desktop_" + s.desktop.state, { path: tilde(s.desktop.path || ""), leased: s.desktop.leased, open: s.desktop.open }));
-  if (s.codex && s.codex.state && s.codex.state !== "off") out.push(t("s_codex_" + s.codex.state, { path: tilde(s.codex.path || ""), n: s.codex.threads, open: s.codex.open }));
+  for (const k of Object.keys(CHATS)) {
+    const c = s[k];
+    if (c && c.state && c.state !== "off") out.push(t("s_" + k + "_" + c.state, { path: tilde(c.path || ""), n: c.threads, open: c.open }));
+  }
   if (s.claude_sessions_dir) out.push(t("s_sessions", { path: tilde(s.claude_sessions_dir), n: s.claude_sessions_running }));
   out.push(s.processes_checked == null ? t("s_lsofFail") : t("s_lsof", { n: s.processes_checked }));
   if (s.recent_days > 0) out.push(t("s_recent", { d: s.recent_days }));

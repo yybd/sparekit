@@ -328,7 +328,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
         if named.iter().any(|c| c.pid == p.pid) {
             return Some("Claude Code");
         }
-        crate::holders::cli_agent(&p.exe)
+        crate::holders::agent(&p.exe, &p.args)
     };
     let mut out = Vec::new();
     for p in procs.iter().filter(|p| p.uid == uid) {
@@ -357,7 +357,8 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
             .find(|c| c.pid == p.pid)
             .map(|c| c.cwd.clone())
             .or_else(|| dirs.iter().find(|d| d.pid == p.pid).map(|d| d.cwd.clone()))
-            .filter(|c| c != Path::new("/"));
+            // An app's own folder isn't a project someone works on.
+            .filter(|c| c != Path::new("/") && !c.starts_with("/Applications"));
         let record = named.iter().find(|c| c.pid == p.pid);
         let sid = record.and_then(|c| c.session_id.as_deref()).unwrap_or_default();
         let back = Back { saved: conversation_saved(cfg, sid), in_app: open.contains(sid) };
@@ -417,6 +418,10 @@ const WITH_IT: u64 = 180;
 /// tool, a dev server, or anything that began well after it and isn't an MCP server.
 fn asked_to_run(root: &P, c: &P) -> bool {
     if c.args.iter().any(|a| a.contains("/shell-snapshots/")) {
+        return true;
+    }
+    // Another agent it was told to run, however early.
+    if crate::holders::agent(&c.exe, &c.args).is_some_and(|a| a != "Claude Code") {
         return true;
     }
     // Claude Code's own look at a repo's history, which it runs with this and a user doesn't.
@@ -539,8 +544,9 @@ fn judge(s: &Snapshot, min_hours: u64) -> Vec<Item> {
         if all.iter().any(|x| x.pid == s.me) {
             no(f("proc_self"));
         }
-        if let Some(x) = all.iter().find(|x| crate::holders::cli_agent(&x.exe).is_some()) {
-            no(Fact::new("proc_agent_inside", &[("command", program(x).into()), ("pid", x.pid.to_string())]));
+        if let Some((x, agent)) = all.iter().find_map(|x| Some((x, crate::holders::agent(&x.exe, &x.args)?))) {
+            let command = if RUNTIMES.contains(&program(x)) { agent } else { program(x) };
+            no(Fact::new("proc_agent_inside", &[("command", command.into()), ("pid", x.pid.to_string())]));
         }
         let hours = p.elapsed / 3600;
         if hours < min_hours {
