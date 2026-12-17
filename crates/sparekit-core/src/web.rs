@@ -337,7 +337,7 @@ fn handle(
     }
     match (method, path) {
         // The key is in the page itself: another site can load this page but never read it.
-        ("GET", "/") => respond(&mut s, "200 OK", "text/html; charset=utf-8", &PAGE.replace(LANGS_MARK, crate::words::for_page()).replace(KEY_MARK, doer.key.as_deref().unwrap_or(""))),
+        ("GET", "/") => respond(&mut s, "200 OK", "text/html; charset=utf-8", PAGE.replace(LANGS_MARK, crate::words::for_page()).replace(KEY_MARK, doer.key.as_deref().unwrap_or(""))),
         ("GET", "/icon.png") => respond(&mut s, "200 OK", "image/png", ICON),
         // The page asks for a removal, a stop, a restore or a change of a rule. It must be this process's own
         // page (the key, and no foreign origin), and even then nothing happens before the
@@ -412,7 +412,7 @@ fn handle(
                 "history": crate::proof::history(&Config::isolated(state.dir().to_path_buf())).unwrap_or_default(),
             });
             drop(st);
-            respond(&mut s, "200 OK", "application/json", &body.to_string())
+            respond(&mut s, "200 OK", "application/json", body.to_string())
         }
         // The custom header forces a CORS preflight, which this server never grants,
         // so no other web page can trigger a scan.
