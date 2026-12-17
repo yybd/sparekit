@@ -15,6 +15,7 @@ mod discover;
 mod git;
 mod hosts;
 mod items;
+mod list;
 mod local_files;
 mod memory;
 mod model;

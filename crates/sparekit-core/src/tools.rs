@@ -8,7 +8,7 @@
 use crate::caches::{recent, trash, Ctx};
 use crate::model::{AgentDir, CacheScope, Fact, Item};
 use crate::size::is_build_dir;
-use crate::util::{id_for, newest_mtime, tilde};
+use crate::util::{each, id_for, newest_mtime, tilde};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::fs;
@@ -93,14 +93,11 @@ fn ndks(ctx: &Ctx, dir: &Path, repos: &[PathBuf]) -> Vec<Item> {
     if found.is_empty() {
         return vec![];
     }
-    let uses: Vec<(String, NdkUse)> = repos
-        .iter()
-        .map(|r| {
-            let mut u = NdkUse::default();
-            gradle(r, 5, &mut u);
-            (r.file_name().unwrap_or_default().to_string_lossy().into_owned(), u)
-        })
-        .collect();
+    let uses: Vec<(String, NdkUse)> = each(repos, |r| {
+        let mut u = NdkUse::default();
+        gradle(r, 5, &mut u);
+        (r.file_name().unwrap_or_default().to_string_lossy().into_owned(), u)
+    });
     let unclear: Vec<String> =
         uses.iter().filter(|(_, u)| u.native && u.versions.is_empty()).map(|(n, _)| n.clone()).collect();
     let newest = found.iter().max_by_key(|(n, _)| version(n)).map(|(n, _)| n.clone());
@@ -228,15 +225,15 @@ fn toolchains(ctx: &Ctx, home: &Path, repos: &[PathBuf]) -> Vec<Item> {
     let found = subdirs(&home.join("toolchains"));
     let settings = fs::read_to_string(home.join("settings.toml")).unwrap_or_default();
     let (default, overrides) = rust_settings(&settings);
-    let asked: Vec<(String, String)> = repos
-        .iter()
-        .flat_map(|r| {
-            let mut v = Vec::new();
-            channels(r, 3, &mut v);
-            let n = r.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            v.into_iter().map(move |c| (c, n.clone()))
-        })
-        .collect();
+    let asked: Vec<(String, String)> = each(repos, |r| {
+        let mut v = Vec::new();
+        channels(r, 3, &mut v);
+        let n = r.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        v.into_iter().map(|c| (c, n.clone())).collect::<Vec<_>>()
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     found
         .into_iter()
         .map(|(n, p)| {

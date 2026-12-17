@@ -1108,7 +1108,7 @@ function holdersBox(box, hs, title) {
 
 const details = x => isWt(x) ? detail(x) : itemDetail(x);
 // What each way to use an id needs, kept out of the rows.
-function idLine(x) { return el("div", { class: "sub", style: "margin-top:10px" }, t("thId") + " ", ltr(x.id)); }
+function idLine(x) { return el("div", { class: "sub", style: "margin-top:10px" }, t("thId") + " ", ltr(x.id), x.sized_at && data.report.scanned_at - x.sized_at > 600 ? " · " + t("sizedAgo", { ago: ago(x.sized_at) }) : ""); }
 function itemDetail(i) {
   const box = el("div", { class: "detail" }), proc = i.kind.startsWith("proc-");
   if (i.path) box.append(el("div", { class: "sub", style: "margin-bottom:8px" }, ltr(tilde(i.path))));

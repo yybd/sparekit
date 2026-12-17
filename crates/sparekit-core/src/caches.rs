@@ -8,6 +8,7 @@ use crate::git;
 use crate::hosts::CwdProc;
 use crate::model::{AgentDir, CacheScope, Fact, Item};
 use crate::size::{is_build_dir, BUILD_DIRS};
+use crate::util::each;
 use crate::util::{canon, id_for, newest_mtime};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -99,12 +100,14 @@ pub fn discover(ctx: &Ctx, scope: &mut CacheScope) -> Vec<(Item, Option<PathBuf>
         if recent(ctx.now, repo_touched(repo), cfg.build_stale_days, "repo_recent").is_some() {
             scope.repos_recent += 1;
         }
+    }
+    let dirs = each(&repos, |repo| {
         let mut dirs = Vec::new();
         build_dirs(repo, BUILD_DEPTH, &mut dirs);
-        for d in dirs {
-            out.push((build_item(ctx, repo, &d), Some(d)));
-        }
-    }
+        dirs
+    });
+    let dirs: Vec<(&PathBuf, PathBuf)> = repos.iter().zip(dirs).flat_map(|(r, d)| d.into_iter().map(move |d| (r, d))).collect();
+    out.extend(each(&dirs, |(repo, d)| (build_item(ctx, repo, d), Some(d.clone()))));
     out.extend(crate::tools::discover(ctx, &repos, scope));
     for (tool, dir, cmd) in &cfg.cache_dirs {
         scope.cache_dirs.push(AgentDir { name: tool.clone(), path: dir.clone(), found: dir.is_dir() });

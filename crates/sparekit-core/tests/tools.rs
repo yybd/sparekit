@@ -253,6 +253,35 @@ fn old_claude_code_versions_go_and_the_one_in_use_stays() {
     assert_eq!(codes(get(&fx.scan(), "Claude Code 2.1.1")), ["version_unclear"]);
 }
 
+/// Walking what stays is most of a scan, and decides nothing: its size is taken from the last
+/// scan until it is used again. What can go is measured every time.
+#[test]
+fn what_stays_keeps_its_size_and_what_can_go_is_measured_again() {
+    let mut fx = fx();
+    for v in ["7.1", "8.1"] {
+        fx.put(&format!("dists/gradle-{v}-bin/x"), v);
+    }
+    fx.age();
+    fx.cfg.caches = true;
+    fx.cfg.gradle_dists = Some(fx.base.join("dists"));
+    let first = fx.scan();
+    let size = |s: &ScanReport, n: &str| get(s, n).size_bytes.unwrap();
+    let (old, top) = ("Gradle 7.1-bin", "Gradle 8.1-bin");
+    assert!(get(&first, old).removable && !get(&first, top).removable);
+    for v in ["7.1", "8.1"] {
+        fx.put(&format!("dists/gradle-{v}-bin/more"), &"x".repeat(100_000));
+    }
+    fx.age();
+    let second = fx.scan();
+    assert_eq!(size(&second, top), size(&first, top));
+    assert_eq!(get(&second, top).sized_at, get(&first, top).sized_at);
+    assert!(size(&second, old) >= size(&first, old) + 100_000);
+    assert!(get(&second, old).frees_bytes.unwrap() >= 100_000);
+    // It was used: measured again.
+    fx.put("dists/gradle-8.1-bin/again", "x");
+    assert!(size(&fx.scan(), top) >= size(&first, top) + 100_000);
+}
+
 #[test]
 fn a_browser_no_playwright_install_asks_for_goes() {
     let mut fx = fx();

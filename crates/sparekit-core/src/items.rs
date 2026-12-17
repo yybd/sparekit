@@ -12,7 +12,7 @@
 use crate::config::Config;
 use crate::model::{AgentDir, DeviceScope, Fact, Item};
 use crate::scan::frees_en;
-use crate::size::{measure, measure_all, Tree};
+use crate::size::{measure, measure_all, Known, Tree};
 use crate::util::{human, id_for, newest_mtime, now_secs, parse_iso, pid_alive, processes, tilde};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -53,7 +53,7 @@ fn item(kind: &str, key: &str) -> Item {
 }
 
 /// Look for everything this module knows. Sizes are measured when `cfg.measure_size`.
-pub fn discover(cfg: &Config) -> Found {
+pub fn discover(cfg: &Config, known: &Known) -> Found {
     let mut scope = DeviceScope {
         simctl: "off".into(),
         ..Default::default()
@@ -84,7 +84,7 @@ pub fn discover(cfg: &Config) -> Found {
         }
     }
     if !cfg.devices {
-        return finish(cfg, found, scope, notes, &Ok(vec![]));
+        return finish(cfg, known, found, scope, notes, &Ok(vec![]));
     }
     let ctx = Ctx {
         cfg,
@@ -134,7 +134,7 @@ pub fn discover(cfg: &Config) -> Found {
     }
 
     let procs = ctx.procs.clone();
-    finish(cfg, found, scope, notes, &procs)
+    finish(cfg, known, found, scope, notes, &procs)
 }
 
 fn can_go(it: &Item) -> bool {
@@ -143,6 +143,7 @@ fn can_go(it: &Item) -> bool {
 
 fn finish(
     cfg: &Config,
+    known: &Known,
     mut found: Vec<(Item, Option<PathBuf>)>,
     scope: DeviceScope,
     mut notes: Vec<String>,
@@ -151,9 +152,17 @@ fn finish(
     if cfg.measure_size {
         // Simulators and their runtimes come with a size, so they are walked only to tell
         // what removing them frees, and only when they can be removed.
+        for (it, _) in found.iter_mut().filter(|(it, p)| p.is_some() && !can_go(it)) {
+            if let Some(s) = known.of(&it.id, it.last_used) {
+                (it.size_bytes, it.sized_at) = (Some(s.bytes), Some(s.at));
+            }
+        }
         let paths: Vec<Option<Tree>> = found
             .iter()
             .map(|(it, p)| {
+                if it.sized_at.is_some() {
+                    return None;
+                }
                 let frees = can_go(it);
                 let path = p.clone().or_else(|| it.path.clone().filter(|_| frees))?;
                 Some(Tree { path, frees })
@@ -166,6 +175,7 @@ fn finish(
             let extra: Vec<_> = it.extra_paths.iter().map(|x| measure(x, can_go(it))).collect();
             if p.is_some() {
                 it.size_bytes = Some(m.bytes + extra.iter().map(|x| x.bytes).sum::<u64>());
+                it.sized_at = Some(now_secs());
             }
             it.frees_bytes = m.frees.map(|n| n + extra.iter().filter_map(|x| x.frees).sum::<u64>());
         }
@@ -219,7 +229,7 @@ pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
         return Some(it);
     }
     let cfg = Config { caches: false, ai: false, ..cfg };
-    discover(&cfg).items.into_iter().find(|i| i.id == old.id)
+    discover(&cfg, &Known::default()).items.into_iter().find(|i| i.id == old.id)
 }
 
 // ---------- iOS simulators ----------

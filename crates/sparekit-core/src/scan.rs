@@ -1,8 +1,8 @@
 use crate::classify::{classify, Ctx};
 use crate::config::Config;
 use crate::discover::discover;
-use crate::model::{ScanReport, Totals, Worktree};
-use crate::size::{measure_all, Tree};
+use crate::model::{Item, ScanReport, Totals, Worktree};
+use crate::size::{measure_all, Known, Tree};
 use crate::state::State;
 use crate::util::{canon, human, iso, now_secs, tilde};
 use std::path::PathBuf;
@@ -51,29 +51,48 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     let mut other_notes = notes.clone();
     other_notes.extend(discover_notes.iter().cloned());
     let ctx = Ctx::new(cfg);
-    let mut worktrees: Vec<Worktree> = found.iter().map(|f| classify(&ctx, f)).collect();
+    let now = now_secs();
+    let known = Known::load(cfg, now);
+    let mut worktrees: Vec<Worktree> = crate::util::each(&found, |f| classify(&ctx, f));
 
     if cfg.measure_size {
-        let paths: Vec<Tree> =
-            worktrees.iter().map(|w| Tree { path: w.path.clone(), frees: w.removable }).collect();
-        for (w, m) in worktrees.iter_mut().zip(measure_all(&paths)) {
+        let mut new: Vec<&mut Worktree> = Vec::new();
+        for w in worktrees.iter_mut() {
+            match known.of(&w.id, w.last_touched).filter(|_| !w.removable) {
+                Some(s) => (w.size_bytes, w.sized_at, w.parts) = (Some(s.bytes), Some(s.at), s.parts),
+                None => new.push(w),
+            }
+        }
+        let paths: Vec<Tree> = new.iter().map(|w| Tree { path: w.path.clone(), frees: w.removable }).collect();
+        for (w, m) in new.into_iter().zip(measure_all(&paths)) {
             w.size_bytes = Some(m.bytes);
+            w.sized_at = Some(now);
             w.frees_bytes = m.frees;
             w.parts = m.parts;
         }
     }
     worktrees.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.path.cmp(&b.path)));
-    let mut dev = crate::items::discover(&Config {
-        build_roots: good_roots.clone(),
-        ..cfg.clone()
-    });
+    let mut dev = crate::items::discover(
+        &Config {
+            build_roots: good_roots.clone(),
+            ..cfg.clone()
+        },
+        &known,
+    );
 
     let mut builds = crate::worktree_builds::discover(cfg, &worktrees);
     if cfg.measure_size {
-        let paths: Vec<Tree> =
-            builds.iter().map(|(i, p)| Tree { path: p.clone(), frees: i.blockers.is_empty() }).collect();
-        for ((it, _), m) in builds.iter_mut().zip(measure_all(&paths)) {
+        let mut new: Vec<&mut (Item, PathBuf)> = Vec::new();
+        for b in builds.iter_mut() {
+            match known.of(&b.0.id, b.0.last_used).filter(|_| !b.0.blockers.is_empty()) {
+                Some(s) => (b.0.size_bytes, b.0.sized_at) = (Some(s.bytes), Some(s.at)),
+                None => new.push(b),
+            }
+        }
+        let paths: Vec<Tree> = new.iter().map(|(i, p)| Tree { path: p.clone(), frees: i.blockers.is_empty() }).collect();
+        for ((it, _), m) in new.into_iter().zip(measure_all(&paths)) {
             it.size_bytes = Some(m.bytes);
+            it.sized_at = Some(now);
             it.frees_bytes = m.frees;
         }
         builds.retain(|(i, _)| i.size_bytes.unwrap_or(0) >= cfg.min_build_bytes);

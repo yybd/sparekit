@@ -340,6 +340,7 @@
     "justNow": "الآن",
     "minAgo": "منذ {n} د",
     "hAgo": "منذ {n} س",
+    "sizedAgo": "قيس الحجم {ago}",
     "dAgo": "منذ {n} يومًا",
     "ramUsed": "ذاكرة RAM المستخدمة",
     "ramComp": "المضغوط منها",

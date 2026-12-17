@@ -37,16 +37,25 @@ pub fn discover(ctx: &Ctx, repos: &[PathBuf], mut look: impl FnMut(&str, Option<
     let node: Vec<_> = cfg.node_dirs.iter().filter_map(|(t, d)| Some((t.clone(), look(t, Some(d.clone()))?))).collect();
     let mut asks = Asks::default();
     if gradle.is_some() || platforms.is_some() || tools.is_some() || !node.is_empty() {
-        for r in repos {
+        let each_repo = crate::util::each(repos, |r| {
             let name = r.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let (mut android, api, tools) = (false, asks.api.len(), asks.build_tools.len());
-            read(r, 5, &name, &mut asks, &mut android);
-            if android && asks.build_tools.len() == tools {
-                asks.tools_unclear.insert(name.clone());
+            let (mut one, mut android) = (Asks::default(), false);
+            read(r, 5, &name, &mut one, &mut android);
+            if android && one.build_tools.is_empty() {
+                one.tools_unclear.insert(name.clone());
             }
-            if android && asks.api.len() == api {
-                asks.api_unclear.insert(name);
+            if android && one.api.is_empty() {
+                one.api_unclear.insert(name);
             }
+            one
+        });
+        for a in each_repo {
+            asks.gradle.extend(a.gradle);
+            asks.api.extend(a.api);
+            asks.build_tools.extend(a.build_tools);
+            asks.api_unclear.extend(a.api_unclear);
+            asks.tools_unclear.extend(a.tools_unclear);
+            asks.node.extend(a.node);
         }
     }
     let mut out = Vec::new();

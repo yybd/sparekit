@@ -340,6 +340,7 @@
     "justNow": "たった今",
     "minAgo": "{n} 分前",
     "hAgo": "{n} 時間前",
+    "sizedAgo": "サイズの計測：{ago}",
     "dAgo": "{n} 日前",
     "ramUsed": "使用中のメモリ",
     "ramComp": "うち圧縮",

@@ -340,6 +340,7 @@
     "justNow": "刚刚",
     "minAgo": "{n} 分钟前",
     "hAgo": "{n} 小时前",
+    "sizedAgo": "大小测量于{ago}",
     "dAgo": "{n} 天前",
     "ramUsed": "已用内存",
     "ramComp": "其中已压缩",

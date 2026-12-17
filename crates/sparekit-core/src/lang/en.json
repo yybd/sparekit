@@ -340,6 +340,7 @@
     "justNow": "just now",
     "minAgo": "{n} min ago",
     "hAgo": "{n} h ago",
+    "sizedAgo": "size measured {ago}",
     "dAgo": "{n} days ago",
     "ramUsed": "RAM in use",
     "ramComp": "Of it, compressed",

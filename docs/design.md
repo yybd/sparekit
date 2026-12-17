@@ -460,9 +460,19 @@ The app crate stays out of the workspace's `default-members`, so `cargo build` a
 
 ### Scans on a timer
 
-A full scan of the test Mac takes 70 to 85 seconds, almost all of it system time spent
-walking build folders. Every 5 minutes, that is about a quarter of a core all day, which
-is fine for a page someone is watching and wrong for an app that is always there. So:
+Almost all of a scan is system time spent walking trees. Three things keep it short:
+
+- **One call for many files** (`list.rs`): `getattrlistbulk` gives the name, size, age, links
+  and unshared bytes of a folder's files together. When it doesn't answer for every entry,
+  the folder is read the slow way, with the same answers; a test compares the two.
+- **What stays keeps its size for 6 hours**, as long as nobody used it since. Its size
+  decides nothing. What can go is measured in every scan, and every check that decides
+  whether something can go runs in every scan. The details of an item say when an older size was measured.
+- Worktrees, repos and build folders are checked several at a time.
+
+On the test Mac (538 items) that is a minute or two for the first scan and under a minute
+after it. Every 5 minutes is fine for a page someone is watching and wrong for an app that
+is always there. So:
 
 - every **5 minutes while the window is open**, as today;
 - every **hour when only the menu bar item is there**;

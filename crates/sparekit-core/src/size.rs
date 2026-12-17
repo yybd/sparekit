@@ -2,6 +2,9 @@
 
 use crate::model::Part;
 use std::collections::HashMap;
+use crate::config::Config;
+use crate::list::{list, Entry};
+use crate::state::State;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -122,12 +125,13 @@ struct Frees {
 }
 
 impl Frees {
-    fn add(&mut self, path: &Path, m: &fs::Metadata) {
-        let blocks = m.blocks() * 512;
-        if blocks == 0 || !m.is_file() {
+    /// `path` is asked only when the listing didn't say how much of the file is its own.
+    fn add(&mut self, path: impl FnOnce() -> PathBuf, m: &Entry) {
+        let blocks = m.bytes;
+        if blocks == 0 || !m.is_file {
             return;
         }
-        if let Some((left, bytes)) = self.links.get_mut(&m.ino()) {
+        if let Some((left, bytes)) = self.links.get_mut(&m.ino) {
             *left = left.saturating_sub(1);
             // The last link: deleting the tree deletes the file itself.
             if *left == 0 {
@@ -135,7 +139,7 @@ impl Frees {
             }
             return;
         }
-        let private = match private_bytes(path) {
+        let private = match m.private.or_else(|| private_bytes(&path())) {
             Some(n) => {
                 self.answered = true;
                 n.min(blocks)
@@ -145,8 +149,8 @@ impl Frees {
                 0
             }
         };
-        if m.nlink() > 1 {
-            self.links.insert(m.ino(), (m.nlink() - 1, private));
+        if m.links > 1 {
+            self.links.insert(m.ino, (m.links - 1, private));
         } else {
             self.bytes += private;
         }
@@ -163,40 +167,48 @@ impl Frees {
 pub fn measure(root: &Path, want_frees: bool) -> Measured {
     let Ok(meta) = fs::symlink_metadata(root) else { return Measured::default() };
     let mut frees = want_frees.then(Frees::default);
-    if let Some(f) = &mut frees {
-        f.add(root, &meta);
-    }
     let dev = meta.dev();
+    if let Some(f) = &mut frees {
+        let file = Entry {
+            name: Default::default(),
+            is_dir: meta.is_dir(),
+            is_file: meta.is_file(),
+            mount: false,
+            dev,
+            ino: meta.ino(),
+            links: meta.nlink(),
+            bytes: meta.blocks() * 512,
+            modified: None,
+            private: None,
+        };
+        f.add(|| root.to_path_buf(), &file);
+    }
     let mut seen = std::collections::HashSet::new();
     let mut buckets: HashMap<&'static str, u64> = HashMap::new();
     let mut total = meta.blocks() * 512;
     *buckets.entry(OTHER).or_default() += total;
-    let mut stack: Vec<(PathBuf, &'static str)> = vec![(root.to_path_buf(), OTHER)];
+    let mut stack: Vec<(PathBuf, &'static str)> = if meta.is_dir() { vec![(root.to_path_buf(), OTHER)] } else { vec![] };
     while let Some((dir, bucket)) = stack.pop() {
-        let Ok(rd) = fs::read_dir(&dir) else { continue };
-        for e in rd.flatten() {
-            let Ok(m) = e.metadata() else { continue };
-            if m.dev() != dev {
+        for e in list(&dir, want_frees) {
+            if e.mount || e.dev != dev {
                 continue;
             }
             if let Some(f) = &mut frees {
-                f.add(&e.path(), &m);
+                f.add(|| dir.join(&e.name), &e);
             }
-            if !m.is_dir() && m.nlink() > 1 && !seen.insert(m.ino()) {
+            if !e.is_dir && e.links > 1 && !seen.insert(e.ino) {
                 continue;
             }
             let mut b = bucket;
-            if m.is_dir() && bucket == OTHER {
-                let name = e.file_name();
-                if let Some((n, _)) = BUILD_DIRS.iter().find(|(n, _)| name == **n) {
+            if e.is_dir && bucket == OTHER {
+                if let Some((n, _)) = BUILD_DIRS.iter().find(|(n, _)| e.name == **n) {
                     b = n;
                 }
             }
-            let n = m.blocks() * 512;
-            total += n;
-            *buckets.entry(b).or_default() += n;
-            if m.is_dir() {
-                stack.push((e.path(), b));
+            total += e.bytes;
+            *buckets.entry(b).or_default() += e.bytes;
+            if e.is_dir {
+                stack.push((dir.join(&e.name), b));
             }
         }
     }
@@ -215,6 +227,54 @@ pub fn measure(root: &Path, want_frees: bool) -> Measured {
         .collect();
     parts.sort_by(|a, b| b.bytes.cmp(&a.bytes));
     Measured { bytes: total, frees: frees.and_then(|f| f.total()), parts }
+}
+
+/// How long the size of something that stays is taken from the last scan.
+pub const KEEP_SIZE_SECS: u64 = 6 * 3600;
+
+#[derive(Clone)]
+pub struct Sized {
+    pub bytes: u64,
+    pub at: u64,
+    pub parts: Vec<Part>,
+    used: Option<u64>,
+}
+
+/// The sizes the last scan measured. Walking every tree is most of a scan's work, and the
+/// size of what stays decides nothing, so it is measured again only when the thing was used
+/// since, or after some hours. What can be removed is measured in every scan.
+#[derive(Default)]
+pub struct Known {
+    now: u64,
+    sizes: HashMap<String, Sized>,
+}
+
+impl Known {
+    pub fn load(cfg: &Config, now: u64) -> Self {
+        let Some(last) = cfg.measure_size.then(|| State::new(&cfg.state_dir).load_scan().ok()).flatten() else {
+            return Self::default();
+        };
+        let mut sizes = HashMap::new();
+        for w in last.worktrees {
+            if let (Some(bytes), Some(at)) = (w.size_bytes, w.sized_at) {
+                sizes.insert(w.id, Sized { bytes, at, parts: w.parts, used: w.last_touched });
+            }
+        }
+        for i in last.items {
+            if let (Some(bytes), Some(at)) = (i.size_bytes, i.sized_at) {
+                sizes.insert(i.id, Sized { bytes, at, parts: vec![], used: i.last_used });
+            }
+        }
+        Self { now, sizes }
+    }
+
+    /// The size of something that stays, if nobody used it since it was measured.
+    pub fn of(&self, id: &str, used: Option<u64>) -> Option<Sized> {
+        let s = self.sizes.get(id)?;
+        // A time ahead of the clock is no measure of age.
+        let fresh = self.now.checked_sub(s.at)? < KEEP_SIZE_SECS;
+        (fresh && s.used == used).then(|| s.clone())
+    }
 }
 
 /// Sizes of many trees, several at a time.

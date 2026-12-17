@@ -45,6 +45,15 @@ fn newest(p: &Path) -> Option<u64> {
         if !m.is_dir() {
             continue;
         }
+        if let Some(all) = crate::list::in_full(&d, false) {
+            for e in all {
+                newest = newest.max(e.modified.unwrap_or(0));
+                if e.is_dir {
+                    stack.push(d.join(e.name));
+                }
+            }
+            continue;
+        }
         for e in fs::read_dir(&d).ok()? {
             let e = e.ok()?;
             if e.file_type().ok()?.is_dir() {
@@ -60,10 +69,10 @@ fn newest(p: &Path) -> Option<u64> {
 
 /// Every session folder under the configured temp folders: (item, folder to measure).
 pub fn discover(cfg: &Config, now: u64) -> Vec<(Item, Option<PathBuf>)> {
-    let mut out = Vec::new();
     if !cfg.agent_temp_dirs.iter().any(|(_, d)| d.is_dir()) {
-        return out;
+        return vec![];
     }
+    let mut all = Vec::new();
     let open = if cfg.check_processes { crate::hosts::open_files() } else { Ok(vec![]) };
     let hosts = crate::hosts::load(cfg);
     let idle = crate::hosts::open_desktop_sessions(cfg);
@@ -85,11 +94,11 @@ pub fn discover(cfg: &Config, now: u64) -> Vec<(Item, Option<PathBuf>)> {
                 if session.is_none() && top_name != "s" {
                     continue;
                 }
-                out.push((judge(cfg, now, &look, agent, &dir, &name, session.as_deref()), Some(dir)));
+                all.push((agent, dir, name, session));
             }
         }
     }
-    out
+    crate::util::each(&all, |(agent, dir, name, session)| (judge(cfg, now, &look, agent, dir, name, session.as_deref()), Some(dir.clone())))
 }
 
 /// What is true of the machine now, read once for all the folders.

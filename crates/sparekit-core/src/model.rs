@@ -126,6 +126,9 @@ pub struct Worktree {
     /// Allocated bytes. Hard links inside the worktree count once; blocks shared with
     /// other worktrees (pnpm, APFS clones) count again in each.
     pub size_bytes: Option<u64>,
+    /// When the size was measured (unix seconds). What stays keeps its size for some hours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sized_at: Option<u64>,
     /// The least that removing it gives back: blocks shared with files elsewhere (hard
     /// links, APFS clones) don't count. Measured only for what can be removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -341,6 +344,9 @@ pub struct Item {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
     pub size_bytes: Option<u64>,
+    /// When the size was measured (unix seconds). What stays keeps its size for some hours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sized_at: Option<u64>,
     /// The least that removing it gives back: blocks shared with files elsewhere (hard
     /// links, APFS clones) don't count. Measured only for what can be removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]

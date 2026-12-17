@@ -11,7 +11,7 @@ use crate::git;
 use crate::hosts::{self, CwdProc};
 use crate::model::{Fact, Item, Worktree};
 use crate::size::BUILD_DIRS;
-use crate::util::{newest_mtime, now_secs, tilde};
+use crate::util::{each, newest_mtime, now_secs, tilde};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -35,7 +35,7 @@ pub fn discover(cfg: &Config, worktrees: &[Worktree]) -> Vec<(Item, PathBuf)> {
         return vec![];
     }
     let open = open_files(cfg);
-    kept.into_iter().flat_map(|w| of(cfg, w, &open)).collect()
+    each(&kept, |w| of(cfg, w, &open)).into_iter().flatten().collect()
 }
 
 /// The item for this id as it is now: fresh processes, sessions and git.
@@ -202,14 +202,12 @@ fn modified(m: &fs::Metadata) -> Option<u64> {
 
 /// Newest change in a build folder's upper levels: a build replaces files there.
 pub(crate) fn last_used(dir: &Path, depth: u32) -> Option<u64> {
-    let own = fs::symlink_metadata(dir).ok()?;
-    let mut last = modified(&own);
-    if depth > 0 && own.is_dir() {
-        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
-            last = last.max(last_used(&e.path(), depth - 1));
-        }
+    fn inside(dir: &Path, depth: u32) -> Option<u64> {
+        let all = crate::list::list(dir, false);
+        all.iter().map(|e| e.modified.max(if e.is_dir && depth > 1 { inside(&dir.join(&e.name), depth - 1) } else { None })).max()?
     }
-    last
+    let own = fs::symlink_metadata(dir).ok()?;
+    modified(&own).max(if depth > 0 && own.is_dir() { inside(dir, depth) } else { None })
 }
 
 /// The git repos anywhere inside: how many are clean copies a package manager downloaded.
