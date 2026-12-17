@@ -88,6 +88,9 @@ fn worktree_blockers(w: &Worktree, open: &OpenFiles) -> Vec<Fact> {
     if w.dirty.is_none() || w.last_touched.is_none() || w.held.as_ref().is_some_and(|h| h.days.is_none()) {
         b.push(f("wt_activity_unknown"));
     }
+    // A list of sessions that couldn't be read may hold one that worked here today. The
+    // folder is offered on being quiet, and that can't be known without the list.
+    b.extend(w.kept_by.iter().filter(|k| k.code.starts_with("unread_") || k.code == "wt_session_unread").cloned());
     b
 }
 

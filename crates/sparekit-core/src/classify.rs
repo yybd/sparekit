@@ -161,6 +161,9 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     w.last_touched = last_touched(p);
     let lease = ctx.hosts.leases.get(p);
     let mut covered = false;
+    // Every open session that names the worktree. Any one of them holds it, and the one
+    // that worked last says how quiet it is.
+    let mut sessions: Vec<Hold> = Vec::new();
     if let Some(lease) = lease {
         w.source = "claude-desktop".into();
         match &lease.session {
@@ -172,7 +175,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
                 let ago = days
                     .map(|d| format!(", last active {d} day(s) ago"))
                     .unwrap_or_default();
-                w.held = Some(Hold {
+                sessions.push(Hold {
                     by: "claude-desktop".into(),
                     detail: format!("leased by the open Claude desktop session \"{title}\"{ago}"),
                     session: Some(title),
@@ -198,25 +201,28 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
             ));
         }
     }
-    if w.held.is_none() {
-        if let Some(th) = ctx.hosts.threads.iter().filter(|t| t.cwd.starts_with(p)).max_by_key(|t| t.updated_secs) {
-            covered = true;
+    for th in ctx.hosts.threads.iter().filter(|t| t.cwd.starts_with(p)) {
+        covered = true;
+        if lease.is_none() && sessions.is_empty() {
             w.source = th.agent.into();
-            let days = th.updated_secs.map(days_ago);
-            let ago = days.map(|d| format!(", last active {d} day(s) ago")).unwrap_or_default();
-            let title = if th.title.is_empty() { "untitled".to_string() } else { th.title.clone() };
-            w.held = Some(Hold {
-                by: th.agent.into(),
-                detail: match th.agent {
-                    "codex" => format!("the open Codex thread \"{title}\" works in it{ago}"),
-                    "cursor" => format!("the open Cursor chat \"{title}\" works in it{ago}"),
-                    _ => format!("the open Antigravity conversation \"{title}\" works in it{ago}"),
-                },
-                session: Some(title),
-                days,
-            });
         }
+        let days = th.updated_secs.map(days_ago);
+        let ago = days.map(|d| format!(", last active {d} day(s) ago")).unwrap_or_default();
+        let title = if th.title.is_empty() { "untitled".to_string() } else { th.title.clone() };
+        sessions.push(Hold {
+            by: th.agent.into(),
+            detail: match th.agent {
+                "codex" => format!("the open Codex thread \"{title}\" works in it{ago}"),
+                "cursor" => format!("the open Cursor chat \"{title}\" works in it{ago}"),
+                _ => format!("the open Antigravity conversation \"{title}\" works in it{ago}"),
+            },
+            session: Some(title),
+            days,
+        });
     }
+    // One whose time can't be read may have worked a moment ago: it is the last, so that an
+    // older one beside it doesn't make the worktree look quiet.
+    w.held = sessions.into_iter().min_by_key(|h| h.days.unwrap_or(0));
     if !covered && ctx.cfg.recent_days > 0 {
         if let Some(t) = w.last_touched {
             let d = days_ago(t);

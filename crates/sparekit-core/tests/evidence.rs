@@ -251,7 +251,6 @@ fn state(f: &Fx, w: &Path, label: &str) -> (bool, bool) {
     (wt.removable, build.is_some_and(|x| x.removable))
 }
 #[test]
-#[ignore = "kept by a commit that follows"]
 fn newer_codex_and_quiet_claude() {
     let (mut f, w) = old();
     let cd = f.base.join("codex");
@@ -266,7 +265,6 @@ fn newer_codex_and_quiet_claude() {
     );
 }
 #[test]
-#[ignore = "kept by a commit that follows"]
 fn unreadable_codex() {
     let (mut f, w) = old();
     let cd = f.base.join("codex");
@@ -312,7 +310,6 @@ fn conflicting_antigravity() {
     );
 }
 #[test]
-#[ignore = "kept by a commit that follows"]
 fn codex_unknown_time_and_quiet_session() {
     let (mut f, w) = old();
     let cd = f.base.join("codex");
