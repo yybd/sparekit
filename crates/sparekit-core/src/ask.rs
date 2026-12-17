@@ -70,6 +70,62 @@ impl Request {
     }
 }
 
+/// Thresholds the page wants to move.
+#[derive(Debug, PartialEq)]
+pub struct RulesRequest {
+    pub rules: Vec<(String, u64)>,
+    pub hebrew: bool,
+    pub via: &'static str,
+}
+
+impl RulesRequest {
+    /// `{"rules": {"recent_days": 14}, "lang": "he"}`.
+    pub fn parse(body: &str, via: &'static str) -> Option<Self> {
+        let v: Value = serde_json::from_str(body).ok()?;
+        let rules: Vec<(String, u64)> =
+            v.get("rules")?.as_object()?.iter().map(|(k, n)| Some((k.clone(), n.as_u64()?))).collect::<Option<_>>()?;
+        (!rules.is_empty() && rules.len() <= 20)
+            .then(|| RulesRequest { rules, hebrew: v.get("lang").and_then(Value::as_str) == Some("he"), via })
+    }
+}
+
+/// Move the thresholds. A change that only keeps more is saved at once; one that would
+/// offer more than now needs the user's yes, for all of it.
+pub fn change_rules(
+    cfg: &Config,
+    req: &RulesRequest,
+    ask: impl FnOnce(Question) -> bool,
+    mut tell: impl FnMut(Value),
+) -> Result<Value, String> {
+    let w = words::in_hebrew(req.hebrew);
+    let list = crate::settings::changes(&cfg.state_dir, &req.rules)?;
+    if list.iter().any(|c| c.looser) {
+        tell(json!({"verb": "rules", "state": "asking"}));
+        let line = |c: &crate::settings::Change| {
+            let moved = w.from_to.replace("{a}", &c.from.to_string()).replace("{b}", &c.to.to_string()).replace("{unit}", w.unit(&c.unit));
+            let more = if c.looser { format!("\n{}", w.rule_looser) } else { String::new() };
+            format!("{}\n{moved}{more}", w.rule(&c.key))
+        };
+        let details: Vec<String> = list.iter().map(line).collect();
+        let q = Question {
+            title: w.ask_rules.to_string(),
+            note: w.rules_note.to_string(),
+            details: details.join("\n\n"),
+            yes: w.change,
+            no: w.cancel,
+            rtl: req.hebrew,
+        };
+        if !ask(q) {
+            return Ok(json!({"verb": "rules", "state": "declined"}));
+        }
+    }
+    if !list.is_empty() {
+        crate::settings::save(&cfg.state_dir, &list, req.via)?;
+    }
+    let keys: Vec<&str> = list.iter().map(|c| c.key.as_str()).collect();
+    Ok(json!({"verb": "rules", "state": "done", "done": keys}))
+}
+
 /// What the dialog says.
 #[derive(Debug, PartialEq)]
 pub struct Question {
@@ -429,6 +485,34 @@ pub(crate) mod tests {
             r#"{"verb":"undo","ids":["a"]}"#, r#"{"verb":"remove","ids":"a"}"#,
         ] {
             assert_eq!(p(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_rule_gets_looser_only_on_a_yes_and_stricter_without_a_question() {
+        let t = tempfile::tempdir().unwrap();
+        let cfg = Config::isolated(t.path().to_path_buf());
+        let value = |k: &str| crate::settings::now(t.path()).unwrap().into_iter().find(|r| r.key == k).unwrap().value;
+        let want = |body: &str| RulesRequest::parse(body, "page").unwrap();
+        let strict = want(r#"{"rules":{"recent_days":14}}"#);
+        assert_eq!(change_rules(&cfg, &strict, |_| panic!("asked"), |_| {}).unwrap()["done"], json!(["recent_days"]));
+        assert_eq!(value("recent_days"), 14);
+        // One of the two offers more: both wait for the answer.
+        let mixed = want(r#"{"rules":{"recent_days":3,"model_idle_days":90},"lang":"he"}"#);
+        let mut asked = None;
+        assert_eq!(change_rules(&cfg, &mixed, |q| { asked = Some(q); false }, |_| {}).unwrap()["state"], "declined");
+        assert!(asked.unwrap().details.contains('3'));
+        assert_eq!((value("recent_days"), value("model_idle_days")), (14, 30));
+        change_rules(&cfg, &mixed, |_| true, |_| {}).unwrap();
+        assert_eq!((value("recent_days"), value("model_idle_days")), (3, 90));
+        for bad in ["{}", r#"{"rules":{}}"#, r#"{"rules":{"recent_days":-1}}"#, r#"{"rules":{"recent_days":"3"}}"#, r#"{"rules":["recent_days"]}"#] {
+            assert_eq!(RulesRequest::parse(bad, "page"), None, "{bad}");
+        }
+        // Every rule has its words in both languages.
+        for r in crate::settings::now(t.path()).unwrap() {
+            for he in [false, true] {
+                assert_ne!(words::in_hebrew(he).rule(&r.key), "?", "{}", r.key);
+            }
         }
     }
 

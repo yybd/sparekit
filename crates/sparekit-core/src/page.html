@@ -127,8 +127,23 @@
   .receipt { padding: 10px 0; border-top: 1px solid var(--line, rgba(128,128,128,.25)); }
   .receipt:first-child { border-top: 0; }
   .receipt ul { margin: 4px 0; }
-  details.decided > .two { padding-top: 14px; }
-  details.decided h3 { font-size: 14px; margin: 0 0 6px; }
+  details.decided > ul { padding-top: 14px; }
+  .howit { margin: 0 0 24px; }
+  .howit > summary { display: inline-block; list-style: none; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--bar); }
+  .howit > summary::-webkit-details-marker { display: none; }
+  .howit > summary::after { content: "+"; display: inline-block; margin-inline-start: 8px; }
+  .howit[open] > summary::after { content: "–"; }
+  .howit > summary:hover { text-decoration-color: currentColor; }
+  .howit[open] { padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+  .howit h3 { font-size: 14px; margin: 22px 0 6px; }
+  .howit td:first-child { font-weight: 600; width: 17%; }
+  .howit td:nth-child(2) { width: 39%; }
+  .adv { display: inline-flex; align-items: baseline; gap: 8px; margin-top: 22px; cursor: pointer; }
+  .knob { display: grid; grid-template-columns: minmax(0, 1fr) 72px 48px 110px; gap: 4px 12px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .knob input { font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--ink); border-radius: 0; width: 100%; padding: 1px 0; text-align: end; font-variant-numeric: tabular-nums; }
+  .knob input:invalid { color: var(--bad); border-color: var(--bad); }
+  #advForm { margin-top: 8px; }
+  #advForm .now { margin: 14px 0 6px; }
   @media (max-width: 1150px) {
     .layout { grid-template-columns: 200px 1fr; gap: 28px; }
     th:not(:last-child), td:not(:last-child) { padding-inline-end: 12px; }
@@ -184,6 +199,18 @@
   </div>
   <div class="content">
   <div class="cathead"><div><h2 id="catTitle"></h2><p class="sub" id="catDesc"></p></div></div>
+  <details class="howit" id="howit" hidden>
+    <summary data-t="howIt"></summary>
+    <h3 data-t="looked"></h3><ul class="plain" id="sources"></ul>
+    <h3 data-t="hwKinds"></h3>
+    <div class="tablewrap"><table><thead id="hwHead"></thead><tbody id="hwRows"></tbody></table></div>
+    <h3 data-t="hwAlways"></h3><ul class="plain" id="hwAlways"></ul>
+    <div id="advBox" hidden>
+      <label class="adv"><input type="checkbox" id="advOn"> <span data-t="advOn"></span></label>
+      <form id="advForm" hidden></form>
+      <p class="sub" id="advSays" role="status" hidden></p>
+    </div>
+  </details>
   <div class="go" id="go" hidden><button id="goAll"></button><p id="goSays" role="status" hidden></p><ul class="plain sub" id="goKept" hidden></ul></div>
   <details class="remove" id="removeBox" hidden>
     <summary id="removeOpen"></summary>
@@ -215,12 +242,8 @@
     <div id="history"></div>
   </section>
   <details class="panel decided" id="decided">
-    <summary data-t="decided"></summary>
-    <div class="two">
-      <div><h3 data-t="looked"></h3><ul class="plain" id="sources"></ul></div>
-      <div><h3 id="rulesTitle"></h3><ul class="plain" id="rules"></ul></div>
-    </div>
-    <div id="yoursBox" hidden><h3 data-t="yoursTitle"></h3><ul class="plain" id="yours"></ul><p class="sub" id="yoursFile"></p></div>
+    <summary data-t="yoursTitle"></summary>
+    <ul class="plain" id="yours"></ul><p class="sub" id="yoursFile"></p>
   </details>
   <section class="panel" id="notesBox" hidden>
     <h2 data-t="notes"></h2>
@@ -235,14 +258,64 @@
 // Text in `backticks` is shown as code; {name} is filled from the data.
 const T = {
   en: {
+    // How each kind is judged, removed and brought back. A test fails when one is missing.
+    howIt: "How it works",
+    hwKinds: "Each kind, and its rule",
+    hwAlways: "Always stays, whatever you set",
+    hwKind: "Kind",
+    hwWhen: "Offered when",
+    hwHow: "How it goes",
+    hwBack: "How it comes back",
+    advOn: "Advanced: change the thresholds",
+    advSave: "Save",
+    advDefault: "default: {d}",
+    advNote: "Keeping more is saved at once. Offering more is saved only after you confirm in a window of the system. Nothing is removed by a change here.",
+    adv_checking: "Checking the change…",
+    adv_asking: "Waiting for your answer in the window that opened",
+    adv_declined: "Cancelled. The rules stay as they were.",
+    adv_error: "Not saved: {why}",
+    adv_done: "Saved. A new scan is applying it.",
+    rl_recent_days: "Keep after the last use",
+    rl_worktree_build_days: "Quiet time before build folders inside a worktree are offered",
+    rl_build_stale_days: "Quiet time before a repo's build folders are offered",
+    rl_model_idle_days: "Keep an AI model after it was last read",
+    rl_min_process_hours: "How long a forgotten process must have run",
+    rl_save_limit_mb: "Copy out local files of a worktree, up to",
+    rl_min_build_mb: "Don't list folders smaller than",
+    advShared: "also applies to other kinds",
+    "hw_worktree": ["no uncommitted or untracked changes; no process working in it; no open agent session holding it; not locked in git; its commits are on a branch; no finished package (`.dmg`, `.ipa`…) in its build folders. With no session record about it, also {recent} days since it was last touched", "`git worktree remove`, never with `--force`. Git-ignored files that aren't build output, like `.env`, are copied out first, up to {save} MB; with more, the worktree stays", "`sparekit restore`: the worktree on its branch, with the copied files. Build folders are built again"],
+    "hw_sim-device": ["not running, and not used for {recent} days", "`xcrun simctl delete`, at once", "no. Xcode makes a new simulator, without this one's apps and their data"],
+    "hw_sim-runtime": ["no simulator on it is running or has apps, it wasn't used for {recent} days, and simctl says it can be deleted", "`xcrun simctl runtime delete`, at once", "Xcode downloads it again"],
+    "hw_android-avd": ["not running, and not used for {recent} days", "moved to the Trash, with its apps and their data", "`sparekit restore`, until the Trash is emptied"],
+    "hw_android-image": ["no emulator boots from it", "moved to the Trash", "`sparekit restore` until the Trash is emptied; later, a download in Android Studio"],
+    "hw_build-dir": ["nobody worked in the repo for {stale} days and no process works there; git ignores the whole folder; no finished package in it. Under {min} MB it isn't listed", "moved to the Trash", "`sparekit restore` until the Trash is emptied; later, the next install or build"],
+    "hw_worktree-build": ["nobody worked in the worktree for {wtb} days and its session was quiet as long, even with uncommitted changes or the session open; the same checks of the folder as above", "moved to the Trash. The worktree, its changes and its session stay", "`sparekit restore` until the Trash is emptied; later, the next install or build"],
+    "hw_xcode-derived": ["the project wasn't built or opened for {recent} days", "moved to the Trash", "the next Xcode build: a full build and a new index"],
+    "hw_xcode-device-support": ["not the newest of its platform, and copied more than {recent} days ago", "moved to the Trash", "Xcode copies it again when the device is connected"],
+    "hw_android-ndk": ["no project that was found asks for this version, it isn't the newest, and it was installed more than {recent} days ago", "moved to the Trash", "`sparekit restore`, or the SDK Manager"],
+    "hw_playwright-browser": ["no Playwright install asks for this version, and it was installed more than {recent} days ago", "moved to the Trash", "`sparekit restore`, or `npx playwright install`"],
+    "hw_rust-toolchain": ["not the default, no project asks for it, and it was installed more than {recent} days ago", "`rustup toolchain uninstall`, at once", "`rustup toolchain install` downloads it"],
+    "hw_xcode-archive": ["never: without it, a shipped build's crash reports can't be read", "sparekit doesn't remove it", "–"],
+    "hw_cache": ["never: only the tool knows what it is using. Each row gives the tool's own command", "sparekit doesn't remove it", "–"],
+    "hw_ai-model": ["downloaded, not open in any process, and its files weren't read for {model} days. sparekit doesn't check whether another program's settings name it", "moved to the Trash", "`sparekit restore` until the Trash is emptied; later, a download"],
+    "hw_agent-temp": ["its session isn't running, no process works in it, and nothing in it changed for {recent} days. Many can't be tied to a session: those go by the last change alone. Under {min} MB it isn't listed", "moved to the Trash", "`sparekit restore`, until the Trash is emptied. Nothing makes it again"],
+    "hw_ai-data": ["never: conversations, agents' data and Ollama's models are only measured", "sparekit doesn't remove it", "–"],
+    "hw_vm": ["never: nothing outside it can tell which of its files matter", "sparekit doesn't remove it. Each row says how to shrink it from inside", "–"],
+    "hw_proc-emulator": ["running for {hours} hours or more, with no window open", "asked to close, never forced", "start it again. What its apps didn't save is lost"],
+    "hw_proc-simulator": ["running for {hours} hours or more, with no window open, and Xcode isn't building or testing", "`xcrun simctl shutdown`", "start it again. What its apps didn't save is lost"],
+    "hw_proc-dev": ["running for {hours} hours or more; whatever started it ended; no terminal holds it, no agent runs under it, no open connection, and under 2% CPU", "asked to end, never forced", "start it again"],
+    "hw_proc-mcp": ["the same as a dev server", "asked to end, never forced", "its agent starts it again when needed"],
+    "hw_proc-shell": ["the same as a dev server", "asked to end, never forced", "it isn't needed: the session that opened it ended"],
+    hwa_wt: ["A worktree with uncommitted changes, or with a process working in it.", "Any worktree, when a list of open sessions is on this Mac and can't be read: one of them may be using it.", "The branch and all its commits, also after the worktree is removed."],
+    hwa_dev: ["Anything that is running.", "A system image that an emulator boots from."],
+    hwa_build: ["A folder git tracks files in, or doesn't ignore.", "A folder that holds a finished package, or that couldn't be read whole.", "A folder in a repo where a process is working now."],
+    hwa_ai: ["Conversations and agents' data.", "A model or a scratch folder that a process is using now.", "Files that another Hugging Face model shares."],
+    hwa_vm: ["Every virtual machine, whatever the settings say."],
+    hwa_procs: ["Any process sparekit doesn't recognise: it isn't even listed.", "A running agent session. Its memory is shown, and sparekit never stops it.", "Anything that couldn't be checked."],
     tab_ai: "AI models & agents",
     tab_procs: "Forgotten processes",
     tabd_ai: "Downloaded models, and what coding agents keep: conversations, sessions, app data",
     tabd_procs: "Emulators, simulators and servers still running after whatever started them ended. This is memory, not disk space",
-    rules_ai_title: "When an AI model is safe to remove",
-    rules_procs_title: "When a process can be stopped",
-    rules_ai: ["A model is kept while a process has one of its files open, and for {d} days after it was last used.", "Only downloaded models are offered. They go to the Trash, so their space comes back when you empty it, and `sparekit restore` can move them back.", "Files that several Hugging Face models share stay as long as another model uses them, and aren't counted in the size.", "Conversations, agents' app data and Ollama's models are shown, never removed."],
-    rules_procs: ["It has been running for {ph} hours or more.", "Whatever started it has ended, no open terminal holds it, and macOS doesn't run it as a service. An emulator or simulator has no window open.", "A server has no open connection and uses almost no CPU. If any of this can't be checked, it stays.", "Stopping asks the process to end. sparekit never forces it, and checks again right before that it is the same process and nothing uses it.", "Full command lines can hold passwords, so sparekit never saves or shows them: only the program and script names.", "Programs sparekit doesn't recognise aren't listed."],
     "kind_ai-model": "AI model",
     "kind_ai-data": "Agent data",
     "kind_agent-temp": "Agent scratch folder",
@@ -357,15 +430,7 @@ const T = {
     ramUsed: "RAM in use", ramComp: "Of it, compressed", ramFree: "Available", ramSwap: "Moved to disk (swap)", ramPressure: "Memory pressure",
     ram_normal: "normal", ram_warning: "high", ram_critical: "critical",
     freesK: "freed at least, safely", freesS: "{n} item(s), {size} by size", freesLeast: "frees {size}+", freesRow: "Frees at least", freesWhy: "{size}. The rest is shared with files that stay, or only between files inside it", diskOf: "of {size}", restOfDisk: "Other files, not checked", free: "Free on this disk", measuredNow: "measured now", safe: "Safe to remove", kept: "Found, won't be removed", onDisk: "{size} on disk",
-    looked: "What sparekit looked at", rules_wt_title: "When a worktree is safe to remove",
-    rules_wt: [
-      "No uncommitted or untracked changes.",
-      "No process is working inside it, and no open agent session holds it.",
-      "Git hasn't locked it, and its commits are on a branch.",
-      "Removal uses `git worktree remove`, never `--force`. The branch and its commits stay.",
-      "What it costs: build folders have to be rebuilt or downloaded again. Git-ignored files that aren't build output (`.env`, local settings) are copied out first, and `sparekit restore` brings the worktree back with them. Over {limit} of them, the worktree is kept.",
-      "Sizes count blocks shared between worktrees more than once. A removal reports the free space it measured."
-    ],
+    looked: "What sparekit looked at",
     thWorktree: "Worktree", thSize: "Size", thStatus: "Status", thBranch: "Branch", thWhy: "Why", thId: "ID",
     all: "All {n}",
     st_removable: "Safe to remove", st_uncommitted: "Uncommitted work", st_inuse: "In use", st_session: "Open session",
@@ -429,26 +494,14 @@ const T = {
     prompt_wt: "Use sparekit to remove the {n} worktree(s) it found safe to remove: {ids}. Before removing, show me what each one holds and what removing it costs, and remove only what I confirm.",
     prompt_dev: "Use sparekit to remove the {n} item(s) it found safe to remove: {ids}. Before removing, show me what each one holds, what removing it costs and how it comes back, and remove only what I confirm.",
     nothing: "Nothing here.", firstScan: "No scan yet. One is starting.", stopped: "The sparekit page server stopped.",
-    decided: "How sparekit decided", nItems: "{n} item(s)",
+    nItems: "{n} item(s)",
     tabSafe: "safe to remove", tabNone: "nothing to remove", tabShown: "shown only", tabTotal: "{n} · {size} in all",
     tab_wt: "Worktrees", tab_dev: "Simulators & emulators", tab_vm: "Virtual machines",
     tabd_wt: "Copies of your repos that coding agents left behind",
     tabd_dev: "iOS simulators and runtimes, Android emulators and system images",
     tabd_vm: "Parallels, UTM, Docker, Colima and the like: measured, never removed",
-    rules_dev_title: "When a simulator or emulator is safe to remove", rules_vm_title: "Virtual machines",
     tab_build: "Build output & caches",
     tabd_build: "Xcode DerivedData and archives, build folders, old tool versions, package caches",
-    rules_build_title: "When build output is safe to remove",
-    rules_build: [
-      "A repo's build folders (node_modules, target, .build…) are kept while the repo was worked on in the last {bd} days, or a process works in it.",
-      "Build folders inside a worktree can go while the worktree stays, even with uncommitted work or an open session: once nobody has worked there, and the session has been quiet, for {wd} days. The worktree, its changes and its session aren't touched.",
-      "Only folders git ignores and tracks nothing in count as build output.",
-      "Xcode's DerivedData is kept for {d} days after the project was last built or opened. The newest device support of each platform is kept: the device you use needs it.",
-      "All of these go to the Trash, so their space comes back when you empty it, and `sparekit restore` can move them back.",
-      "A version of the Android NDK, Rust or a Playwright browser is offered only when no project that was found asks for it. If that can't be told, it is kept. Rust goes with `rustup`, so it doesn't come back from the Trash.",
-      "Xcode archives are shown, never removed: without its archive, a shipped build's crash reports can't be read.",
-      "Package caches (npm, Homebrew, pnpm…) are shown, never removed: each row gives the tool's own command."
-    ],
     "kind_xcode-derived": "Xcode DerivedData", "kind_xcode-device-support": "Xcode device support",
     "kind_worktree-build": "Build folder of a worktree",
     kind_worktree: "Worktree",
@@ -529,7 +582,7 @@ const T = {
     y_keep: "**You always keep:** {paths}",
     y_local: "**You also count as local files, copied out of build folders:** {names}",
     y_skip: "**You turned off:** {parts}",
-    y_file: "You change these in {path}. Only you do: sparekit's agent tools can't.",
+    y_file: "You change these in {path}, or under How it works → Advanced. Only you do: sparekit's agent tools can't.",
     y_error: "**Your settings can't be read, so nothing is removed until they are fixed.** {e}",
     b_release: "{n} finished package(s) in its build folders, which a rebuild doesn't bring back the same ({names}); move them out first",
     b_releaseUnknown: "couldn't read all of its build folders, which may hold finished packages",
@@ -555,17 +608,6 @@ const T = {
     s_lsofBuild: "Processes working inside a repo (lsof): {n} checked",
     s_cache: "{name} cache (`{path}`): measured, never removed", s_cacheMissing: "{name} cache (`{path}`): not on this machine",
     removeTextBuild: "This page never deletes anything. Either way below, each folder is rechecked right before removal, you see what it costs, and nothing goes until you confirm. Everything here goes to the Trash: the space comes back when you empty it.",
-    rules_dev: [
-      "A simulator or emulator is kept while it is running, and for {d} days after it was last used.",
-      "A simulator runtime is kept while a simulator on it is running or has apps installed. An Android system image is kept while an emulator boots from it.",
-      "Removing a simulator or emulator loses its apps and what they stored. Each row names the apps.",
-      "Simulators and runtimes are removed with `xcrun simctl`. Android emulators and images go to the Trash, so their space comes back when you empty it.",
-      "Runtimes and system images are downloads: Xcode and Android Studio get them again."
-    ],
-    rules_vm: [
-      "sparekit never removes a virtual machine. Its disk holds every image, container and volume, and nothing outside it can tell which of them matter.",
-      "The size is what the disk takes now. To shrink it, clean up inside with the tool's own commands; each row says how."
-    ],
     thName: "Name", thKind: "Kind",
     "kind_sim-device": "iOS simulator", "kind_sim-runtime": "Simulator runtime", "kind_android-avd": "Android emulator",
     "kind_android-image": "Android system image", kind_vm: "Virtual machine",
@@ -623,14 +665,64 @@ const T = {
     nothingVm: "No virtual machine found."
   },
   he: {
+    // How each kind is judged, removed and brought back. A test fails when one is missing.
+    howIt: "איך זה עובד",
+    hwKinds: "כל סוג והכלל שלו",
+    hwAlways: "תמיד נשאר, בלי קשר להגדרות",
+    hwKind: "סוג",
+    hwWhen: "מוצע להסרה כש…",
+    hwHow: "איך מסירים",
+    hwBack: "איך זה חוזר",
+    advOn: "מתקדם: שינוי הספים",
+    advSave: "שמור",
+    advDefault: "ברירת מחדל: {d}",
+    advNote: "שינוי ששומר יותר נכנס לתוקף מייד. שינוי שמציע להסיר יותר נשמר רק אחרי אישור שלך בחלון של המערכת. השינוי עצמו לא מסיר שום דבר.",
+    adv_checking: "בודק את השינוי…",
+    adv_asking: "מחכה לתשובה שלך בחלון שנפתח",
+    adv_declined: "בוטל. הכללים נשארו כמו שהיו.",
+    adv_error: "לא נשמר: {why}",
+    adv_done: "נשמר. סריקה חדשה מחילה את השינוי.",
+    rl_recent_days: "כמה זמן לשמור אחרי השימוש האחרון",
+    rl_worktree_build_days: "כמה זמן של שקט לפני שמוצעות תיקיות בנייה בתוך worktree",
+    rl_build_stale_days: "כמה זמן של שקט לפני שמוצעות תיקיות הבנייה של ריפו",
+    rl_model_idle_days: "כמה זמן לשמור מודל AI אחרי שקראו אותו",
+    rl_min_process_hours: "כמה זמן תהליך שנשכח צריך לרוץ",
+    rl_save_limit_mb: "להעתיק קבצים מקומיים של worktree עד",
+    rl_min_build_mb: "לא להציג תיקיות קטנות מ-",
+    advShared: "חל גם על סוגים אחרים",
+    "hw_worktree": ["אין בו שינויים שלא נשמרו ב-commit או קבצים שלא נוספו; אף תהליך לא עובד בו; אף סשן פתוח של סוכן לא מחזיק בו; הוא לא נעול ב-git; הקומיטים שלו על ענף; אין חבילה מוכנה (`.dmg`, `.ipa`…) בתיקיות הבנייה שלו. אם אין עליו רישום של סשן, גם {recent} ימים מאז שנגעו בו", "`git worktree remove`, אף פעם לא עם `--force`. קבצים ש-git מתעלם מהם ואינם תוצר בנייה, כמו `.env`, מועתקים קודם, עד {save} MB. אם יש יותר, הוא נשאר", "`sparekit restore`: ה-worktree על הענף שלו, עם הקבצים שהועתקו. את תיקיות הבנייה בונים מחדש"],
+    "hw_sim-device": ["לא רץ, ולא היה בשימוש {recent} ימים", "`xcrun simctl delete`, מייד", "לא. אפשר ליצור סימולטור חדש ב-Xcode, בלי האפליקציות והנתונים של זה"],
+    "hw_sim-runtime": ["אף סימולטור שמשתמש בו לא רץ ואין בהם אפליקציות, לא היה בשימוש {recent} ימים, ו-simctl אומר שאפשר למחוק אותו", "`xcrun simctl runtime delete`, מייד", "Xcode מוריד אותו שוב"],
+    "hw_android-avd": ["לא רץ, ולא היה בשימוש {recent} ימים", "עובר לפח, עם האפליקציות והנתונים שלהן", "`sparekit restore`, עד שמרוקנים את הפח"],
+    "hw_android-image": ["אף אמולטור לא עולה ממנו", "עובר לפח", "`sparekit restore` עד שמרוקנים את הפח. אחר כך מורידים ב-Android Studio"],
+    "hw_build-dir": ["לא עבדו בריפו {stale} ימים ואף תהליך לא עובד בו; git מתעלם מכל התיקייה; אין בה חבילה מוכנה. מתחת ל-{min} MB היא לא מוצגת", "עוברת לפח", "`sparekit restore` עד שמרוקנים את הפח. אחר כך, ההתקנה או הבנייה הבאה"],
+    "hw_worktree-build": ["לא עבדו ב-worktree {wtb} ימים והסשן שלו היה שקט אותו זמן, גם אם יש שינויים שלא נשמרו או שהסשן פתוח; ואותן בדיקות של התיקייה כמו למעלה", "עוברת לפח. ה-worktree, השינויים והסשן נשארים", "`sparekit restore` עד שמרוקנים את הפח. אחר כך, ההתקנה או הבנייה הבאה"],
+    "hw_xcode-derived": ["הפרויקט לא נבנה ולא נפתח {recent} ימים", "עובר לפח", "הבנייה הבאה ב-Xcode: בנייה מלאה ואינדקס חדש"],
+    "hw_xcode-device-support": ["לא החדש ביותר של הפלטפורמה שלו, והועתק לפני יותר מ-{recent} ימים", "עובר לפח", "Xcode מעתיק אותו שוב כשמחברים את המכשיר"],
+    "hw_android-ndk": ["אף פרויקט שנמצא לא מבקש את הגרסה הזאת, היא לא החדשה ביותר, והותקנה לפני יותר מ-{recent} ימים", "עובר לפח", "`sparekit restore`, או ה-SDK Manager"],
+    "hw_playwright-browser": ["אף התקנה של Playwright לא מבקשת את הגרסה הזאת, והיא הותקנה לפני יותר מ-{recent} ימים", "עובר לפח", "`sparekit restore`, או `npx playwright install`"],
+    "hw_rust-toolchain": ["לא ברירת המחדל, אף פרויקט לא מבקש אותה, והותקנה לפני יותר מ-{recent} ימים", "`rustup toolchain uninstall`, מייד", "`rustup toolchain install` מוריד אותה"],
+    "hw_xcode-archive": ["אף פעם: בלי הארכיון אי אפשר לקרוא דוחות קריסה של גרסה שיצאה", "sparekit לא מסיר אותו", "–"],
+    "hw_cache": ["אף פעם: רק הכלי עצמו יודע במה הוא משתמש. בכל שורה מופיעה הפקודה שלו", "sparekit לא מסיר אותו", "–"],
+    "hw_ai-model": ["הורד מהרשת, לא פתוח באף תהליך, ולא קראו את הקבצים שלו {model} ימים. sparekit לא בודק אם תוכנה אחרת מוגדרת להשתמש בו", "עובר לפח", "`sparekit restore` עד שמרוקנים את הפח. אחר כך מורידים שוב"],
+    "hw_agent-temp": ["הסשן שלה לא רץ, אף תהליך לא עובד בה, ושום דבר בה לא השתנה {recent} ימים. הרבה מהן אי אפשר לקשור לסשן, ואז קובע רק השינוי האחרון. מתחת ל-{min} MB היא לא מוצגת", "עוברת לפח", "`sparekit restore`, עד שמרוקנים את הפח. שום דבר לא יוצר אותה מחדש"],
+    "hw_ai-data": ["אף פעם: שיחות, נתונים של סוכנים והמודלים של Ollama רק נמדדים", "sparekit לא מסיר אותם", "–"],
+    "hw_vm": ["אף פעם: אי אפשר לדעת מבחוץ אילו מהקבצים שלה חשובים", "sparekit לא מסיר אותה. בכל שורה כתוב איך להקטין אותה מבפנים", "–"],
+    "hw_proc-emulator": ["רץ {hours} שעות או יותר, בלי חלון פתוח", "מתבקש להיסגר, אף פעם לא בכוח", "מפעילים שוב. מה שהאפליקציות בו לא שמרו אובד"],
+    "hw_proc-simulator": ["רץ {hours} שעות או יותר, בלי חלון פתוח, ו-Xcode לא בונה ולא מריץ בדיקות", "`xcrun simctl shutdown`", "מפעילים שוב. מה שהאפליקציות בו לא שמרו אובד"],
+    "hw_proc-dev": ["רץ {hours} שעות או יותר; מי שהפעיל אותו נסגר; אין טרמינל שמחזיק אותו, אין סוכן שרץ תחתיו, אין חיבור פתוח, ופחות מ-2% מעבד", "מתבקש להיסגר, אף פעם לא בכוח", "מפעילים שוב"],
+    "hw_proc-mcp": ["כמו שרת פיתוח", "מתבקש להיסגר, אף פעם לא בכוח", "הסוכן שלו מפעיל אותו שוב כשצריך"],
+    "hw_proc-shell": ["כמו שרת פיתוח", "מתבקשת להיסגר, אף פעם לא בכוח", "אין בה צורך: הסשן שפתח אותה נסגר"],
+    hwa_wt: ["worktree עם שינויים שלא נשמרו ב-commit, או כזה שתהליך עובד בו.", "כל worktree, כשיש במחשב רשימה של סשנים פתוחים ואי אפשר לקרוא אותה: ייתכן שאחד מהם משתמש בו.", "הענף וכל הקומיטים שלו, גם אחרי שה-worktree הוסר."],
+    hwa_dev: ["כל מה שרץ עכשיו.", "system image שאמולטור עולה ממנו."],
+    hwa_build: ["תיקייה ש-git עוקב אחרי קבצים בה, או לא מתעלם ממנה.", "תיקייה שיש בה חבילה מוכנה, או שלא הצלחנו לקרוא את כולה.", "תיקייה בריפו שתהליך עובד בו עכשיו."],
+    hwa_ai: ["שיחות ונתונים של סוכנים.", "מודל או תיקייה זמנית שתהליך משתמש בהם עכשיו.", "קבצים שמודל אחר של Hugging Face חולק."],
+    hwa_vm: ["כל מכונה וירטואלית, בלי קשר להגדרות."],
+    hwa_procs: ["תהליך ש-sparekit לא מזהה: הוא אפילו לא מופיע ברשימה.", "סשן של סוכן שרץ. הזיכרון שלו מוצג, ו-sparekit אף פעם לא עוצר אותו.", "כל מה שלא הצלחנו לבדוק."],
     tab_ai: "מודלים וסוכני AI",
     tab_procs: "תהליכים שנשכחו",
     tabd_ai: "מודלים שהורדו, ומה שסוכני קוד שומרים: שיחות, סשנים ונתוני אפליקציה",
     tabd_procs: "אמולטורים, סימולטורים ושרתים שממשיכים לרוץ אחרי שמי שהפעיל אותם נסגר. זה זיכרון, לא מקום בדיסק",
-    rules_ai_title: "מתי מותר להסיר מודל AI",
-    rules_procs_title: "מתי אפשר לעצור תהליך",
-    rules_ai: ["מודל נשמר כל עוד תהליך מחזיק אחד מהקבצים שלו פתוח, ועוד {d} ימים אחרי השימוש האחרון.", "רק מודלים שהורדו מוצעים להסרה. הם עוברים לפח, אז המקום מתפנה כשמרוקנים אותו, ו-`sparekit restore` יכול להחזיר אותם.", "קבצים שכמה מודלים של Hugging Face חולקים נשארים כל עוד מודל אחר משתמש בהם, ולא נספרים בגודל.", "שיחות, נתוני אפליקציה של סוכנים והמודלים של Ollama מוצגים, ואף פעם לא מוסרים."],
-    rules_procs: ["הוא רץ לפחות {ph} שעות.", "מי שהפעיל אותו כבר נסגר, אין טרמינל פתוח שמחזיק אותו, ו-macOS לא מריץ אותו כשירות. לאמולטור או לסימולטור אין חלון פתוח.", "לשרת אין אף חיבור פתוח והוא כמעט לא משתמש במעבד. אם אי אפשר לבדוק אחד מאלה, הוא נשאר.", "עצירה היא בקשה מהתהליך להיסגר. sparekit אף פעם לא מכריח, ובודק שוב רגע לפני שזה אותו תהליך ושאף אחד לא משתמש בו.", "בשורת הפקודה המלאה יכולות להיות סיסמאות, ולכן sparekit אף פעם לא שומר ולא מציג אותה: רק את שמות התוכנה והסקריפט.", "תוכנות ש-sparekit לא מזהה לא מופיעות ברשימה."],
     "kind_ai-model": "מודל AI",
     "kind_ai-data": "נתוני סוכן",
     "kind_agent-temp": "תיקיית טיוטות של סוכן",
@@ -745,15 +837,7 @@ const T = {
     ramUsed: "זיכרון RAM בשימוש", ramComp: "מתוכו דחוס", ramFree: "זמין", ramSwap: "הועבר לדיסק (swap)", ramPressure: "עומס על הזיכרון",
     ram_normal: "רגיל", ram_warning: "גבוה", ram_critical: "קריטי",
     freesK: "לפחות יתפנו בבטחה", freesS: "{n} פריטים, {size} לפי גודל", freesLeast: "יתפנו {size}+", freesRow: "יתפנו לפחות", freesWhy: "{size}. השאר משותף עם קבצים שנשארים, או רק בין קבצים שבתוכו", diskOf: "מתוך {size}", restOfDisk: "קבצים אחרים, לא נבדקו", free: "מקום פנוי בדיסק", measuredNow: "נמדד עכשיו", safe: "אפשר להסיר בבטחה", kept: "נמצאו ולא יוסרו", onDisk: "{size} בדיסק",
-    looked: "מה sparekit בדק", rules_wt_title: "מתי מותר להסיר worktree",
-    rules_wt: [
-      "אין בו שינויים שלא נשמרו בקומיט, וגם לא קבצים שלא נוספו ל-git.",
-      "אף תהליך לא עובד בתוכו, ואף סשן פתוח של סוכן לא מחזיק בו.",
-      "git לא נעל אותו, והקומיטים שלו נמצאים על ענף.",
-      "ההסרה נעשית עם `git worktree remove`, אף פעם לא עם `--force`. הענף וכל הקומיטים שלו נשארים.",
-      "המחיר: את תיקיות הבנייה צריך לבנות או להוריד מחדש. קבצים ש-git מתעלם מהם ואינם תוצרי בנייה (`.env`, הגדרות מקומיות) מועתקים קודם, ו-`sparekit restore` מחזיר את ה-worktree יחד איתם. אם הם יותר מ-{limit}, ה-worktree נשמר.",
-      "הגדלים סופרים יותר מפעם אחת בלוקים שמשותפים לכמה worktrees. הסרה מדווחת כמה מקום התפנה בפועל."
-    ],
+    looked: "מה sparekit בדק",
     thWorktree: "worktree", thSize: "גודל", thStatus: "מצב", thBranch: "ענף", thWhy: "למה", thId: "מזהה",
     all: "הכול {n}",
     st_removable: "אפשר להסיר", st_uncommitted: "עבודה שלא נשמרה", st_inuse: "בשימוש", st_session: "סשן פתוח",
@@ -829,26 +913,14 @@ const T = {
     prompt_wt: "השתמש ב-sparekit כדי להסיר את {n} ה-worktrees שהוא מצא שבטוח להסיר: {ids}. לפני ההסרה הראה לי מה יש בכל אחד ומה עולה להסיר אותו, והסר רק מה שאאשר.",
     prompt_dev: "השתמש ב-sparekit כדי להסיר את {n} הפריטים שהוא מצא שבטוח להסיר: {ids}. לפני ההסרה הראה לי מה יש בכל אחד, מה עולה להסיר אותו ואיך הוא חוזר, והסר רק מה שאאשר.",
     nothing: "אין כאן כלום.", firstScan: "עוד אין סריקה. סריקה מתחילה עכשיו.", stopped: "שרת הדף של sparekit נעצר.",
-    decided: "איך sparekit החליט", nItems: "{n} פריטים",
+    nItems: "{n} פריטים",
     tabSafe: "אפשר להסיר", tabNone: "אין מה להסיר", tabShown: "מוצג בלבד", tabTotal: "{n} · {size} בסך הכול",
     tab_wt: "worktrees", tab_dev: "סימולטורים ואמולטורים", tab_vm: "מכונות וירטואליות",
     tabd_wt: "עותקים של הריפו שסוכני קוד השאירו אחריהם",
     tabd_dev: "סימולטורים ו-runtimes של iOS, אמולטורים ו-system images של אנדרואיד",
     tabd_vm: "Parallels, UTM, Docker, Colima ודומיהם: נמדדים, אף פעם לא מוסרים",
-    rules_dev_title: "מתי מותר להסיר סימולטור או אמולטור", rules_vm_title: "מכונות וירטואליות",
     tab_build: "תוצרי בנייה ו-caches",
     tabd_build: "DerivedData וארכיונים של Xcode, תיקיות בנייה, גרסאות ישנות של כלים, מטמוני חבילות",
-    rules_build_title: "מתי מותר להסיר תוצרי בנייה",
-    rules_build: [
-      "תיקיות הבנייה של ריפו (node_modules, target, .build…) נשמרות אם עבדו בריפו ב-{bd} הימים האחרונים, או שתהליך עובד בו.",
-      "אפשר לפנות תיקיות בנייה מתוך worktree בלי להסיר אותו, גם אם יש בו שינויים שלא נשמרו או סשן פתוח: אחרי {wd} ימים שבהם לא עבדו בו והסשן היה שקט. ה-worktree, השינויים והסשן נשארים כמו שהם.",
-      "רק תיקייה ש-git מתעלם ממנה ולא עוקב בה אחרי אף קובץ נחשבת תוצר בנייה.",
-      "DerivedData של Xcode נשמר {d} ימים אחרי שהפרויקט נבנה או נפתח לאחרונה. ה-device support החדש ביותר של כל פלטפורמה נשמר: המכשיר שלך צריך אותו.",
-      "כל אלה עוברים לפח, כך שהמקום מתפנה כשמרוקנים אותו, ו-`sparekit restore` יכול להחזיר אותם.",
-      "caches של חבילות (npm, Homebrew, pnpm…) מוצגים ואף פעם לא מוסרים: בכל שורה מופיעה הפקודה של הכלי עצמו.",
-      "גרסה של Android NDK, של Rust או של דפדפן Playwright מוצעת להסרה רק כשאף פרויקט שנמצא לא מבקש אותה. אם אי אפשר לדעת, היא נשמרת. גרסת Rust מוסרת עם `rustup`, ולכן לא חוזרת מהפח.",
-      "ארכיונים של Xcode מוצגים ואף פעם לא מוסרים: בלי הארכיון אי אפשר לקרוא דוחות קריסה של גרסה שיצאה."
-    ],
     "kind_xcode-derived": "DerivedData של Xcode", "kind_xcode-device-support": "device support של Xcode",
     "kind_worktree-build": "תיקיית בנייה של worktree",
     kind_worktree: "Worktree",
@@ -929,7 +1001,7 @@ const T = {
     y_keep: "**תמיד נשמר לפי בחירתך:** {paths}",
     y_local: "**נחשבים אצלך גם קבצים מקומיים, ומועתקים מתיקיות בנייה:** {names}",
     y_skip: "**כיבית:** {parts}",
-    y_file: "משנים את הכללים בקובץ {path}. רק אתה יכול: לכלים של sparekit לסוכנים אין דרך לשנות אותם.",
+    y_file: "משנים את הכללים בקובץ {path}, או תחת איך זה עובד ← מתקדם. רק אתה יכול: לכלים של sparekit לסוכנים אין דרך לשנות אותם.",
     y_error: "**אי אפשר לקרוא את ההגדרות שלך, ולכן שום דבר לא מוסר עד שהן יתוקנו.** {e}",
     b_release: "{n} חבילות הפצה מוכנות בתיקיות הבנייה שלו, ובנייה חוזרת לא תחזיר אותן כמו שהן ({names}). העבירו אותן קודם למקום אחר",
     b_releaseUnknown: "לא הצלחנו לקרוא את כל תיקיות הבנייה שלו, וייתכן שיש בהן חבילות הפצה",
@@ -955,17 +1027,6 @@ const T = {
     s_lsofBuild: "תהליכים שעובדים בתוך ריפו (lsof): {n} נבדקו",
     s_cache: "cache של {name} ‏(`{path}`): נמדד, אף פעם לא מוסר", s_cacheMissing: "cache של {name} ‏(`{path}`): לא קיים במחשב הזה",
     removeTextBuild: "הדף הזה אף פעם לא מוחק. בכל אחת משתי הדרכים שלמטה, כל תיקייה נבדקת שוב רגע לפני ההסרה, רואים מה היא עולה, ושום דבר לא נמחק בלי אישור שלך. כל מה שכאן עובר לפח: המקום מתפנה כשמרוקנים אותו.",
-    rules_dev: [
-      "סימולטור או אמולטור נשמר כל עוד הוא רץ, ועוד {d} ימים אחרי השימוש האחרון בו.",
-      "runtime של סימולטור נשמר כל עוד סימולטור שמשתמש בו רץ או שמותקנות בו אפליקציות. system image של אנדרואיד נשמר כל עוד אמולטור עולה ממנו.",
-      "הסרת סימולטור או אמולטור מוחקת את האפליקציות שבו ואת מה שהן שמרו. כל שורה מפרטת אילו אפליקציות.",
-      "סימולטורים ו-runtimes מוסרים עם `xcrun simctl`. אמולטורים ו-images של אנדרואיד עוברים לפח, והמקום מתפנה כשמרוקנים אותו.",
-      "runtimes ו-system images הם הורדות: Xcode ו-Android Studio מורידים אותם שוב."
-    ],
-    rules_vm: [
-      "sparekit אף פעם לא מסיר מכונה וירטואלית. הדיסק שלה מחזיק כל image, container ו-volume, ואי אפשר לדעת מבחוץ מה מהם חשוב.",
-      "הגודל הוא מה שהדיסק תופס עכשיו. כדי להקטין אותו מנקים מבפנים עם הפקודות של הכלי עצמו; כל שורה אומרת איך."
-    ],
     thName: "שם", thKind: "סוג",
     "kind_sim-device": "סימולטור iOS", "kind_sim-runtime": "runtime של סימולטור", "kind_android-avd": "אמולטור אנדרואיד",
     "kind_android-image": "system image של אנדרואיד", kind_vm: "מכונה וירטואלית",
@@ -1301,10 +1362,7 @@ function render() {
   $("catTitle").textContent = t("tab_" + tab);
   $("catDesc").textContent = t("tabd_" + tab);
 
-  $("rulesTitle").textContent = t("rules_" + tab + "_title");
-  const bd = (devScope(r) && devScope(r).caches && devScope(r).caches.build_stale_days) || 30;
-  const rules = (T[lang]["rules_" + tab] || T.en["rules_" + tab]).map(x => x.replace("{d}", r.recent_days).replace("{bd}", bd).replace("{wd}", (devScope(r) && devScope(r).caches && devScope(r).caches.worktree_build_days) || 7).replace("{ph}", (procScope(r) && procScope(r).min_hours) || 24).replace("{limit}", human(r.save_limit_bytes || 104857600)));
-  $("rules").replaceChildren(...rules.map(x => el("li", {}, rich(x))));
+  renderHow(r);
   const mine = [];
   if (r.settings_error) mine.push(t("y_error", { e: r.settings_error }));
   for (const x of r.rules || []) {
@@ -1314,12 +1372,8 @@ function render() {
   if ((r.keep || []).length) mine.push(t("y_keep", { paths: r.keep.map(tilde).join(", ") }));
   if ((r.local_files || []).length) mine.push(t("y_local", { names: r.local_files.join(", ") }));
   if ((r.skipped || []).length) mine.push(t("y_skip", { parts: r.skipped.join(", ") }));
-  $("yoursBox").hidden = !mine.length;
   $("yours").replaceChildren(...mine.map(x => el("li", {}, rich(x))));
-  $("yoursFile").textContent = r.settings_file ? t("y_file", { path: tilde(r.settings_file) }) : "";
-  const src = tab === "wt" ? sources(r) : tab === "dev" ? sourcesDev(r) : ({ build: sourcesBuild, ai: sourcesAi, vm: sourcesVm, procs: sourcesProcs })[tab](r);
-  $("sources").replaceChildren(...src.map(x => el("li", {}, x)));
-
+  $("yoursFile").replaceChildren(...(r.settings_file ? rich(t("y_file", { path: tilde(r.settings_file) })) : []));
   if (view === "project") renderProject(r); else if (tab === "wt") renderWorktrees(r); else renderItems(r);
   renderSessions(r);
 
@@ -1327,6 +1381,81 @@ function render() {
   $("notesBox").hidden = !pn.length;
   $("notes").replaceChildren(...pn.map(x => el("li", {}, x)));
 }
+
+// Each kind explains itself: where sparekit looked, when it is offered, how it goes and how
+// it comes back. The numbers are the settings as they are now.
+const KINDS_OF = {
+  wt: ["worktree"],
+  dev: ["sim-device", "sim-runtime", "android-avd", "android-image"],
+  build: ["build-dir", "worktree-build", "xcode-derived", "xcode-device-support", "android-ndk", "playwright-browser", "rust-toolchain", "xcode-archive", "cache"],
+  ai: ["ai-model", "agent-temp", "ai-data"],
+  vm: ["vm"],
+  procs: ["proc-dev", "proc-mcp", "proc-shell", "proc-emulator", "proc-simulator"],
+};
+// The thresholds that decide in each tab; `recent_days` decides in several.
+const RULES_OF = {
+  wt: ["recent_days", "save_limit_mb"],
+  dev: ["recent_days"],
+  build: ["build_stale_days", "worktree_build_days", "recent_days", "min_build_mb"],
+  ai: ["model_idle_days", "recent_days", "min_build_mb"],
+  vm: [],
+  procs: ["min_process_hours"],
+};
+const rulesNow = r => data.rules || r.rules || [];
+function renderHow(r) {
+  $("howit").hidden = view !== "type";
+  if (view !== "type") return;
+  const src = ({ wt: sources, dev: sourcesDev, build: sourcesBuild, ai: sourcesAi, vm: sourcesVm, procs: sourcesProcs })[tab](r);
+  $("sources").replaceChildren(...src.map(x => el("li", {}, x)));
+  const v = Object.fromEntries(rulesNow(r).map(x => [x.key, x.value]));
+  const nums = { recent: v.recent_days, wtb: v.worktree_build_days, stale: v.build_stale_days, model: Math.max(v.model_idle_days || 0, v.recent_days || 0), hours: v.min_process_hours, save: v.save_limit_mb, min: v.min_build_mb };
+  const fill = s => rich(s.replace(/\{(\w+)\}/g, (_, k) => nums[k] == null ? "?" : nums[k]));
+  $("hwHead").replaceChildren(el("tr", {}, ["hwKind", "hwWhen", "hwHow", "hwBack"].map(k => el("th", {}, t(k)))));
+  $("hwRows").replaceChildren(...KINDS_OF[tab].map(k => el("tr", {}, el("td", {}, t("kind_" + k)), T[lang]["hw_" + k].map(x => el("td", {}, fill(x))))));
+  $("hwAlways").replaceChildren(...T[lang]["hwa_" + tab].map(x => el("li", {}, rich(x))));
+  renderAdvanced(r);
+}
+// What is typed and not saved yet. A refresh of the page's data must not wipe it.
+let draft = {}, advDrawn = "", ruleSays = null;
+let advanced = localStorage.getItem("sparekit.advanced") === "1";
+function renderAdvanced(r) {
+  const rules = rulesNow(r).filter(x => RULES_OF[tab].includes(x.key)).sort((a, b) => RULES_OF[tab].indexOf(a.key) - RULES_OF[tab].indexOf(b.key));
+  $("advBox").hidden = !inApp || !data.rules || !rules.length;
+  $("advOn").checked = advanced;
+  $("advForm").hidden = !advanced;
+  $("advSays").hidden = !advanced || !ruleSays;
+  if (ruleSays) $("advSays").textContent = t("adv_" + ruleSays.state, ruleSays);
+  const busy = moving();
+  const sig = JSON.stringify([tab, lang, busy, rules]);
+  if (sig === advDrawn) return;
+  advDrawn = sig;
+  const save = el("button", { class: "now", type: "submit" }, t("advSave"));
+  const changed = () => rules.filter(x => draft[x.key] != null && Number(draft[x.key]) !== x.value);
+  const check = () => { save.disabled = busy || !changed().length || !$("advForm").checkValidity(); };
+  $("advForm").replaceChildren(...rules.map(x => {
+    const i = el("input", { type: "number", min: 1, max: 3650, step: 1, required: "", id: "knob-" + x.key, dir: "ltr" });
+    i.value = draft[x.key] != null ? draft[x.key] : x.value;
+    i.disabled = busy;
+    i.oninput = () => { draft[x.key] = i.value; check(); };
+    return el("div", { class: "knob" },
+      el("label", { for: "knob-" + x.key }, t("rl_" + x.key), x.key === "recent_days" || x.key === "min_build_mb" ? el("span", { class: "sub" }, " · " + t("advShared")) : null),
+      i, el("span", {}, t("y_unit_" + x.unit)), el("span", { class: "sub" }, t("advDefault", { d: x.default })));
+  }), save, el("p", { class: "sub" }, t("advNote")));
+  check();
+  $("advForm").onsubmit = e => {
+    e.preventDefault();
+    if (moving()) return;
+    const list = changed();
+    if (list.length) askRules(Object.fromEntries(list.map(x => [x.key, Number(draft[x.key])])));
+  };
+}
+$("advOn").addEventListener("change", e => {
+  advanced = e.target.checked;
+  localStorage.setItem("sparekit.advanced", advanced ? "1" : "0");
+  render();
+});
+$("howit").open = localStorage.getItem("sparekit.how") === "1";
+$("howit").addEventListener("toggle", () => localStorage.setItem("sparekit.how", $("howit").open ? "1" : "0"));
 
 function head(keys) {
   $("head").replaceChildren(el("tr", {}, keys.map(([k, num]) => el("th", num ? { class: "num" } : {}, t(k)))));
@@ -1417,21 +1546,30 @@ function removeBox(list, textKey, promptKey) {
 // answer. Without a key (no screen to ask on, say over SSH) there are only the commands.
 const KEY = "__SPAREKIT_KEY__";
 let inApp = false, heard = null;
+async function post(path, body) {
+  try {
+    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Sparekit-Key": KEY }, body: JSON.stringify({ ...body, lang }) });
+    return res.ok ? "" : await res.text();
+  } catch (e) { return String(e); }
+}
 async function ask(verb, ids) {
   goTab = place();
   says = { state: "checking" };
   render();
-  let why = "";
-  try {
-    const res = await fetch("/api/act", { method: "POST", headers: { "Content-Type": "application/json", "X-Sparekit-Key": KEY }, body: JSON.stringify({ verb, ids, lang }) });
-    if (!res.ok) why = await res.text();
-  } catch (e) { why = String(e); }
+  const why = await post("/api/act", { verb, ids });
   if (why) { says = { state: "error", why }; render(); }
+  load();
+}
+async function askRules(rules) {
+  ruleSays = { state: "checking" };
+  render();
+  const why = await post("/api/rules", { rules });
+  if (why) { ruleSays = { state: "error", why }; render(); }
   load();
 }
 const MOVING = ["checking", "asking", "working"];
 let says = null, goTab = "";
-const moving = () => !!says && MOVING.includes(says.state);
+const moving = () => [says, ruleSays].some(x => !!x && MOVING.includes(x.state));
 function bringBack(id) {
   if (moving()) return;
   ask("restore", [id]);
@@ -1488,6 +1626,11 @@ function act(ids, stop) {
 }
 // Where the request stands, as the server tells it with every state.
 function hear(v) {
+  if (v.verb === "rules") {
+    ruleSays = v;
+    if (v.state === "done") draft = {};
+    return;
+  }
   says = v;
   if (v.state === "done" && v.verb !== "restore") for (const id of v.done) gone.add(id);
 }
@@ -1685,7 +1828,7 @@ async function load() {
   try {
     const res = await fetch("/api/state", { cache: "no-store" });
     const next = await res.json();
-    const key = d => JSON.stringify([d.report && d.report.scanned_at, d.scanning, d.last_error, d.next_scan_at, (d.history || []).map(h => [h.time, h.restored_at, h.restorable])]);
+    const key = d => JSON.stringify([d.report && d.report.scanned_at, d.scanning, d.last_error, d.next_scan_at, d.rules, (d.history || []).map(h => [h.time, h.restored_at, h.restorable])]);
     let changed = !data || key(data) !== key(next);
     if (inApp !== !!next.can_act) { inApp = !!next.can_act; document.body.classList.toggle("inapp", inApp); changed = true; }
     // A request made before this page opened is not this page's news.

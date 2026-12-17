@@ -226,6 +226,15 @@ they are stricter: any process in a checkout keeps its build folders, whoever ow
 Agents with no record sparekit reads (Cursor, Windsurf) appear only while they have a
 process in the folder.
 
+## Each kind explains itself
+
+Decided by the owner on 2026-12-17. At the head of each type the page has "How it works":
+where the last scan looked and what it couldn't check, then a row for each kind (when it is
+offered, how it goes, how it comes back), then what always stays whatever the settings say.
+The numbers in the sentences are the settings as they are now. The kinds are the core's
+`KINDS`; a test fails when a kind or a threshold has no words in both languages, and a debug
+build stops on a kind that isn't in the list.
+
 ## The user's rules
 
 Decided by the owner on 2026-12-16: every rule sparekit decides by is visible, and the
@@ -247,7 +256,14 @@ developer can change it. `settings.json` in the state folder holds what they cha
 
 Three limits:
 
-1. **Only a person changes them.** The file is edited by hand (the app will get a form).
+1. **Only a person changes them.** The file is edited by hand, or on the page: "How it
+   works" → Advanced, off until it is ticked (asked for by the owner on 2026-12-17). The page
+   has the seven thresholds, 1 to 3650; the rest, and a 0, are for the file. A change that
+   keeps more than now is saved at once. One that offers more than now, compared with the
+   value it has and not with the default, is saved only after a yes in a dialog of the
+   system, like a removal, because a program that could lower a rule by itself would be
+   halfway to confirming for the user. Each change is a line in the log (`rules-changed`),
+   and the rest of the file is kept.
    The MCP server has no tool that writes it; its `scan` arguments and the CLI's flags can
    ask for more caution than the file, never for less. An agent that could lower a rule and
    then ask for the removal would be confirming for the user (safety rule 7). An agent
@@ -257,7 +273,7 @@ Three limits:
    record that couldn't be read blocks, and nothing is removed without its line in the log.
 3. **Every change stays visible.** Each scan carries every threshold with their value,
    default and whether the user changed it; a change that offers more than the default is
-   marked as such. The page lists them under "How sparekit decided", the CLI in
+   marked as such. The page lists them under "The rules, and what you changed", the CLI in
    `sparekit rules` and at the end of `scan`.
 
 A settings file that is there and can't be read (bad JSON, an unknown key, a relative path)

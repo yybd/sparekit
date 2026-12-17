@@ -254,8 +254,13 @@ struct Doer {
     via: &'static str,
 }
 
+enum Asked {
+    Act(crate::ask::Request),
+    Rules(crate::ask::RulesRequest),
+}
+
 /// Check, ask and act in the background; the page follows through `/api/state`.
-fn act(doer: &Arc<Doer>, req: crate::ask::Request, status: &Arc<Mutex<Status>>, tx: &Sender<Wake>) {
+fn act(doer: &Arc<Doer>, req: Asked, status: &Arc<Mutex<Status>>, tx: &Sender<Wake>) {
     let (doer, status, tx) = (doer.clone(), status.clone(), tx.clone());
     thread::spawn(move || {
         let tell = |v: Value| {
@@ -264,7 +269,12 @@ fn act(doer: &Arc<Doer>, req: crate::ask::Request, status: &Arc<Mutex<Status>>, 
             s.act = Some(v);
         };
         let ask = |q| doer.asker.as_ref().is_some_and(|a| a(q));
-        let end = crate::ask::run(&doer.cfg.current(), &req, ask, tell).unwrap_or_else(|e| json!({"state": "error", "why": e}));
+        let cfg = doer.cfg.current();
+        let end = match &req {
+            Asked::Act(r) => crate::ask::run(&cfg, r, ask, tell).unwrap_or_else(|e| json!({"state": "error", "why": e})),
+            Asked::Rules(r) => crate::ask::change_rules(&cfg, r, ask, tell)
+                .unwrap_or_else(|e| json!({"verb": "rules", "state": "error", "why": e})),
+        };
         let changed = end["done"].as_array().is_some_and(|d| !d.is_empty());
         crate::ask::end();
         tell(end);
@@ -324,10 +334,10 @@ fn handle(
     match (method, path) {
         // The key is in the page itself: another site can load this page but never read it.
         ("GET", "/") => respond(&mut s, "200 OK", "text/html; charset=utf-8", &PAGE.replace(KEY_MARK, doer.key.as_deref().unwrap_or(""))),
-        // The page asks for a removal, a stop or a restore. It must be this process's own
+        // The page asks for a removal, a stop, a restore or a change of a rule. It must be this process's own
         // page (the key, and no foreign origin), and even then nothing happens before the
         // user answers the dialog this process opens.
-        ("POST", "/api/act") => {
+        ("POST", "/api/act" | "/api/rules") => {
             let ours = doer.key.as_deref().is_some_and(|k| !key.is_empty() && k == key)
                 && origin.is_none_or(|o| allowed.iter().any(|a| o == format!("http://{a}")));
             if !ours {
@@ -344,7 +354,13 @@ fn handle(
                 body.extend_from_slice(&chunk[..n]);
             }
             body.truncate(length);
-            let Some(req) = crate::ask::Request::parse(&String::from_utf8_lossy(&body), doer.via) else {
+            let text = String::from_utf8_lossy(&body);
+            let (first, req) = if path == "/api/rules" {
+                (json!({"verb": "rules", "state": "checking"}), crate::ask::RulesRequest::parse(&text, doer.via).map(Asked::Rules))
+            } else {
+                (json!({"state": "checking"}), crate::ask::Request::parse(&text, doer.via).map(Asked::Act))
+            };
+            let Some(req) = req else {
                 return respond(&mut s, "400 Bad Request", "text/plain", "not a request");
             };
             if !crate::ask::begin() {
@@ -353,7 +369,7 @@ fn handle(
             {
                 let mut st = status.lock().unwrap();
                 st.act_stamp += 1;
-                st.act = Some(json!({"state": "checking"}));
+                st.act = Some(first);
             }
             act(doer, req, status, tx);
             respond(&mut s, "202 Accepted", "application/json", "{}")
@@ -383,6 +399,8 @@ fn handle(
                 "act": st.act,
                 "act_stamp": st.act_stamp,
                 "report": report,
+                // The rules as the settings say now; the report has the ones it was made with.
+                "rules": crate::settings::now(state.dir()).ok(),
                 // What was removed, what was checked then, and what came back.
                 "history": crate::proof::history(&Config::isolated(state.dir().to_path_buf())).unwrap_or_default(),
             });
@@ -574,6 +592,18 @@ mod tests {
         assert_eq!(http(&p, "POST", "/api/act", &ours, r#"{"verb":"remove","ids":["../x"]}"#).0, 400);
         assert!(seen.lock().unwrap().is_empty() && f.a.exists());
 
+        // A rule: stricter is saved, looser waits for the answer, and it is a no for now.
+        let rule = |days: u32| json!({"rules": {"build_stale_days": days}}).to_string();
+        let have = || crate::settings::now(&f.cfg.state_dir).unwrap().into_iter().find(|r| r.key == "build_stale_days").unwrap().value;
+        assert_eq!(http(&p, "POST", "/api/rules", &[], &rule(60)).0, 403);
+        assert_eq!(http(&p, "POST", "/api/rules", &ours, &rule(60)).0, 202);
+        wait_for(&p, "done");
+        assert_eq!((have(), seen.lock().unwrap().len()), (60, 0));
+        assert_eq!(http(&p, "POST", "/api/rules", &ours, &rule(5)).0, 202);
+        wait_for(&p, "declined");
+        assert_eq!((have(), seen.lock().unwrap().len()), (60, 1));
+        seen.lock().unwrap().clear();
+
         // The user says no.
         assert_eq!(http(&p, "POST", "/api/act", &ours, &body).0, 202);
         wait_for(&p, "declined");
@@ -587,6 +617,32 @@ mod tests {
         assert!(!f.a.exists() && f.b.exists());
         let log = std::fs::read_to_string(f.cfg.state_dir.join("log.jsonl")).unwrap();
         assert!(log.contains("\"via\":\"page\""), "{log}");
+    }
+
+    /// What decides must be explained: a new kind or a new rule without its words on the
+    /// page, in both languages, fails here.
+    #[test]
+    fn the_page_explains_every_kind_and_every_rule() {
+        let twice = |what: &str| assert_eq!(PAGE.matches(what).count(), 2, "{what} in both languages");
+        let block = |name: &str| {
+            let from = PAGE.find(&format!("const {name} = {{")).unwrap();
+            &PAGE[from..from + PAGE[from..].find("};").unwrap()]
+        };
+        let (kinds, rules) = (block("KINDS_OF"), block("RULES_OF"));
+        for (kind, _) in crate::items::KINDS {
+            twice(&format!("\"hw_{kind}\": ["));
+            assert!(kinds.contains(&format!("\"{kind}\"")), "{kind} is in no tab's explanation");
+            assert_eq!(PAGE.matches(&format!("kind_{kind}\": ")).count() + PAGE.matches(&format!(" kind_{kind}: ")).count(), 2, "{kind}'s name");
+        }
+        for tab in ["wt", "dev", "build", "ai", "vm", "procs"] {
+            twice(&format!("    hwa_{tab}: ["));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        for r in crate::settings::now(dir.path()).unwrap() {
+            twice(&format!("rl_{}: ", r.key));
+            twice(&format!(" y_{}: ", r.key));
+            assert!(rules.contains(&format!("\"{}\"", r.key)), "{} can't be set on the page", r.key);
+        }
     }
 
     #[test]

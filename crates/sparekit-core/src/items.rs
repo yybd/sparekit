@@ -95,6 +95,9 @@ pub fn discover(cfg: &Config) -> Found {
             let cwd = if cfg.check_processes { crate::hosts::cwd_processes() } else { Ok(vec![]) };
             let running = crate::hosts::load(cfg).claude_procs.into_iter().filter_map(|p| p.session_id).collect();
             found.extend(crate::agent_temp::discover(cfg, now_secs(), &cwd, &running));
+            for (agent, dir) in &cfg.agent_temp_dirs {
+                scope.ai.dirs.push(crate::model::AgentDir { name: format!("{agent} scratch folders"), path: dir.clone(), found: dir.is_dir() });
+            }
         }
     }
     if !cfg.devices {
@@ -845,33 +848,35 @@ pub fn fact_en(x: &Fact) -> String {
 }
 
 /// What kind of thing it is, in English.
+/// Every kind of thing sparekit lists, and its name. The page explains each one.
+pub const KINDS: &[(&str, &str)] = &[
+    ("sim-device", "iOS simulator"),
+    ("sim-runtime", "simulator runtime"),
+    ("android-avd", "Android emulator"),
+    ("android-image", "Android system image"),
+    ("vm", "virtual machine"),
+    ("worktree", "worktree"),
+    ("xcode-derived", "Xcode DerivedData"),
+    ("xcode-device-support", "Xcode device support"),
+    ("build-dir", "build folder"),
+    ("worktree-build", "build folder of a worktree"),
+    ("cache", "package cache"),
+    ("proc-emulator", "Android emulator"),
+    ("proc-simulator", "iOS simulator"),
+    ("proc-dev", "dev server"),
+    ("proc-mcp", "MCP server"),
+    ("proc-shell", "agent's shell"),
+    ("ai-model", "AI model"),
+    ("ai-data", "agent data"),
+    ("agent-temp", "agent scratch folder"),
+    ("android-ndk", "Android NDK"),
+    ("playwright-browser", "Playwright browser"),
+    ("rust-toolchain", "Rust toolchain"),
+    ("xcode-archive", "Xcode archive"),
+];
+
 pub fn kind_en(kind: &str) -> &'static str {
-    match kind {
-        "sim-device" => "iOS simulator",
-        "sim-runtime" => "simulator runtime",
-        "android-avd" => "Android emulator",
-        "android-image" => "Android system image",
-        "vm" => "virtual machine",
-        "worktree" => "worktree",
-        "xcode-derived" => "Xcode DerivedData",
-        "xcode-device-support" => "Xcode device support",
-        "build-dir" => "build folder",
-        "worktree-build" => "build folder of a worktree",
-        "cache" => "package cache",
-        "proc-emulator" => "Android emulator",
-        "proc-simulator" => "iOS simulator",
-        "proc-dev" => "dev server",
-        "proc-mcp" => "MCP server",
-        "proc-shell" => "agent's shell",
-        "ai-model" => "AI model",
-        "ai-data" => "agent data",
-        "agent-temp" => "agent scratch folder",
-        "android-ndk" => "Android NDK",
-        "playwright-browser" => "Playwright browser",
-        "rust-toolchain" => "Rust toolchain",
-        "xcode-archive" => "Xcode archive",
-        _ => "item",
-    }
+    KINDS.iter().find(|k| k.0 == kind).map(|k| k.1).unwrap_or("item")
 }
 
 /// How removal is done, in English.

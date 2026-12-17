@@ -2,7 +2,8 @@
 //! sparekit decides by is listed in each scan with its value, its default and whether it
 //! was changed, so no decision rests on a number the user can't see or move.
 //!
-//! Only a person changes them, in this file or in the app. The MCP server has no tool that
+//! Only a person changes them: in this file, or on the page, where a change that offers more
+//! is saved only after they say yes in a dialog of the system. The MCP server has no tool that
 //! writes it, and no command-line flag lowers a threshold below what the file says: an
 //! agent that could lower a rule and then ask for the removal would be confirming for the
 //! user. A file that is there and can't be read stops every removal: its rules may have
@@ -123,6 +124,89 @@ pub fn apply(cfg: &mut Config, home: &Path) {
     cfg.rules = rules(cfg, &f);
 }
 
+/// What a threshold may be set to on the page. The file takes any whole number.
+pub const RANGE: std::ops::RangeInclusive<u64> = 1..=3650;
+
+/// Each threshold as the file says now, or its default.
+pub fn now(state_dir: &Path) -> Result<Vec<Rule>, String> {
+    let mut cfg = Config::isolated(state_dir.to_path_buf());
+    let d = |k: &str| rules(&cfg, &File::default()).iter().find(|r| r.key == k).map(|r| r.default).unwrap_or(0);
+    let (recent, wt, build, model, hours, save, min) = (
+        d("recent_days"), d("worktree_build_days"), d("build_stale_days"), d("model_idle_days"),
+        d("min_process_hours"), d("save_limit_mb"), d("min_build_mb"),
+    );
+    cfg.recent_days = recent as u32;
+    cfg.worktree_build_days = wt as u32;
+    cfg.build_stale_days = build as u32;
+    cfg.model_idle_days = model as u32;
+    cfg.min_process_hours = hours;
+    cfg.save_limit_bytes = save * MB;
+    cfg.min_build_bytes = min * MB;
+    apply(&mut cfg, &crate::config::home());
+    match cfg.settings_error {
+        Some(e) => Err(e),
+        None => Ok(cfg.rules),
+    }
+}
+
+/// One threshold the user wants to move.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Change {
+    pub key: String,
+    pub from: u64,
+    pub to: u64,
+    pub unit: String,
+    /// More is offered than with the value it has now.
+    pub looser: bool,
+}
+
+/// What `wanted` would change, against the file as it is now. A name that is no threshold,
+/// or a value out of range, is an error; a value that is already set is left out.
+pub fn changes(state_dir: &Path, wanted: &[(String, u64)]) -> Result<Vec<Change>, String> {
+    let have = now(state_dir)?;
+    let mut out = Vec::new();
+    for (key, to) in wanted {
+        let r = have.iter().find(|r| &r.key == key).ok_or_else(|| format!("there is no rule \"{key}\""))?;
+        if !RANGE.contains(to) {
+            return Err(format!("{key} takes {} to {}", RANGE.start(), RANGE.end()));
+        }
+        if *to != r.value {
+            let looser = if key == "save_limit_mb" { *to > r.value } else { *to < r.value };
+            out.push(Change { key: key.clone(), from: r.value, to: *to, unit: r.unit.clone(), looser });
+        }
+    }
+    Ok(out)
+}
+
+/// Write the changes into the file, keeping everything else in it. Refuses when a value
+/// isn't what it was when the change was made. A value that is the default leaves the file.
+pub fn save(state_dir: &Path, list: &[Change], via: &str) -> Result<(), String> {
+    let have = now(state_dir)?;
+    let file = path(state_dir);
+    let mut v: serde_json::Map<String, serde_json::Value> = match std::fs::read_to_string(&file) {
+        Ok(t) => serde_json::from_str(&t).map_err(|e| format!("{} couldn't be read: {e}", file.display()))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+        Err(e) => return Err(format!("{} couldn't be opened: {e}", file.display())),
+    };
+    for c in list {
+        let r = have.iter().find(|r| r.key == c.key).ok_or_else(|| format!("there is no rule \"{}\"", c.key))?;
+        if r.value != c.from {
+            return Err(format!("{} changed in the meantime: look at it again", c.key));
+        }
+        if c.to == r.default {
+            v.remove(&c.key);
+        } else {
+            v.insert(c.key.clone(), c.to.into());
+        }
+    }
+    let state = crate::state::State::new(state_dir);
+    let moved: Vec<_> = list.iter().map(|c| serde_json::json!({"key": c.key, "from": c.from, "to": c.to})).collect();
+    // The log first, as with a removal: no change of a rule without its line.
+    state.append_log(&serde_json::json!({"time": crate::util::iso(crate::util::now_secs()), "outcome": "rules-changed", "via": via, "rules": moved}))?;
+    let text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
+    state.write("settings.json", &format!("{text}\n"))
+}
+
 /// Every threshold with its default. Lower days and hours offer more; so does a higher copy
 /// limit (a worktree with larger ignored files can go) and a lower size floor shows more.
 fn rules(cfg: &Config, f: &File) -> Vec<Rule> {
@@ -219,6 +303,33 @@ mod tests {
             assert_eq!(cfg.recent_days, 7, "{bad}");
             assert!(cfg.keep.is_empty());
         }
+    }
+
+    #[test]
+    fn a_change_from_the_page_keeps_the_rest_of_the_file_and_is_logged() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(path(t.path()), r#"{"recent_days": 10, "keep": ["/work/atlas"]}"#).unwrap();
+        let want = |k: &str, v: u64| changes(t.path(), &[(k.to_string(), v)]);
+        // Against what it is now, not against the default: 8 is stricter than 7 but looser than 10.
+        assert!(want("recent_days", 8).unwrap()[0].looser);
+        assert!(!want("recent_days", 12).unwrap()[0].looser);
+        assert!(want("save_limit_mb", 200).unwrap()[0].looser && !want("save_limit_mb", 50).unwrap()[0].looser);
+        assert!(want("recent_days", 10).unwrap().is_empty());
+        for (k, v) in [("recent_days", 0), ("recent_days", 99_999), ("keep", 1), ("nothing", 5)] {
+            assert!(want(k, v).is_err(), "{k} {v}");
+        }
+        let stale = want("recent_days", 12).unwrap();
+        save(t.path(), &want("model_idle_days", 60).unwrap(), "page").unwrap();
+        save(t.path(), &want("recent_days", 7).unwrap(), "page").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path(t.path())).unwrap()).unwrap();
+        assert_eq!(v, serde_json::json!({"keep": ["/work/atlas"], "model_idle_days": 60}));
+        assert!(save(t.path(), &stale, "page").unwrap_err().contains("meantime"));
+        let log = std::fs::read_to_string(t.path().join("log.jsonl")).unwrap();
+        assert_eq!(log.lines().count(), 2);
+        // A file that can't be read is never written over.
+        std::fs::write(path(t.path()), "{").unwrap();
+        assert!(want("recent_days", 12).is_err() && save(t.path(), &stale, "page").is_err());
+        assert_eq!(std::fs::read_to_string(path(t.path())).unwrap(), "{");
     }
 
     #[test]

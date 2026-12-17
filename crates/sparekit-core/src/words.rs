@@ -23,6 +23,14 @@ pub struct Words {
     pub removed_on: &'static str,
     pub branch: &'static str,
     pub in_part: &'static str,
+    pub ask_rules: &'static str,
+    pub rules_note: &'static str,
+    pub rule_looser: &'static str,
+    pub change: &'static str,
+    pub from_to: &'static str,
+    /// Days, hours, MB.
+    units: [&'static str; 3],
+    rules: [(&'static str, &'static str); 7],
 }
 
 const EN: Words = Words {
@@ -48,6 +56,21 @@ const EN: Words = Words {
     removed_on: "removed",
     branch: "branch",
     in_part: "Comes back in part:",
+    ask_rules: "Change the rules sparekit decides by?",
+    rules_note: "This change lets sparekit offer more for removal than it does now. Nothing is removed by it.",
+    rule_looser: "Offers more than now.",
+    change: "Change",
+    from_to: "from {a} to {b} {unit}",
+    units: ["days", "hours", "MB"],
+    rules: [
+        ("recent_days", "Kept after its last use: worktrees without a session record, simulators, emulators, DerivedData, tool versions, scratch folders"),
+        ("worktree_build_days", "Quiet time before the build folders inside a worktree are offered"),
+        ("build_stale_days", "Quiet time before a repo's build folders are offered"),
+        ("model_idle_days", "A downloaded AI model is kept after its files were last read"),
+        ("min_process_hours", "How long a forgotten process must have run"),
+        ("save_limit_mb", "The most local files that are copied out of a worktree; above it the worktree is kept"),
+        ("min_build_mb", "The smallest build folder that is listed"),
+    ],
 };
 
 const HE: Words = Words {
@@ -73,6 +96,21 @@ const HE: Words = Words {
     removed_on: "הוסר",
     branch: "ענף",
     in_part: "חוזר רק בחלקו:",
+    ask_rules: "לשנות את הכללים ש-sparekit מחליט לפיהם?",
+    rules_note: "אחרי השינוי sparekit יציע להסיר יותר ממה שהוא מציע עכשיו. השינוי עצמו לא מסיר שום דבר.",
+    rule_looser: "מציע יותר מעכשיו.",
+    change: "שנה",
+    from_to: "מ-{a} ל-{b} {unit}",
+    units: ["ימים", "שעות", "MB"],
+    rules: [
+        ("recent_days", "כמה זמן נשמרים אחרי השימוש האחרון: worktrees בלי רישום של סשן, סימולטורים, אמולטורים, DerivedData, גרסאות של כלים ותיקיות זמניות"),
+        ("worktree_build_days", "כמה זמן של שקט לפני שמוצעות תיקיות הבנייה שבתוך worktree"),
+        ("build_stale_days", "כמה זמן של שקט לפני שמוצעות תיקיות הבנייה של ריפו"),
+        ("model_idle_days", "כמה זמן נשמר מודל AI שהורד אחרי שקראו את הקבצים שלו"),
+        ("min_process_hours", "כמה זמן תהליך שנשכח צריך לרוץ"),
+        ("save_limit_mb", "כמה קבצים מקומיים מועתקים לכל היותר מ-worktree. מעל זה הוא נשמר"),
+        ("min_build_mb", "תיקיית הבנייה הקטנה ביותר שמוצגת"),
+    ],
 };
 
 /// Hebrew for a Hebrew system, English for any other.
@@ -89,6 +127,14 @@ pub fn in_hebrew(yes: bool) -> &'static Words {
 }
 
 impl Words {
+    pub fn rule(&self, key: &str) -> &'static str {
+        self.rules.iter().find(|r| r.0 == key).map(|r| r.1).unwrap_or("?")
+    }
+
+    pub fn unit(&self, unit: &str) -> &'static str {
+        self.units[match unit { "days" => 0, "hours" => 1, _ => 2 }]
+    }
+
     pub fn ask(&self, stop: bool, count: usize, size: &str) -> String {
         let form = if stop { self.ask_stop } else { self.ask_remove };
         form[(count > 1) as usize].replace("{n}", &count.to_string()).replace("{size}", &format!("\u{2066}{size}\u{2069}"))
