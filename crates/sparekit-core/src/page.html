@@ -58,9 +58,8 @@
   .meter span { display: block; height: 100%; }
   .m-safe { background: var(--ok); } .m-used { background: var(--bar); } .m-trash { background: var(--ink); }
   /* However little it is, it can be seen. */
-  #mSafe.some, #mTrash.some { min-width: 4px; }
+  #mSafe.some, #mTrash.some, #mMemCan.some { min-width: 4px; }
   #mTrash.some { margin-inline: 2px; }
-  .m-comp { background: color-mix(in srgb, var(--bar) 75%, var(--ink)); }
   /* Under the bar, and in the ink of its part of the bar. */
   .trash { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 0 12px; align-items: center; margin: -22px 0 40px; }
   .trash[hidden] { display: none; }
@@ -133,8 +132,8 @@
   .tablewrap table { min-width: 640px; }
   .wt { font-weight: 600; overflow-wrap: anywhere; }
 
-  .ram { display: flex; gap: 6px 32px; flex-wrap: wrap; margin-top: 14px; }
-  .ram .k { color: var(--muted); } .ram .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+  /* Right under the bar. */
+  .ram { margin: -28px 0 40px; }
   .warning { color: var(--warn); } .critical { color: var(--bad); }
 
   .cmd { display: flex; gap: 18px; align-items: baseline; background: var(--tint); padding: 10px 12px; margin: 6px 0 18px; }
@@ -239,30 +238,24 @@
   </div>
 
   <div id="v_mem" hidden>
-    <section id="ram" hidden>
-      <h2 data-t="ramTitle"></h2>
-      <div class="ram">
-        <div><span class="k" data-t="ramUsed"></span> <span class="v" id="ramUsed"></span> <span class="k" id="ramTotal"></span></div>
-        <div><span class="k" data-t="ramComp"></span> <span class="v" id="ramComp"></span></div>
-        <div><span class="k" data-t="ramFree"></span> <span class="v" id="ramFree"></span></div>
-        <div><span class="k" data-t="ramSwap"></span> <span class="v" id="ramSwap"></span></div>
-        <div id="ramPressureBox"><span class="k" data-t="ramPressure"></span> <span class="v" id="ramPressure"></span></div>
-      </div>
-      <div class="meter" style="margin-bottom:0" aria-hidden="true"><span class="m-used" id="mRamUsed"></span><span class="m-comp" id="mRamComp"></span></div>
-    </section>
+    <div class="hero">
+      <div><span class="v" id="memCan">–</span><span class="k" id="memCanK"></span></div>
+      <div id="ramHead"><span data-t="ramFree"></span> <b class="num" id="ramFree">–</b> <span class="sub" id="ramTotal"></span></div>
+    </div>
+    <div class="meter" id="ramMeter" aria-hidden="true"><span class="m-safe" id="mMemCan"></span><span class="m-used" id="mMemKeep"></span></div>
+    <p class="sub ram" id="ramLine"></p>
     <section>
-      <h2 data-t="tab_procs"></h2>
-      <p class="sub" data-t="tabd_procs"></p>
+      <h2 data-t="canStop"></h2>
+      <p class="sub" data-t="canStopText"></p>
       <div id="said_mem"></div>
       <div id="procs"></div>
+      <div class="bar" id="bar_mem" hidden></div>
     </section>
-    <section id="sessionsBox" hidden>
-      <h2 id="sessTitle"></h2>
-      <p class="sub" data-t="sessText"></p>
-      <div id="sessCan"></div>
-      <div id="sessStay" style="margin-top:26px"></div>
+    <section id="runsBox">
+      <h2 data-t="runsTitle"></h2>
+      <div id="runsSess"><h3 id="sessTitle"></h3><div id="sessStay"></div></div>
+      <div id="runsProc"><h3 data-t="tab_procs"></h3><p class="sub" data-t="tabd_procs"></p><div id="procStay"></div></div>
     </section>
-    <div class="bar" id="bar_mem" hidden></div>
   </div>
 
   <div id="v_hist" hidden>
@@ -759,10 +752,18 @@ function renderStays(r) {
 }
 
 function renderProcs(r) {
-  const all = r.processes || [], can = all.filter(x => x.removable), stay = all.filter(x => !x.removable);
-  const below = el("div", { style: "margin-top:26px" });
-  if (stay.length) stayLines(below, r, stay, x => x.mem_bytes);
-  $("procs").replaceChildren(...groupsOf(can, kindOf).flatMap(([k, l]) => groupBox(k, t("kind_" + k), l, false)).filter(Boolean), ...(all.length ? [below] : [el("p", { class: "empty" }, t("nothingProcs"))]));
+  const procs = r.processes || [], sess = sessionsOf(r);
+  const can = groupsOf([...sess, ...procs].filter(x => x.removable), kindOf).sort((a, b) => sum(b[1], bytesOf) - sum(a[1], bytesOf));
+  $("procs").replaceChildren(...(can.length ? can.flatMap(([k, l]) => groupBox(k, k === "proc-session" ? t("sessCan") : t("kind_" + k), l, false)).filter(Boolean)
+    : [el("p", { class: "empty" }, t("nothingStop"))]));
+  const runs = [["runsSess", "sessStay", sess], ["runsProc", "procStay", procs]].map(([box, at, all]) => {
+    const list = all.filter(x => !x.removable);
+    $(box).hidden = !list.length;
+    if (list.length) stayLines($(at), r, list, x => x.mem_bytes);
+    return list.length;
+  });
+  $("runsBox").hidden = !runs.some(Boolean);
+  $("sessTitle").textContent = t("sessTitle", { n: sess.length, size: mem(sum(sess, bytesOf)) });
 }
 
 // ---- the one action, and where it stands ----
@@ -854,22 +855,31 @@ function showFree() {
 // Measured at each refresh, not at the scan. What macOS keeps only as a file cache counts
 // as available: it gives that up as soon as a program needs it.
 function showMemory(m) {
-  $("ram").hidden = !m;
+  const can = data.report ? stoppable(data.report).filter(x => x.removable) : [], frees = sum(can, bytesOf);
+  $("memCan").textContent = data.report ? mem(frees) : "–";
+  $("memCanK").textContent = data.report ? t("heroStop", { n: can.length }) : "";
   $("pressure").hidden = !m || !["warning", "critical"].includes(m.pressure);
+  for (const k of ["ramHead", "ramMeter", "ramLine"]) $(k).hidden = !m;
   if (!m) return;
-  $("ramUsed").textContent = mem(m.used_bytes);
+  const free = m.free_bytes + m.cached_bytes;
+  $("ramFree").textContent = mem(free);
   $("ramTotal").textContent = t("diskOf", { size: mem(m.total_bytes) });
-  $("ramComp").textContent = mem(m.compressed_bytes);
-  $("ramFree").textContent = mem(m.free_bytes + m.cached_bytes);
-  $("ramSwap").textContent = mem(m.swap_used_bytes);
-  $("ramPressureBox").hidden = !m.pressure;
-  $("ramPressure").textContent = m.pressure ? t("ram_" + m.pressure) : "";
-  $("ramPressure").className = "v " + m.pressure;
+  $("ramLine").replaceChildren(...[
+    frees ? t("memIncl") : "",
+    t("ramUsed") + " " + mem(m.used_bytes),
+    t("ramComp") + " " + mem(m.compressed_bytes),
+    t("ramSwap") + " " + mem(m.swap_used_bytes),
+    m.pressure ? el("span", { class: m.pressure }, t("ramPressure") + ": " + t("ram_" + m.pressure)) : "",
+  ].filter(Boolean).flatMap((x, i) => i ? [" · ", x] : [x]));
   const link = el("button", { class: "link" }, t("view_mem"));
   link.onclick = () => go("mem");
-  $("pressure").replaceChildren(t("ramHigh", { free: mem(m.free_bytes + m.cached_bytes) }), " ", link);
-  $("mRamUsed").style.width = (100 * (m.used_bytes - m.compressed_bytes) / m.total_bytes) + "%";
-  $("mRamComp").style.width = (100 * m.compressed_bytes / m.total_bytes) + "%";
+  $("pressure").replaceChildren(t("ramHigh", { free: mem(free) }), " ", link);
+  // What a program holds may be in RAM, compressed or on disk: the bar is all three together.
+  const all = m.total_bytes + m.swap_used_bytes, pct = n => Math.max(0, Math.min(100, 100 * n / all)) + "%";
+  const held = Math.max(0, all - free), part = Math.min(frees, held);
+  $("mMemCan").style.width = pct(part);
+  $("mMemCan").classList.toggle("some", part > 0);
+  $("mMemKeep").style.width = pct(held - part);
 }
 
 function render() {
@@ -883,7 +893,7 @@ function render() {
   $("status").textContent = st.join(" · ") || t("noScan");
   if (data.last_error) $("status").append(" · ", el("span", { class: "err" }, said(data.last_error)));
   $("rescan").disabled = data.scanning;
-  const stop = r ? (r.processes || []).filter(x => x.removable).length : 0;
+  const stop = r ? stoppable(r).filter(x => x.removable).length : 0;
   $("views").replaceChildren(...VIEWS.map(v => {
     const b = el("button", { class: view === v ? "on" : "", "aria-current": view === v ? "page" : "false", "data-k": "v:" + v }, t("view_" + v) + (v === "mem" && stop ? " (" + stop + ")" : ""));
     b.onclick = () => go(v);
@@ -908,7 +918,6 @@ function render() {
     renderBar(false);
     renderBar(true);
     renderSaid();
-    renderSessions(r);
     renderRules(r);
     renderAgent();
     const pn = pageNotes(r);
@@ -1058,17 +1067,6 @@ function checkLine(c) {
   const key = "c_" + c.code + (c.ok ? "" : "_no");
   const text = T.en[key] ? t(key, c.args || {}) : c.code;
   return el("li", c.ok ? {} : { class: "err" }, rich((c.ok ? t("c_ok") : t("c_bad")) + " " + text));
-}
-// Sessions that run now and what they hold.
-function renderSessions(r) {
-  const list = r.sessions || [];
-  $("sessionsBox").hidden = !list.length;
-  if (!list.length) return;
-  $("sessTitle").textContent = t("sessTitle", { n: list.length, size: mem(list.reduce((a, s) => a + s.mem_bytes, 0)) });
-  const all = sessionsOf(r), can = all.filter(x => x.removable), stay = all.filter(x => !x.removable);
-  $("sessCan").replaceChildren(...(can.length ? groupBox("proc-session", t("sessCan"), can, false) : []).filter(Boolean));
-  $("sessStay").replaceChildren();
-  if (stay.length) stayLines($("sessStay"), r, stay, x => x.mem_bytes);
 }
 let histShown = 5;
 function renderHistory() {
