@@ -95,7 +95,7 @@ fn device_name(plist: &Path) -> Option<String> {
 
 fn shown(kind: &str, p: &Path, name: String, why: &str) -> Item {
     let mut it = item(kind, p, name);
-    it.method = "none".into();
+    it.method = crate::model::Method::None;
     it.last_used = crate::util::newest_mtime([p]);
     it.blockers.push(f(why));
     it.loses.push(f("downloaded_only"));

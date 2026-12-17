@@ -591,7 +591,7 @@ pub(crate) mod tests {
         let item = |id: &str, method: &str, loses: &str| Item {
             id: id.into(),
             name: format!("thing {id}"),
-            method: method.into(),
+            method: *crate::model::Method::ALL.iter().find(|m| **m == method).expect("a method"),
             size_bytes: Some(1 << 30),
             loses: vec![crate::Fact::new(loses, &[])],
             comes_back: crate::Fact::new("cb_device", &[]),

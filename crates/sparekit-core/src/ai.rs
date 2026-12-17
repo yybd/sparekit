@@ -236,7 +236,7 @@ fn model_files(tool: &str, dir: &Path) -> Vec<Item> {
 fn shown(name: &str, dir: &Path, what: &str) -> Item {
     let mut it = item("ai-data", dir);
     it.name = name.to_string();
-    it.method = "none".into();
+    it.method = crate::model::Method::None;
     it.blockers.push(Fact::new("ai_report_only", &[("tool", name.to_string())]));
     let (loses, back) = match what {
         "chats" => ("ai_chats", "cb_none"),

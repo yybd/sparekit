@@ -335,7 +335,7 @@ pub(crate) fn build_output_checks(repo: &Path, rel: &str, it: &mut Item) {
 fn cache_item(tool: &str, dir: &Path, cmd: &str) -> Item {
     let mut it = item("cache", dir);
     it.name = tool.to_string();
-    it.method = "none".into();
+    it.method = crate::model::Method::None;
     it.blockers.push(Fact::new("cache_report_only", &[("tool", tool.to_string())]));
     it.loses.push(f("cache_downloads"));
     it.comes_back = f("cb_cache");
@@ -350,7 +350,7 @@ fn cache_item(tool: &str, dir: &Path, cmd: &str) -> Item {
 /// It goes to the Trash: possible only when there is one, on the same disk.
 pub(crate) fn trash(cfg: &Config, it: &mut Item) {
     use std::os::unix::fs::MetadataExt;
-    it.method = "trash".into();
+    it.method = crate::model::Method::Trash;
     it.facts.push(f("trash_note"));
     let Some(dir) = cfg.trash_dir.as_ref().filter(|d| d.is_dir()) else {
         it.blockers.push(f("no_trash"));

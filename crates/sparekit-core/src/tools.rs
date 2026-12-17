@@ -257,7 +257,7 @@ fn toolchains(ctx: &Ctx, home: &Path, repos: &[PathBuf]) -> Vec<Item> {
             aged(ctx, &mut it, &p);
             it.loses.push(f("downloaded_only"));
             it.comes_back = Fact::new("cb_rust", &[("name", n)]);
-            it.method = "rustup-uninstall".into();
+            it.method = crate::model::Method::RustupUninstall;
             if ctx.cfg.rustup.is_none() {
                 it.blockers.push(f("no_rustup"));
             }
@@ -346,7 +346,7 @@ fn archives(dir: &Path) -> Vec<Item> {
             };
             let mut it = item("xcode-archive", &p, name);
             it.last_used = newest_mtime([plist.as_path()]);
-            it.method = "none".into();
+            it.method = crate::model::Method::None;
             it.blockers.push(f("archive_report_only"));
             it.loses.push(f("archive_symbols"));
             it.comes_back = f("cb_none");

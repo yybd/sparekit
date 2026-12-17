@@ -310,7 +310,7 @@ fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Item, Option<PathBuf>)>,
         it.name = d.name.clone();
         it.path = d.data.parent().map(Path::to_path_buf);
         it.last_used = d.last_used;
-        it.method = "simctl-delete".into();
+        it.method = crate::model::Method::SimctlDelete;
         if d.state != "Shutdown" {
             it.blockers.push(Fact::new("booted", &[("state", d.state.clone())]));
         }
@@ -353,7 +353,7 @@ fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Item, Option<PathBuf>)>,
             it.path = Some(PathBuf::from(s("path"))).filter(|p| !p.as_os_str().is_empty());
             it.size_bytes = r.get("sizeBytes").and_then(Value::as_u64);
             it.last_used = r.get("lastUsedAt").and_then(Value::as_str).and_then(parse_iso);
-            it.method = "simctl-runtime-delete".into();
+            it.method = crate::model::Method::SimctlRuntimeDelete;
             if r.get("deletable").and_then(Value::as_bool) != Some(true) {
                 it.blockers.push(f("not_deletable"));
             }
@@ -662,7 +662,7 @@ fn vms(tool: &str, dir: &Path) -> Vec<(Item, Option<PathBuf>)> {
             let mut it = item("vm", &format!("{tool}:{inst}"));
             it.name = if inst.is_empty() { label.to_string() } else { format!("{label} ({inst})") };
             it.path = Some(p.clone());
-            it.method = "none".into();
+            it.method = crate::model::Method::None;
             let (why, loses) = if bundles.is_empty() {
                 ("vm_report_only", "vm_everything")
             } else {

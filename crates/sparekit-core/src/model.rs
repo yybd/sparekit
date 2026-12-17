@@ -80,7 +80,7 @@ impl AgentSession {
                 .collect(),
             loses: vec![Fact::new("session_loses", &[])],
             comes_back: Fact::new("cb_session", &[]),
-            method: "terminate".into(),
+            method: crate::model::Method::Terminate,
             fingerprint: self.fingerprint.clone(),
             ..Default::default()
         }
@@ -447,9 +447,9 @@ pub struct Item {
     /// What else is worth knowing.
     #[serde(default)]
     pub facts: Vec<Fact>,
-    /// How sparekit removes it: trash, simctl-delete, simctl-runtime-delete,
-    /// rustup-uninstall, or none. For a process: terminate or simctl-shutdown.
-    pub method: String,
+    /// How sparekit removes or stops it.
+    #[serde(default)]
+    pub method: Method,
     /// What must be unchanged at removal time (last use, state). Compared on recheck.
     #[serde(default)]
     pub fingerprint: String,
@@ -533,5 +533,70 @@ impl Item {
     /// The thing the scan showed, not only something with its id.
     pub fn same(&self, old: &Item) -> bool {
         self.id == old.id && self.kind == old.kind && self.key == old.key && self.path == old.path
+    }
+}
+
+/// How sparekit removes or stops something. The list is closed: each one is code of the
+/// engine, nothing outside it adds one, and a report that names another isn't read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Method {
+    /// Shown only: sparekit doesn't remove it.
+    #[default]
+    None,
+    Trash,
+    SimctlDelete,
+    SimctlRuntimeDelete,
+    RustupUninstall,
+    /// For a process: asked to end.
+    Terminate,
+    SimctlShutdown,
+}
+
+impl Method {
+    pub const ALL: [Method; 7] = [
+        Method::None,
+        Method::Trash,
+        Method::SimctlDelete,
+        Method::SimctlRuntimeDelete,
+        Method::RustupUninstall,
+        Method::Terminate,
+        Method::SimctlShutdown,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Method::None => "none",
+            Method::Trash => "trash",
+            Method::SimctlDelete => "simctl-delete",
+            Method::SimctlRuntimeDelete => "simctl-runtime-delete",
+            Method::RustupUninstall => "rustup-uninstall",
+            Method::Terminate => "terminate",
+            Method::SimctlShutdown => "simctl-shutdown",
+        }
+    }
+}
+
+impl PartialEq<&str> for Method {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+#[cfg(test)]
+mod method_tests {
+    use super::*;
+
+    /// The name in the report is the name in the code, and a name that isn't one of them
+    /// is refused, not passed on.
+    #[test]
+    fn a_report_names_only_methods_the_engine_has() {
+        for m in Method::ALL {
+            let text = serde_json::to_string(&m).unwrap();
+            assert_eq!(text, format!("\"{}\"", m.as_str()));
+            assert_eq!(serde_json::from_str::<Method>(&text).unwrap(), m);
+        }
+        assert!(serde_json::from_str::<Method>("\"shell\"").is_err());
+        assert!(serde_json::from_str::<Item>(r#"{"id":"a","kind":"k","name":"n","key":"k","method":"rm"}"#).is_err());
     }
 }

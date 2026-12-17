@@ -536,7 +536,7 @@ fn judge(s: &Snapshot, min_hours: u64) -> Vec<Item> {
             kind: kind.into(),
             key: p.pid.to_string(),
             name,
-            method: "terminate".into(),
+            method: crate::model::Method::Terminate,
             fingerprint: format!("{}|{}", p.pid, p.start),
             ..Default::default()
         };
@@ -658,7 +658,7 @@ fn simulators(list: &Value, procs: &[P], now: u64, min_hours: u64) -> Vec<(Item,
                 kind: "proc-simulator".into(),
                 key: s("udid").into(),
                 name: s("name").into(),
-                method: "simctl-shutdown".into(),
+                method: crate::model::Method::SimctlShutdown,
                 fingerprint: boot,
                 last_used: booted,
                 ..Default::default()
@@ -767,7 +767,7 @@ pub fn stop_approved(cfg: &Config, approved: &[(String, String)], via: &str) -> 
 
 fn token_of(i: &Item) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in [&i.id, &i.kind, &i.key, &i.fingerprint, &i.method].iter().flat_map(|p| p.bytes().chain(std::iter::once(0))) {
+    for b in [i.id.as_str(), &i.kind, &i.key, &i.fingerprint, i.method.as_str()].iter().flat_map(|p| p.bytes().chain(std::iter::once(0))) {
         h ^= b as u64;
         h = h.wrapping_mul(0x0100_0000_01b3);
     }

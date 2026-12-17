@@ -387,7 +387,7 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item
         return;
     }
     let place = fresh.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-    let token = token_of(&[&fresh.id, &fresh.kind, &fresh.key, &place, &fresh.fingerprint, &fresh.method]);
+    let token = token_of(&[&fresh.id, &fresh.kind, &fresh.key, &place, &fresh.fingerprint, fresh.method.as_str()]);
     if want.is_some_and(|w| w != token) {
         r.reason = Some(CHANGED_SINCE_ASKED.into());
         log_item(state, dry_run, r, via, old);
