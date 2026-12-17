@@ -329,7 +329,7 @@ fn a_build_folder_that_cannot_be_read_keeps_the_worktree() {
     let w = r.worktrees.iter().find(|w| w.path == wt).unwrap().clone();
     fs::set_permissions(wt.join("build/shut"), fs::Permissions::from_mode(0o755)).unwrap();
     assert!(!w.removable, "{:?} {:?} {:?}", w.blockers, w.ignored_other, w.errors);
-    assert!(w.blockers.iter().any(|b| b.contains("couldn't read all of")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("couldn't read all of")), "{:?}", w.blockers);
 }
 
 // Finding 2: a record of sessions that is there and can't be read keeps every worktree.
@@ -346,7 +346,7 @@ fn an_unknown_registry_version_keeps_the_worktree_however_old() {
     let r = f.scan();
     let w = r.worktrees.iter().find(|w| w.path == wt).unwrap();
     assert!(!w.removable);
-    assert!(w.blockers.iter().any(|b| b.contains("format sparekit doesn't read")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("format sparekit doesn't read")), "{:?}", w.blockers);
     let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "refused");
     assert!(wt.exists());
@@ -389,7 +389,7 @@ fn a_package_ignored_on_its_own_in_a_build_folder_keeps_the_worktree() {
     let r = f.scan();
     let w = r.worktrees.iter().find(|w| w.path == wt).unwrap();
     assert!(!w.removable, "a rebuild doesn't bring back that package");
-    assert!(w.blockers.iter().any(|b| b.contains("release.pkg")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("release.pkg")), "{:?}", w.blockers);
 }
 
 #[test]
@@ -431,7 +431,7 @@ fn a_path_the_user_always_keeps_is_never_offered() {
     let w = r.worktrees.iter().find(|w| w.path == wt).unwrap();
     assert!(!w.removable);
     assert_eq!(w.kept_by[0].code, "kept_by_you");
-    assert!(w.blockers.iter().any(|b| b.contains("your settings always keep")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("your settings always keep")), "{:?}", w.blockers);
     assert_eq!(r.keep, vec![f.repo.clone()]);
     let rep = remove(&f.cfg, &[id], false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "refused");

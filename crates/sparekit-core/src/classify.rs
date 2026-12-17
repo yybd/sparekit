@@ -4,7 +4,7 @@ use crate::config::Config;
 use crate::discover::Found;
 use crate::git;
 use crate::hosts::{self, CwdProc, HostData};
-use crate::model::{Hold, Proc, Worktree};
+use crate::model::{Fact, Hold, Proc, Worktree};
 use crate::util::{id_for, now_secs};
 use std::fs;
 use std::path::Path;
@@ -244,7 +244,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     // someone put there. Reading them all is slow: only when nothing else keeps the worktree.
     if unchecked.is_empty() && !build_rel.is_empty() {
         let mut probe = w.clone();
-        verdict(&mut probe, ctx.cfg.save_limit_bytes);
+        verdict(&mut probe, ctx.cfg);
         if probe.removable {
             for d in &build_rel {
                 match crate::local_files::find(p, d, &ctx.cfg.local_files) {
@@ -255,7 +255,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
             measure_ignored(&mut w);
         }
     }
-    verdict(&mut w, ctx.cfg.save_limit_bytes);
+    verdict(&mut w, ctx.cfg);
     // A repo inside a build folder goes for good with the worktree, commits included.
     if w.removable && unchecked.is_empty() {
         for (d, rel) in build_output.iter().zip(&build_rel) {
@@ -268,9 +268,9 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         // The user's own rule first: it is why, whatever else is also true.
         let (mine, rest): (Vec<_>, Vec<_>) = unchecked.iter().partition(|f| f.code == "kept_by_you");
         for f in mine.into_iter().rev() {
-            w.blockers.insert(0, crate::items::fact_en(f));
+            w.blockers.insert(0, f.clone());
         }
-        w.blockers.extend(rest.into_iter().map(crate::items::fact_en));
+        w.blockers.extend(rest.into_iter().cloned());
         w.kept_by = unchecked;
         w.removable = false;
     }
@@ -284,52 +284,67 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
             }
         }
         if !w.release_files.is_empty() {
-            w.blockers.push(format!(
-                "{} finished package(s) in its build folders, which a rebuild doesn't bring back the same ({}); move them out first",
-                w.release_files.len(),
-                crate::release_files::shown(&w.release_files)
+            w.blockers.push(Fact::new(
+                "tree_release",
+                &[("n", w.release_files.len().to_string()), ("names", crate::release_files::shown(&w.release_files))],
             ));
         }
         if w.release_files_unknown {
-            w.blockers.push("couldn't read all of its build folders, which may hold finished packages".into());
+            w.blockers.push(Fact::new("tree_release_unknown", &[]));
         }
         w.removable = w.blockers.is_empty();
     }
     w
 }
 
-fn verdict(w: &mut Worktree, save_limit: u64) {
+/// A session quiet this long is said to be quiet, with what would free the worktree. It is
+/// held all the same.
+const QUIET_DAYS: u64 = 7;
+
+/// Why the worktree stays, as facts: a code and its values, which the page says in any
+/// language and `fact_en` says in English.
+fn verdict(w: &mut Worktree, cfg: &Config) {
+    let save_limit = cfg.save_limit_bytes;
     let mut b = Vec::new();
     match w.dirty {
-        None => b.push("couldn't check for uncommitted changes".to_string()),
+        None => b.push(Fact::new("tree_dirty_unknown", &[])),
         Some(0) => {}
-        Some(n) => b.push(format!("{n} uncommitted or untracked change(s)")),
+        Some(n) => b.push(Fact::new("tree_dirty", &[("n", n.to_string())])),
     }
     for p in &w.in_use {
-        match &p.session {
-            Some(s) => b.push(format!("Claude Code session \"{s}\" is running in it (pid {})", p.pid)),
-            None if p.kind == "open-file" => b.push(format!("{} (pid {}) has files in it open", p.command, p.pid)),
-            None => b.push(format!("{} (pid {}) is working inside it", p.command, p.pid)),
-        }
+        let code = match p.kind.as_str() {
+            "claude-session" => "tree_proc_claude",
+            "desktop-session" => "tree_proc_desktop",
+            "open-file" => "tree_proc_open",
+            _ => "tree_proc",
+        };
+        let s = p.session.clone().unwrap_or_default();
+        b.push(Fact::new(code, &[("cmd", p.command.clone()), ("pid", p.pid.to_string()), ("s", s)]));
     }
     if w.in_use_unknown {
-        b.push("couldn't check which processes are working inside it".into());
+        b.push(Fact::new("tree_procs_unknown", &[]));
     }
     if let Some(h) = &w.held {
-        b.push(h.detail.clone());
-    }
-    if let Some(r) = &w.locked {
-        b.push(if r.is_empty() {
-            "locked in git".into()
-        } else {
-            format!("locked in git: {r}")
+        let who = if h.by == "claude-desktop" { "desktop" } else { h.by.as_str() };
+        let s = ("s", h.session.clone().unwrap_or_default());
+        b.push(match h.days {
+            d if h.by == "recent" => Fact::new(
+                "tree_held_recent",
+                &[("d", d.map_or("?".into(), |d| d.to_string())), ("limit", cfg.recent_days.to_string())],
+            ),
+            Some(d) if d >= QUIET_DAYS => Fact::new(&format!("tree_quiet_{who}"), &[s, ("d", d.to_string())]),
+            Some(d) => Fact::new(&format!("tree_held_{who}"), &[s, ("d", d.to_string())]),
+            None => Fact::new(&format!("tree_held_{who}_nodays"), &[s]),
         });
     }
+    if let Some(r) = &w.locked {
+        b.push(if r.is_empty() { Fact::new("tree_locked", &[]) } else { Fact::new("tree_locked_reason", &[("r", r.clone())]) });
+    }
     if w.detached && w.merged != Some(true) {
-        b.push("detached HEAD with commits that may be on no branch".into());
+        b.push(Fact::new("tree_detached", &[]));
     }
     if w.head.is_empty() {
-        b.push("no HEAD commit".into());
+        b.push(Fact::new("tree_no_head", &[]));
     }
     match (w.merged, &w.branch) {
         (Some(false), Some(br)) => w.notes.push(format!(
@@ -356,10 +371,13 @@ fn verdict(w: &mut Worktree, save_limit: u64) {
                  before removing it, and `sparekit restore` puts them back: {list}"
             ));
         } else {
-            b.push(format!(
-                "git-ignored files that aren't build output, over {} MB, too large to keep a \
-                 copy of, and no build brings them back: {list}",
-                save_limit / (1024 * 1024)
+            b.push(Fact::new(
+                "tree_ignored",
+                &[
+                    ("n", w.ignored_other.len().to_string()),
+                    ("limit", format!("{} MB", save_limit / (1024 * 1024))),
+                    ("names", list),
+                ],
             ));
         }
     }

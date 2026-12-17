@@ -426,43 +426,13 @@ function tilde(p) { return data.home && p && p.startsWith(data.home + "/") ? "~"
 function base(p) { return p.split("/").filter(Boolean).pop() || p; }
 function ltr(text, cls) { return el("span", { dir: "ltr", class: cls == null ? "mono" : cls }, text); }
 
-function procText(p) {
-  if (p.kind === "claude-session" || (p.session && !p.kind)) return t("b_procClaude", { s: p.session || "", pid: p.pid });
-  if (p.kind === "desktop-session" || (!p.kind && p.command.startsWith("a Claude Code session"))) return t("b_procDesktop", { pid: p.pid });
-  if (p.kind === "open-file") return t("b_openFile", { cmd: p.command, pid: p.pid });
-  return t("b_proc", { cmd: p.command, pid: p.pid });
-}
 // Agents that list their conversations by folder.
 const CHATS = { codex: "Codex", antigravity: "Antigravity", cursor: "Cursor" };
 
-function heldText(w) {
-  if (!w.held) return null;
-  if (w.held.by === "recent") return t("b_heldRecent", { d: w.held.days ?? "?", limit: data.report.recent_days });
-  // Quiet sessions say what would free them. How long doesn't change the rule.
-  if (w.held.days >= 7 && w.held.session) return t(CHATS[w.held.by] ? "b_quiet" + CHATS[w.held.by] : "b_quietDesktop", { s: w.held.session, d: w.held.days });
-  if (CHATS[w.held.by]) return t("b_held" + CHATS[w.held.by] + (w.held.days != null ? "" : "NoDays"), { s: w.held.session, d: w.held.days });
-  if (w.held.session) return t(w.held.days != null ? "b_heldDesktop" : "b_heldDesktopNoDays", { s: w.held.session, d: w.held.days });
-  return w.held.detail;
-}
-function blockers(w) {
-  const b = [];
-  // The user's own rule comes first: it is why, whatever else is also true.
-  for (const f of w.kept_by || []) if (f.code === "kept_by_you") b.push(fx(f));
-  if (w.dirty == null) b.push(t("b_dirtyUnknown")); else if (w.dirty > 0) b.push(t("b_dirty", { n: w.dirty }));
-  for (const p of w.in_use) b.push(procText(p));
-  if (w.in_use_unknown) b.push(t("b_procsUnknown"));
-  if (w.held) b.push(heldText(w));
-  if (w.lease === "unread" && !(w.kept_by || []).some(f => f.code === "wt_session_unread")) b.push(t("f_wt_session_unread"));
-  if (w.locked != null) b.push(w.locked ? t("b_lockedR", { r: w.locked }) : t("b_locked"));
-  if (w.detached && w.merged !== true) b.push(t("b_detached"));
-  if (!w.head) b.push(t("b_noHead"));
-  if (w.ignored_other.length && !w.keeps_copy) b.push(t("b_ignored", { n: w.ignored_other.length, limit: human(data.report.save_limit_bytes || 104857600) }));
-  const rf = w.release_files || [];
-  if (rf.length) b.push(t("b_release", { n: rf.length, names: rf.slice(0, 3).join(", ") + (rf.length > 3 ? ` +${rf.length - 3}` : "") }));
-  if (w.release_files_unknown) b.push(t("b_releaseUnknown"));
-  for (const f of w.kept_by || []) if (f.code !== "kept_by_you") b.push(fx(f));
-  return b;
-}
+// Why a worktree stays comes as facts from the engine, like every other item's reasons.
+function wtFact(w, re) { return (w.blockers || []).find(f => re.test(f.code)); }
+function heldText(w) { const f = wtFact(w, /^tree_(held|quiet)_/); return f ? fx(f) : null; }
+function blockers(w) { return (w.blockers || []).map(fx); }
 function notesFor(w) {
   const n = [];
   if (w.merged === false && w.branch) n.push(t("n_unmerged", { b: w.branch, n: w.ahead || 0, base: w.default_branch }));
@@ -718,8 +688,9 @@ function whyStays(x) {
   if (x.ready_in_days) return rich(t("readyIn", { d: x.ready_in_days }));
   if (!isWt(x)) return rich(x.blockers.length ? fx(x.blockers[0]) : "");
   const all = blockers(x);
-  const want = { uncommitted: () => t(x.dirty == null ? "b_dirtyUnknown" : "b_dirty", { n: x.dirty }), use: () => x.in_use.length ? procText(x.in_use[0]) : null, session: () => heldText(x) }[stayOf(x)];
-  return rich((want && want()) || all[0] || "");
+  const want = { uncommitted: /^tree_dirty/, use: /^tree_proc(_|$)/, session: /^tree_(held|quiet)_/ }[stayOf(x)];
+  const f = want && wtFact(x, want);
+  return rich((f && fx(f)) || all[0] || "");
 }
 function rowStay(x, withKind) {
   const row = el("div", { class: "it noc" }, nameButton(x, withKind), el("div", { class: "price" }, whyStays(x)), sizeBox(x));

@@ -171,7 +171,8 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
         r.size_bytes = old.size_bytes;
     r.frees_bytes = old.frees_bytes;
         if !old.removable {
-            r.reason = Some(format!("the scan kept it: {}", old.blockers.join("; ")));
+            r.reason = Some(format!("the scan kept it: {}", old.why().join("; ")));
+            r.because = old.blockers.clone();
             log(&state, dry_run, &r, via, Some(old));
             results.push(r);
             continue;
@@ -208,7 +209,8 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
             continue;
         }
         if !fresh.removable {
-            r.reason = Some(format!("not safe now: {}", fresh.blockers.join("; ")));
+            r.reason = Some(format!("not safe now: {}", fresh.why().join("; ")));
+            r.because = fresh.blockers.clone();
             log(&state, dry_run, &r, via, Some(old));
             results.push(r);
             continue;

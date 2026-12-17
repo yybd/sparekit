@@ -467,7 +467,7 @@ pub fn explain(w: &Worktree) -> String {
         }
     } else {
         line("  verdict: kept, because:".into());
-        for b in &w.blockers {
+        for b in w.why() {
             line(format!("    - {b}"));
         }
         if !w.parts.is_empty() {

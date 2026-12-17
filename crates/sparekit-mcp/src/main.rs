@@ -503,7 +503,7 @@ fn summary(r: &ScanReport) -> String {
         let verdict = if w.removable {
             format!("removable{}", sparekit_core::frees_en(w.size_bytes, w.frees_bytes))
         } else {
-            format!("kept: {}", w.blockers.join("; "))
+            format!("kept: {}", w.why().join("; "))
         };
         out.push(format!(
             "{} {} {} [{}; {}] {}",

@@ -180,7 +180,7 @@ fn a_finished_package_in_a_build_folder_keeps_the_worktree() {
         let w = find(&s, &wt);
         assert!(!w.removable);
         assert_eq!(w.release_files, ["App-1.0.dmg"]);
-        assert!(w.blockers[0].contains("App-1.0.dmg"), "{:?}", w.blockers);
+        assert!(w.why()[0].contains("App-1.0.dmg"), "{:?}", w.blockers);
 
         // Moved out, the worktree can go.
         fs::rename(d.join("App-1.0.dmg"), f.tmp.path().join("App-1.0.dmg")).unwrap();
@@ -299,7 +299,7 @@ fn detached_head_with_own_commits_is_kept() {
     let w = find(&r, &wt);
     assert!(w.detached);
     assert!(!w.removable);
-    assert!(w.blockers.iter().any(|b| b.contains("detached")));
+    assert!(w.why().iter().any(|b| b.contains("detached")));
 }
 
 #[test]
@@ -389,7 +389,7 @@ fn open_desktop_session_holds_its_worktree_however_old() {
     let w = find(&r, &wt);
     assert_eq!(w.source, "claude-desktop");
     assert_eq!(w.held.as_ref().map(|h| h.by.as_str()), Some("claude-desktop"));
-    assert!(w.blockers.iter().any(|b| b.contains("Fix the parser")));
+    assert!(w.why().iter().any(|b| b.contains("Fix the parser")));
     assert!(!w.removable);
 }
 
@@ -443,7 +443,7 @@ fn running_claude_code_session_is_named() {
     child.kill().ok();
     child.wait().ok();
     let w = find(&r, &wt);
-    assert!(w.blockers.iter().any(|b| b.contains("Refactor auth")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("Refactor auth")), "{:?}", w.blockers);
 }
 
 #[test]
@@ -504,7 +504,7 @@ fn ignored_files_too_large_to_copy_keep_the_worktree() {
     let r = f.scan();
     let w = find(&r, &wt);
     assert!(!w.keeps_copy && !w.removable);
-    assert!(w.blockers.iter().any(|b| b.contains("too large")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("too large")), "{:?}", w.blockers);
     let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "refused");
     assert!(wt.join(".env").is_file());
@@ -580,7 +580,7 @@ fn an_open_codex_thread_holds_its_worktree_and_an_archived_one_does_not() {
     let w = find(&r, &open);
     assert!(!w.removable);
     assert_eq!(w.source, "codex");
-    assert!(w.blockers.iter().any(|b| b.contains("Fix the parser")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("Fix the parser")), "{:?}", w.blockers);
     let w = find(&r, &archived);
     assert!(w.removable, "{:?}", w.blockers);
 }
@@ -599,7 +599,7 @@ fn an_unreadable_codex_record_is_reported_and_keeps_every_worktree() {
     // A thread in it may work in this worktree: what couldn't be checked counts as in use.
     let w = find(&r, &wt);
     assert!(!w.removable);
-    assert!(w.blockers.iter().any(|b| b.contains("Codex's thread list couldn't be read")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("Codex's thread list couldn't be read")), "{:?}", w.blockers);
 }
 
 /// `rows`: conversation, folders as Antigravity writes them, title, archived.
@@ -638,7 +638,7 @@ fn an_open_antigravity_conversation_holds_its_worktree_and_an_archived_one_does_
     assert_eq!((r.scope.chat("antigravity").unwrap().threads, r.scope.chat("antigravity").unwrap().open), (4, 3));
     let w = find(&r, &open);
     assert!(!w.removable && w.source == "antigravity");
-    assert!(w.blockers.iter().any(|b| b.contains("Fix the parser")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("Fix the parser")), "{:?}", w.blockers);
     assert!(w.holders.iter().any(|h| h.who == "Antigravity"), "{:?}", w.holders);
     assert!(!find(&r, &second).removable);
     assert!(find(&r, &archived).removable, "{:?}", find(&r, &archived).blockers);
@@ -693,7 +693,7 @@ fn an_open_cursor_chat_holds_its_worktree_and_an_archived_one_does_not() {
     assert_eq!((r.scope.chat("cursor").unwrap().state.as_str(), r.scope.chat("cursor").unwrap().threads, r.scope.chat("cursor").unwrap().open), ("read", 5, 4));
     let w = find(&r, &open);
     assert!(!w.removable && w.source == "cursor");
-    assert!(w.blockers.iter().any(|b| b.contains("Fix the parser")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("Fix the parser")), "{:?}", w.blockers);
     assert!(!find(&r, &applied).removable && !find(&r, &window).removable);
     // With no chat on it, the recency rule is all there is.
     for w in [find(&r, &archived), find(&r, &empty)] {
@@ -755,7 +755,7 @@ fn a_file_of_the_worktree_open_elsewhere_blocks_removal() {
     let w = find(&r, &wt);
     assert!(!w.removable);
     assert_eq!(w.in_use[0].kind, "open-file");
-    assert!(w.blockers[0].contains("has files in it open"), "{:?}", w.blockers);
+    assert!(w.why()[0].contains("has files in it open"), "{:?}", w.blockers);
     assert!(find(&f.scan(), &wt).removable);
 }
 

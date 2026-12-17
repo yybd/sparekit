@@ -183,13 +183,13 @@ mod tests {
         let mut w = Worktree {
             dirty: Some(0),
             held: Some(Hold { by: "recent".into(), detail: String::new(), session: None, days: Some(2) }),
-            blockers: vec!["recent".into()],
+            blockers: vec![Fact::new("tree_held_recent", &[])],
             ..Default::default()
         };
         mark_worktree(&mut w, 7);
         assert_eq!((w.stays.as_deref(), w.ready_in_days), (Some("recent"), Some(5)));
         w.dirty = Some(1);
-        w.blockers.push("dirty".into());
+        w.blockers.push(Fact::new("tree_dirty", &[]));
         mark_worktree(&mut w, 7);
         assert_eq!((w.stays.as_deref(), w.ready_in_days), (Some("uncommitted"), None));
     }

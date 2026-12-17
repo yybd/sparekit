@@ -515,7 +515,7 @@ fn print_scan(r: &sparekit_core::ScanReport) {
                 branch
             );
             if !w.removable {
-                if let Some(b) = w.blockers.first() {
+                if let Some(b) = w.why().first() {
                     println!("{:<8} {:>9}  └ {b}", "", "");
                 }
             }

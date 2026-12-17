@@ -791,6 +791,43 @@ pub fn fact_en(x: &Fact) -> String {
         "wt_ignored_unlisted" => "couldn't list its git-ignored files, which removing it deletes".into(),
         "wt_build_unreadable" => format!("couldn't read all of {}, which may hold files no build brings back", a("dir")),
         "kept_by_you" => format!("your settings always keep {}", a("path")),
+        "tree_dirty_unknown" => "couldn't check for uncommitted changes".into(),
+        "tree_dirty" => format!("{} uncommitted or untracked change(s)", a("n")),
+        "tree_proc_claude" if !a("s").is_empty() => format!("Claude Code session \"{}\" is running in it (pid {})", a("s"), a("pid")),
+        "tree_proc_open" => format!("{} (pid {}) has files in it open", a("cmd"), a("pid")),
+        "tree_proc" | "tree_proc_claude" | "tree_proc_desktop" => format!("{} (pid {}) is working inside it", a("cmd"), a("pid")),
+        "tree_procs_unknown" => "couldn't check which processes are working inside it".into(),
+        "tree_held_recent" => format!(
+            "touched {} day(s) ago; no host record says whether a session still uses it, so anything under {} days counts as held",
+            a("d"),
+            a("limit")
+        ),
+        c if c.starts_with("tree_held_") || c.starts_with("tree_quiet_") => {
+            let who = c.trim_start_matches("tree_held_").trim_start_matches("tree_quiet_").trim_end_matches("_nodays");
+            let ago = if x.args.contains_key("d") { format!(", last active {} day(s) ago", a("d")) } else { String::new() };
+            match who {
+                "desktop" => format!("leased by the open Claude desktop session \"{}\"{ago}", a("s")),
+                "codex" => format!("the open Codex thread \"{}\" works in it{ago}", a("s")),
+                "cursor" => format!("the open Cursor chat \"{}\" works in it{ago}", a("s")),
+                "antigravity" => format!("the open Antigravity conversation \"{}\" works in it{ago}", a("s")),
+                other => format!("an open {other} session \"{}\" works in it{ago}", a("s")),
+            }
+        }
+        "tree_locked" => "locked in git".into(),
+        "tree_locked_reason" => format!("locked in git: {}", a("r")),
+        "tree_detached" => "detached HEAD with commits that may be on no branch".into(),
+        "tree_no_head" => "no HEAD commit".into(),
+        "tree_ignored" => format!(
+            "git-ignored files that aren't build output, over {}, too large to keep a copy of, and no build brings them back: {}",
+            a("limit"),
+            a("names")
+        ),
+        "tree_release" => format!(
+            "{} finished package(s) in its build folders, which a rebuild doesn't bring back the same ({}); move them out first",
+            a("n"),
+            a("names")
+        ),
+        "tree_release_unknown" => "couldn't read all of its build folders, which may hold finished packages".into(),
         "release_files_unknown" => "couldn't read all of it, and it may hold finished packages".into(),
         "tracked_files" => "git tracks files in it, so it isn't only build output".into(),
         "newest_support" => format!("the newest {} device support: the device you use needs it", a("platform")),

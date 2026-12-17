@@ -223,7 +223,7 @@ pub struct Worktree {
     pub kept_by: Vec<Fact>,
     pub removable: bool,
     /// Why it isn't removable. Empty when it is.
-    pub blockers: Vec<String>,
+    pub blockers: Vec<Fact>,
     /// What's worth knowing even when it is removable.
     pub notes: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -359,6 +359,13 @@ pub struct Scope {
     pub devices: DeviceScope,
     #[serde(default)]
     pub processes: ProcScope,
+}
+
+impl Worktree {
+    /// Why it is kept, in English.
+    pub fn why(&self) -> Vec<String> {
+        self.blockers.iter().map(crate::items::fact_en).collect()
+    }
 }
 
 impl Scope {
