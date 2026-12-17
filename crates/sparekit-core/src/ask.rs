@@ -162,6 +162,8 @@ pub struct Row {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Line {
+    /// What the line is about, with its colon: "Quiet:". Empty for a sentence of its own.
+    pub label: String,
     pub text: String,
     /// Something of the user's goes with it.
     pub loss: bool,
@@ -169,7 +171,15 @@ pub struct Line {
 
 impl Line {
     fn new(text: String) -> Self {
-        Line { text, loss: false }
+        Line { text, ..Default::default() }
+    }
+
+    fn of(label: &str, text: String) -> Self {
+        Line { label: label.into(), text, loss: false }
+    }
+
+    fn plain(&self) -> String {
+        if self.label.is_empty() { self.text.clone() } else { format!("{} {}", self.label, self.text) }
     }
 }
 
@@ -193,9 +203,9 @@ impl Question {
     pub fn details(&self) -> String {
         let mut out = Vec::new();
         for g in &self.groups {
-            let mut top: Vec<&str> = g.lines.iter().map(|l| l.text.as_str()).collect();
+            let mut top: Vec<String> = g.lines.iter().map(Line::plain).collect();
             if !g.title.is_empty() {
-                top.insert(0, &g.title);
+                top.insert(0, g.title.clone());
             }
             if !top.is_empty() {
                 out.push(top.join("\n"));
@@ -206,7 +216,7 @@ impl Question {
                     t += &format!(" · {s}");
                 }
                 for l in &r.lines {
-                    t += &format!("\n{}", l.text);
+                    t += &format!("\n{}", l.plain());
                 }
                 out.push(t);
             }
@@ -280,16 +290,11 @@ fn bring_back(
             None => kept.push(json!({"id": id, "why": "nothing with this id is waiting to come back"})),
             Some(r) if !r.restorable => kept.push(json!({"id": id, "why": r.why_not.clone().unwrap_or_default()})),
             Some(r) => {
-                let mut when = format!("{} {}", w.app.removed_on, ltr(r.time.get(..10).unwrap_or(&r.time)));
-                if let Some(b) = &r.branch {
-                    when.push_str(&format!(", {} {}", w.app.branch, ltr(b)));
-                }
-                let mut lines = vec![Line::new(when)];
-                if let Some(p) = &r.partly {
-                    lines.push(Line { text: format!("{} {p}", w.app.in_part), loss: true });
-                }
                 let (name, place) = name_of(r.path.as_deref(), &r.name);
-                lines.splice(0..0, place.map(Line::new));
+                let mut lines: Vec<Line> = place.map(|p| Line::of(&w.app.l_where, p)).into_iter().collect();
+                lines.push(Line::of(&w.app.l_removed, ltr(r.time.get(..10).unwrap_or(&r.time))));
+                lines.extend(r.branch.as_deref().map(|b| Line::of(&w.app.l_branch, ltr(b))));
+                lines.extend(r.partly.as_ref().map(|p| Line { loss: true, ..Line::of(&w.app.l_part, p.to_string()) }));
                 rows.push(Row { name, size: None, lines });
                 ok.push((id.clone(), r.time.clone()));
             }
@@ -410,7 +415,7 @@ fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], 
         Group::new(&w.app.g_now, vec![], now),
         Group::new(&w.app.g_worktrees, vec![], wts),
         Group::new(&w.app.g_trash, vec![Line::new(w.app.g_trash_note.clone())], trash),
-        Group::new("", vec![Line::new(w.app.asked_to_close.clone())], ends),
+        Group::new("", vec![Line::of(&w.app.l_closing, w.app.closing.clone())], ends),
     ];
     let size = if stop { human_mem(total) } else { human(total) };
     Question {
@@ -434,19 +439,21 @@ fn name_of(path: Option<&std::path::Path>, name: &str) -> (String, Option<String
 
 fn worktree_row(w: &Words, t: &Worktree) -> Row {
     let (name, place) = name_of(Some(&t.path), "");
-    let mut lines: Vec<Line> = place.into_iter().map(Line::new).collect();
+    let mut lines: Vec<Line> = place.into_iter().map(|p| Line::of(&w.app.l_where, p)).collect();
     if !t.ignored_other.is_empty() {
         let mut list = ltr(&t.ignored_other.iter().take(8).map(String::as_str).collect::<Vec<_>>().join(", "));
         let more = t.ignored_other.len().saturating_sub(8);
         if more > 0 {
             list = format!("{list} {}", w.app.more.replace("{n}", &more.to_string()));
         }
-        lines.push(Line::new(w.app.copied_first.replace("{list}", &list)));
+        lines.push(Line::of(&w.app.l_copied, w.app.copied_first.replace("{list}", &list)));
     }
-    lines.push(Line::new(match &t.branch {
+    let stays = match &t.branch {
         Some(b) => w.app.branch_stays.replace("{branch}", &ltr(b)),
         None => w.app.commits_stay.clone(),
-    }));
+    };
+    lines.push(Line::of(&w.app.l_stays, stays));
+    lines.push(Line::of(&w.app.l_rebuild, w.app.rebuild.clone()));
     Row { name, size: Some(ltr(&t.size_bytes.map(human).unwrap_or("?".into()))), lines }
 }
 
@@ -461,17 +468,32 @@ fn item_row(w: &Words, i: &Item) -> Row {
     let size = i.mem_bytes.map(human_mem).or(i.size_bytes.map(human)).unwrap_or("?".into());
     let mut lines = vec![];
     if let Some(p) = i.path.as_deref().map(tilde).filter(|p| *p != i.name) {
-        lines.push(Line::new(ltr(&p)));
+        lines.push(Line::of(&w.app.l_where, ltr(&p)));
     }
-    if i.kind == "proc-session" {
-        lines.extend(i.facts.iter().map(|f| Line::new(w.fact(f))));
+    let session = i.kind == "proc-session";
+    if session {
+        lines.extend(i.facts.iter().map(|f| {
+            let arg = |k: &str| f.args.get(k).cloned().unwrap_or_default();
+            match f.code.as_str() {
+                "session_quiet" => Line::of(&w.app.l_quiet, format!("{} {}", arg("hours"), w.unit("hours"))),
+                "session_quiet_days" => Line::of(&w.app.l_quiet, format!("{} {}", arg("days"), w.unit("days"))),
+                "proc_cwd" => Line::of(&w.app.l_where, ltr(&arg("path"))),
+                _ => Line::new(w.fact(f)),
+            }
+        }));
     }
-    lines.extend(i.loses.iter().map(|l| Line {
-        text: w.app.lost.replace("{what}", &w.fact(l)),
-        loss: !NOTHING_LOST.contains(&l.code.as_str()),
-    }));
-    if !matches!(i.method.as_str(), "trash" | "terminate" | "simctl-shutdown") {
-        lines.push(Line::new(w.app.back.replace("{how}", &w.fact(&i.comes_back))));
+    for l in &i.loses {
+        let loss = !NOTHING_LOST.contains(&l.code.as_str());
+        let (goes, stays) = match w.app.halves.get(&l.code) {
+            Some([goes, stays]) => (goes.clone(), Some(stays.clone())),
+            None => (w.fact(l), None),
+        };
+        lines.push(Line { loss, ..Line::of(&w.app.l_lost, goes) });
+        lines.extend(stays.map(|s| Line::of(&w.app.l_stays, s)));
+    }
+    if i.method != "trash" && !i.comes_back.code.is_empty() {
+        let label = if session { &w.app.l_resume } else { &w.app.l_back };
+        lines.push(Line::of(label, w.fact(&i.comes_back)));
     }
     Row { name: i.name.clone(), size: Some(ltr(&size)), lines }
 }
@@ -605,12 +627,12 @@ pub(crate) mod tests {
         let req = Request { verb: Verb::Stop, ids: vec!["5e55".into()], words: words::for_locale(Some("he")), via: "app" };
         let q = question(req.words, &req, &scan, &req.ids, 0);
         assert!(q.title.contains("סשן אחד"), "{}", q.title);
-        for part in ["Parser work", "/w/atlas", "שקט", "5", "השיחה והקבצים נשארים"] {
+        for part in ["Parser work", "/w/atlas", "שקט", "5", "נשאר: השיחה והקבצים", "כדי להמשיך:"] {
             assert!(q.details().contains(part), "{part}: {}", q.details());
         }
         assert!(!q.details().contains('{'), "{}", q.details());
         let en = question(words::for_locale(None), &req, &scan, &req.ids, 0);
-        assert!(en.title.starts_with("Stop 1 session") && en.details().contains("quiet for 5 days"), "{en:?}");
+        assert!(en.title.starts_with("Stop 1 session") && en.details().contains("Quiet: 5 days"), "{en:?}");
     }
 
     #[test]

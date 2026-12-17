@@ -24,6 +24,8 @@ mod mac {
 
     const WIDTH: f64 = 560.0;
     const SIDE: f64 = 28.0;
+    /// The space above each thing in the list.
+    const ROW_GAP: f64 = 22.0;
     const YES: NSModalResponse = 1;
     const NO: NSModalResponse = 0;
 
@@ -68,6 +70,7 @@ mod mac {
         let scroll = NSTextView::scrollableTextView(mtm);
         let text = scroll.documentView().and_then(|v| v.downcast::<NSTextView>().ok());
         let mut list_h = 80.0;
+        let mut starts = Vec::new();
         if let Some(text) = &text {
             text.setEditable(false);
             text.setDrawsBackground(false);
@@ -81,10 +84,21 @@ mod mac {
                     c.setLineFragmentPadding(SIDE + 2.0);
                 }
                 if let Some(store) = text.textStorage() {
-                    store.setAttributedString(&list(q));
+                    let (all, rows) = list(q);
+                    store.setAttributedString(&all);
+                    starts = rows;
                 }
                 if let (Some(c), Some(l)) = (text.textContainer(), text.layoutManager()) {
                     l.ensureLayoutForTextContainer(&c);
+                    // A hairline above each thing, half way into the space before it.
+                    for at in &starts {
+                        let g = l.glyphIndexForCharacterAtIndex(*at);
+                        let top = l.lineFragmentRectForGlyphAtIndex_effectiveRange(g, std::ptr::null_mut()).origin.y;
+                        let line = NSBox::new(mtm);
+                        line.setBoxType(NSBoxType::Separator);
+                        line.setFrame(rect(SIDE + 2.0, (top + 14.0 + ROW_GAP / 2.0).round(), WIDTH - 2.0 * (SIDE + 2.0), 1.0));
+                        text.addSubview(&line);
+                    }
                     list_h = (l.usedRectForTextContainer(&c).size.height + 28.0).ceil().clamp(80.0, 440.0);
                 }
             }
@@ -167,56 +181,85 @@ mod mac {
     }
 
     /// Groups, their things and what is said of each, as one text: it scrolls, reads aloud and
-    /// can be copied, however long it is.
-    fn list(q: &Question) -> Retained<NSMutableAttributedString> {
+    /// can be copied, however long it is. Also where each thing starts, for the hairline above.
+    fn list(q: &Question) -> (Retained<NSMutableAttributedString>, Vec<usize>) {
         let out = NSMutableAttributedString::new();
-        let size = |n: f64| NSFont::systemFontOfSize(n);
-        let put = |text: &str, font: Retained<NSFont>, color: Retained<NSColor>, before: f64, tab: bool| {
+        let plain = || NSFont::systemFontOfSize(12.5);
+        // SAFETY: constants of AppKit.
+        let (semibold, medium) = unsafe { (NSFontWeightSemibold, NSFontWeightMedium) };
+        let strong = || NSFont::systemFontOfSize_weight(12.5, semibold);
+        let far = WIDTH - 2.0 * (SIDE + 2.0);
+        let lines = q.groups.iter().flat_map(|g| g.lines.iter().chain(g.rows.iter().flat_map(|r| &r.lines)));
+        // What each line is about stands in a column of its own, as wide as the widest.
+        let column = lines.map(|l| piece(&l.label, &strong(), &NSColor::labelColor(), None).size().width).fold(0.0, f64::max).min(190.0) + 14.0;
+
+        let style = |before: f64, stop: Option<(f64, bool)>, hang: f64| {
             let style = NSMutableParagraphStyle::new();
-            let dir = if q.rtl { NSWritingDirection::RightToLeft } else { NSWritingDirection::LeftToRight };
-            style.setBaseWritingDirection(dir);
+            style.setBaseWritingDirection(if q.rtl { NSWritingDirection::RightToLeft } else { NSWritingDirection::LeftToRight });
             style.setAlignment(if q.rtl { NSTextAlignment::Right } else { NSTextAlignment::Left });
             style.setParagraphSpacingBefore(if out.length() == 0 { 0.0 } else { before });
-            style.setLineSpacing(1.5);
-            if tab {
-                // The size stands at the far end of the line.
-                let far = WIDTH - 2.0 * (SIDE + 2.0);
-                let align = if q.rtl { NSTextAlignment::Left } else { NSTextAlignment::Right };
+            style.setLineSpacing(2.0);
+            style.setHeadIndent(hang);
+            if let Some((at, end)) = stop {
+                let align = if end == q.rtl { NSTextAlignment::Left } else { NSTextAlignment::Right };
                 // SAFETY: an empty dictionary is a valid set of options.
-                let stop = unsafe { NSTextTab::initWithTextAlignment_location_options(NSTextTab::alloc(), align, far, &NSDictionary::new()) };
+                let stop = unsafe { NSTextTab::initWithTextAlignment_location_options(NSTextTab::alloc(), align, at, &NSDictionary::new()) };
                 style.setTabStops(Some(&NSArray::from_retained_slice(&[stop])));
-                style.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
             }
-            // SAFETY: each key is given the kind of value AppKit wants for it.
-            let part = unsafe {
-                let keys: [&NSString; 3] = [NSFontAttributeName, NSForegroundColorAttributeName, NSParagraphStyleAttributeName];
-                let values: [Retained<AnyObject>; 3] = [font.into(), color.into(), style.into()];
-                let attrs = NSDictionary::from_retained_objects(&keys, &values);
-                let text = if out.length() == 0 { text.to_string() } else { format!("\n{text}") };
-                NSAttributedString::initWithString_attributes(NSAttributedString::alloc(), &NSString::from_str(&text), Some(&attrs))
-            };
-            out.appendAttributedString(&part);
+            style
         };
-        let ink = |loss: bool| if loss { NSColor::systemRedColor() } else { NSColor::secondaryLabelColor() };
+        let put = |parts: &[(&str, Retained<NSFont>, Retained<NSColor>)], style: &NSParagraphStyle| {
+            for (n, (text, font, color)) in parts.iter().enumerate() {
+                let text = if n == 0 && out.length() > 0 { format!("\n{text}") } else { text.to_string() };
+                out.appendAttributedString(&piece(&text, font, color, Some(style)));
+            }
+        };
+        let say = |l: &sparekit_core::ask::Line, before: f64| {
+            let (head, ink) = if l.loss {
+                (NSColor::systemRedColor(), NSColor::systemRedColor())
+            } else {
+                (NSColor::labelColor(), NSColor::secondaryLabelColor())
+            };
+            if l.label.is_empty() {
+                put(&[(&l.text, plain(), ink)], &style(before, None, 0.0));
+            } else {
+                put(&[(&l.label, strong(), head), (&format!("\t{}", l.text), plain(), ink)], &style(before, Some((column, false)), column));
+            }
+        };
+        let mut starts = Vec::new();
         for g in &q.groups {
             if !g.title.is_empty() {
-                put(&g.title, NSFont::boldSystemFontOfSize(14.0), NSColor::labelColor(), 24.0, false);
+                put(&[(&g.title, NSFont::boldSystemFontOfSize(15.0), NSColor::labelColor())], &style(32.0, None, 0.0));
             }
             for (n, l) in g.lines.iter().enumerate() {
-                put(&l.text, size(12.0), ink(l.loss), if n == 0 && g.title.is_empty() { 24.0 } else { 3.0 }, false);
+                say(l, if n == 0 && g.title.is_empty() { 32.0 } else { 5.0 });
             }
-            for r in &g.rows {
+            for (n, r) in g.rows.iter().enumerate() {
                 let name = short(&r.name);
                 let top = r.size.as_ref().map_or(name.clone(), |s| format!("{name}\t{s}"));
-                // SAFETY: a constant of AppKit.
-                let medium = unsafe { NSFontWeightMedium };
-                put(&top, NSFont::systemFontOfSize_weight(13.0, medium), NSColor::labelColor(), 13.0, true);
+                let s = style(ROW_GAP, Some((far, true)), 0.0);
+                s.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+                if out.length() > 0 && (n > 0 || !g.lines.is_empty() || !g.title.is_empty()) {
+                    starts.push(out.length() + 1);
+                }
+                put(&[(&top, NSFont::systemFontOfSize_weight(14.0, medium), NSColor::labelColor())], &s);
                 for l in &r.lines {
-                    put(&l.text, size(12.0), ink(l.loss), 2.0, false);
+                    say(l, 4.0);
                 }
             }
         }
-        out
+        (out, starts)
+    }
+
+    fn piece(text: &str, font: &NSFont, color: &NSColor, style: Option<&NSParagraphStyle>) -> Retained<NSAttributedString> {
+        // SAFETY: each key is given the kind of value AppKit wants for it.
+        unsafe {
+            let keys: [&NSString; 3] = [NSFontAttributeName, NSForegroundColorAttributeName, NSParagraphStyleAttributeName];
+            let none = NSParagraphStyle::new();
+            let values: [&AnyObject; 3] = [font.as_ref(), color.as_ref(), style.unwrap_or(&none).as_ref()];
+            let attrs = NSDictionary::from_slices(&keys, &values);
+            NSAttributedString::initWithString_attributes(NSAttributedString::alloc(), &NSString::from_str(text), Some(&attrs))
+        }
     }
 
     /// A name that leaves room for the size on its line.
