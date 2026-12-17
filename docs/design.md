@@ -65,7 +65,9 @@ can't be told apart, so they aren't promised. Lower bounds can be added up, unli
 the total on the page and in the menu bar is their sum, with the size beside it. An item
 that couldn't be measured adds nothing to that total.
 
-Two things delay it: the Trash holds the space until it is emptied, and Time Machine's local
+Two things delay it: the Trash holds the space until it is emptied (the page says how much of
+what sparekit moved there is still there; macOS lets no app read the rest of the Trash
+without full disk access, so the rest isn't counted), and Time Machine's local
 snapshots hold it until macOS deletes them. The scan counts those snapshots and says so.
 
 ## Principle: nothing hidden

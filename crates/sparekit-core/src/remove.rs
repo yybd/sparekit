@@ -37,6 +37,9 @@ pub struct ItemResult {
     pub freed_bytes: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size_bytes: Option<u64>,
+    /// The least it gives back, as the scan measured it.
+    #[serde(skip)]
+    pub frees_bytes: Option<u64>,
     /// Where things moved to the Trash went (Android emulators and images).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trashed: Vec<PathBuf>,
@@ -133,6 +136,7 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
             because: vec![],
             freed_bytes: None,
             size_bytes: None,
+            frees_bytes: None,
             trashed: vec![],
             saved: None,
             moves: vec![],
@@ -159,6 +163,7 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
         };
         r.path = Some(old.path.clone());
         r.size_bytes = old.size_bytes;
+    r.frees_bytes = old.frees_bytes;
         if !old.removable {
             r.reason = Some(format!("the scan kept it: {}", old.blockers.join("; ")));
             log(&state, dry_run, &r, via, Some(old));
@@ -306,6 +311,7 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
 fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item, want: Option<&str>, r: &mut ItemResult) {
     r.path = old.path.clone();
     r.size_bytes = old.size_bytes;
+    r.frees_bytes = old.frees_bytes;
     if !old.removable {
         let why: Vec<String> = old.blockers.iter().map(fact_en).collect();
         r.because = old.blockers.clone();
@@ -435,6 +441,7 @@ fn try_log_item(state: &State, r: &ItemResult, via: &str, it: &Item) -> Result<(
         "trashed": r.trashed,
         "moves": r.moves,
         "size_bytes": r.size_bytes,
+        "frees_bytes": r.frees_bytes,
         "freed_bytes": r.freed_bytes,
         "checks": r.checks,
     });
@@ -468,6 +475,7 @@ fn try_log(state: &State, r: &ItemResult, via: &str, w: Option<&crate::model::Wo
         "head": w.map(|w| &w.head),
         "saved": r.saved,
         "size_bytes": r.size_bytes,
+        "frees_bytes": r.frees_bytes,
         "freed_bytes": r.freed_bytes,
         "checks": r.checks,
         "name": w.and_then(|w| w.path.file_name()).map(|n| n.to_string_lossy().into_owned()),

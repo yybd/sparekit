@@ -153,6 +153,9 @@ pub struct Receipt {
     /// It went to the Trash: its space comes back when the Trash is emptied.
     #[serde(default)]
     pub trashed: bool,
+    /// What emptying the Trash gives back of it: None when it isn't there any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_trash_bytes: Option<u64>,
     /// Checked right after the removal.
     #[serde(default)]
     pub checks: Vec<Check>,
@@ -184,7 +187,9 @@ pub fn history(cfg: &Config) -> Result<Vec<Receipt>, String> {
     let entries: Vec<Value> = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
     let waiting = crate::restore::removed(cfg)?;
     let mut out = Vec::new();
-    for e in entries.iter().filter(|e| s(e, "outcome").as_deref() == Some("removed")) {
+    // Newest first: a name in the Trash can have been used by an older removal too.
+    let mut counted = std::collections::HashSet::new();
+    for e in entries.iter().rev().filter(|e| s(e, "outcome").as_deref() == Some("removed")) {
         let (Some(id), Some(time)) = (s(e, "id"), s(e, "time")) else { continue };
         let path = s(e, "path").map(PathBuf::from);
         let mut r = Receipt {
@@ -207,6 +212,11 @@ pub fn history(cfg: &Config) -> Result<Vec<Receipt>, String> {
             r.restored_checks = checks(back, "checks");
             r.restored_notes = back.get("notes").and_then(|n| serde_json::from_value(n.clone()).ok()).unwrap_or_default();
         } else if let Some(w) = waiting.iter().find(|w| w.id == id && w.time == time) {
+            let there = |to: &PathBuf| std::fs::symlink_metadata(to).is_ok();
+            let new = w.moves.iter().filter(|(_, to)| counted.insert(to.clone())).count();
+            if new > 0 && new == w.moves.len() && w.moves.iter().all(|(_, to)| there(to)) {
+                r.in_trash_bytes = e.get("frees_bytes").and_then(Value::as_u64).or(r.size_bytes);
+            }
             r.restorable = w.restorable;
             r.why_not = w.why_not.clone();
             r.partly = w.partly.clone();
@@ -215,6 +225,5 @@ pub fn history(cfg: &Config) -> Result<Vec<Receipt>, String> {
         r.time = time;
         out.push(r);
     }
-    out.reverse();
     Ok(out)
 }

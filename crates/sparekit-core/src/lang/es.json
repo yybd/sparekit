@@ -58,6 +58,7 @@
     "pickSome": "Marca lo que quieras eliminar.",
     "pickSomeProc": "Marca lo que quieras detener.",
     "trashNote": "{size} de esto va a la Papelera: ese espacio vuelve cuando la vacías.",
+    "trashHolds": "En la papelera, de lo que quitó sparekit: {size}. Al vaciarla se libera ese espacio; después ya no se puede restaurar.",
     "go_removeNone": "Nada marcado",
     "go_stopNone": "Nada marcado",
     "goCommands": "Comandos para lo marcado: {n} ({size})",

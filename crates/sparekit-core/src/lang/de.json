@@ -58,6 +58,7 @@
     "pickSome": "Auswählen, was entfernt werden soll.",
     "pickSomeProc": "Auswählen, was gestoppt werden soll.",
     "trashNote": "{size} davon kommen in den Papierkorb: Dieser Platz wird erst beim Leeren frei.",
+    "trashHolds": "Im Papierkorb, von sparekit entfernt: {size}. Das Leeren gibt den Platz frei; danach lässt es sich nicht wiederherstellen.",
     "go_removeNone": "Nichts ausgewählt",
     "go_stopNone": "Nichts ausgewählt",
     "goCommands": "Befehle für ausgewählte Objekte: {n} ({size})",

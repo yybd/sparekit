@@ -113,11 +113,20 @@ fn build_folder_of_an_old_repo_goes_to_the_trash_and_comes_back() {
     assert!(!nm.exists());
     assert!(fx.base.join("trash/node_modules/pkg/index.js").is_file());
     assert!(r.join("README").is_file(), "only the build folder goes");
+    // What emptying the Trash would give back, until it is emptied or the folder comes back.
+    let in_trash = || sparekit_core::proof::history(&fx.cfg).unwrap()[0].in_trash_bytes;
+    assert_eq!(in_trash(), it.frees_bytes);
+    assert!(in_trash().unwrap() > 0);
+    let aside = fx.base.join("aside");
+    fs::rename(fx.base.join("trash/node_modules"), &aside).unwrap();
+    assert_eq!(in_trash(), None);
+    fs::rename(&aside, fx.base.join("trash/node_modules")).unwrap();
 
     let back = sparekit_core::restore(&fx.cfg, std::slice::from_ref(&it.id), "test").unwrap();
     assert_eq!(back[0].outcome, "restored", "{:?}", back[0].reason);
     assert!(back[0].checks.iter().all(|c| c.ok) && back[0].checks[0].code == "moved_back", "{:?}", back[0].checks);
     assert!(nm.join("pkg/index.js").is_file());
+    assert_eq!(in_trash(), None);
 }
 
 #[test]

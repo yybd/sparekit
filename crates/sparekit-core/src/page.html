@@ -58,6 +58,8 @@
   .meter span { display: block; height: 100%; }
   .m-safe { background: var(--ok); } .m-used { background: var(--bar); }
   .m-comp { background: color-mix(in srgb, var(--bar) 75%, var(--ink)); }
+  .trash { margin: -24px 0 34px; }
+  .trash:not([hidden]) + .pressure { margin-top: -26px; }
   .pressure { margin: -24px 0 34px; color: var(--warn); }
 
   .sect { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 24px; flex-wrap: wrap; margin-bottom: 4px; }
@@ -76,7 +78,8 @@
   .grp > .num { grid-column: 3; }
   .grp::after { content: "+"; color: var(--muted); text-align: end; font-weight: 400; pointer-events: none; }
   .grp.open::after { content: "–"; }
-  .grpRows { padding-bottom: 22px; }
+  /* Inside its heading: a row's tick stands under the heading's name. */
+  .grpRows { padding-bottom: 22px; padding-inline-start: 30px; }
   .grpRows > .it { padding-inline-end: 26px; }
   .it .price:empty { display: none; }
   .it:not(.noc):has(.price:empty) .nm { grid-column: 2 / 4; }
@@ -96,7 +99,7 @@
   .stay > button .tt { font-weight: 600; }
   .stay > button::after { content: "+"; color: var(--muted); text-align: end; }
   .stay > button[aria-expanded=true]::after { content: "–"; }
-  .stay .list { padding: 0 0 22px; padding-inline-start: 24px; }
+  .stay .list { padding: 0 0 22px; padding-inline-start: 30px; }
   .stay .list > :last-child { border-bottom: 0; }
 
   .bar { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--ink); padding: 14px 0; display: flex; gap: 6px 20px; align-items: center; flex-wrap: wrap; z-index: 1; margin-top: 22px; }
@@ -204,6 +207,7 @@
       <div><span data-t="free"></span> <b class="num" id="free">–</b> <span class="sub" id="diskTotal"></span></div>
     </div>
     <div class="meter" aria-hidden="true"><span class="m-safe" id="mSafe"></span><span class="m-used" id="mKeep"></span></div>
+    <p class="trash sub" id="trash" hidden></p>
     <p class="pressure" id="pressure" hidden></p>
     <section>
       <div class="sect"><h2 data-t="canGo"></h2><div class="by" id="by"></div></div>
@@ -794,6 +798,9 @@ function go(v) {
 function showFree() {
   $("free").textContent = human(data.free_bytes);
   $("diskTotal").textContent = data.disk_bytes ? t("diskOf", { size: human(data.disk_bytes) }) : "";
+  const there = (data.history || []).reduce((n, r) => n + (r.in_trash_bytes || 0), 0);
+  $("trash").hidden = !there;
+  $("trash").textContent = there ? t("trashHolds", { size: human(there) }) : "";
   showMemory(data.memory);
 }
 

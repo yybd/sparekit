@@ -58,6 +58,7 @@
     "pickSome": "Marque o que remover.",
     "pickSomeProc": "Marque o que parar.",
     "trashNote": "{size} disso vai para o Lixo: esse espaço volta quando você esvazia o Lixo.",
+    "trashHolds": "No Lixo, do que o sparekit removeu: {size}. Esvaziá-lo liberta esse espaço; depois já não dá para restaurar.",
     "go_removeNone": "Nada marcado",
     "go_stopNone": "Nada marcado",
     "goCommands": "Comandos para o que está marcado: {n} ({size})",

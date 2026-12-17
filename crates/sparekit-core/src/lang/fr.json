@@ -58,6 +58,7 @@
     "pickSome": "Cochez ce qu’il faut supprimer.",
     "pickSomeProc": "Cochez ce qu’il faut arrêter.",
     "trashNote": "{size} vont dans la Corbeille : cet espace revient quand vous la videz.",
+    "trashHolds": "Dans la corbeille, de ce que sparekit a supprimé : {size}. La vider libère cet espace ; ensuite, plus de restauration possible.",
     "go_removeNone": "Rien de coché",
     "go_stopNone": "Rien de coché",
     "goCommands": "Commandes pour {n} coché(s) ({size})",

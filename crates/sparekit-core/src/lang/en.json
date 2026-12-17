@@ -58,6 +58,7 @@
     "pickSome": "Tick what to remove.",
     "pickSomeProc": "Tick what to stop.",
     "trashNote": "{size} of it goes to the Trash: that space comes back when you empty it.",
+    "trashHolds": "In the Trash, from what sparekit removed: {size}. Emptying the Trash frees it; after that, it can't be restored.",
     "go_removeNone": "Nothing ticked",
     "go_stopNone": "Nothing ticked",
     "goCommands": "Commands for {n} ticked ({size})",
