@@ -110,7 +110,9 @@ it would delete, and what that costs, before anything is deleted.
 
 ## Safety rules — every module keeps them
 
-1. **Remove only ids from the last scan.** An agent can't pass a path.
+1. **Remove only ids from the last scan.** An agent can't pass a path. The scan must be of
+   this computer and from this version of the report, and an id that two things in it share
+   removes neither.
 2. **Recheck right before removing.** The item must still be clean, still not in use, and
    unchanged since the scan. And unchanged since the user was asked: every dry run gives a
    token of what it saw (the commit, the branch, the ignored files that would be copied;
@@ -387,17 +389,40 @@ open but idle has no running process, and removing its worktree breaks it.
 - **Codex:** its data folder holds `state_<n>.sqlite`, whose `threads` table gives each
   thread's `cwd`, `title`, `updated_at` and `archived`. A thread that isn't archived and
   works inside a worktree **holds** it, however old. sparekit reads the newest
-  `state_<n>.sqlite` with the system's `sqlite3`, read-only; when that open fails it reads
-  the file as it stands (`immutable=1`), which can miss the last writes still in the
-  write-ahead log. A thread it can't see for that reason leaves the worktree to the
-  recency rule; a file it can't read at all (reported in the scan) keeps every worktree. Private data
-  like the desktop registry: read only while the columns above exist.
+  `state_<n>.sqlite` with the system's `sqlite3`, read-only. When that open fails it reads
+  the file as it stands (`immutable=1`) only if the write-ahead log beside it is empty: the
+  one open thread may be in the log and not yet in the file, and a list read without it
+  came out "read, nothing open". Since 2026-12-18 that is a list that couldn't be read, and
+  keeps every worktree, like a file it can't read at all. Private data like the desktop
+  registry: read only while the columns above exist.
+- **Antigravity:** its app and its `agy` command each keep a `conversation_summaries.db`,
+  with much the same conversations. A conversation one list marks archived is archived only
+  while no other list shows it later than that: one taken up again from the command is
+  open. A time that can't be read may be later. Times are read with their zone.
 - **Cursor** (called Grok Build since 2026-11-30): `User/globalStorage/state.vscdb` lists each
   chat in `composerHeaders` (with `isArchived`), and the chat's own data names its worktree
   (`gitWorktree.worktreePath`, or `reservedWorktree` once its changes were applied). The same
-  rule: an open chat holds it, and a list that can't be read keeps every worktree. The fields
-  were read from the code of version 3.35.4 and its database, not yet from a chat that ran in a
-  worktree.
+  rule: an open chat holds it, and a list that can't be read keeps every worktree. A Cursor
+  that keeps chats without that list has chats sparekit can't place, which is a list that
+  couldn't be read; one with no chat at all says nothing. The fields were read from the code
+  of version 3.35.4 and its database, not yet from a chat that ran in a worktree.
+- **More than one session on a worktree:** every open session that names it counts. The one
+  that worked last says how quiet the worktree is, for its build folders too, and one whose
+  time can't be read counts as the last. Before 2026-12-18 one session stood for the
+  worktree (the desktop app's if there was one), so a quiet lease hid a thread that worked
+  today.
+
+### Where knowing an agent frees something
+
+An agent's record mostly adds a reason to keep. In three places it takes one away, and each
+is the engine's own rule, not the record's:
+
+1. A worktree whose desktop session is **archived** is not held by the recency rule either.
+2. A worktree a session holds counts its quiet days from git's reflog, not from the dates of
+   its files.
+3. A shell that an agent started and left is a process that can be asked to end.
+
+A fourth needs the owner's word, like any change that offers more for removal.
 - **Everything else** (Claude Code CLI worktrees, Gemini CLI): no host record was found.
   A worktree touched in the last N days (default 7, `--recent-days`) counts as held, and
   the scan says why. "Touched" is the newest of the worktree folder, its index, its HEAD
@@ -709,6 +734,16 @@ path, it refuses.
 
 The line written before a move to the Trash names where each part goes. When sparekit is cut
 off before the result, what did move is listed and can be put back.
+
+`git worktree remove` can delete the folder and then fail on its own record of the worktree.
+An error from it is therefore not word that the files are still there. sparekit looks: a
+folder that is gone is a removal, logged as one with what git said, and `restore` adds the
+worktree again over git's leftover record. If the folder is there, the copy of its ignored
+files is dropped only when every file of it is still in place, byte for byte; otherwise it
+stays, and the result says where.
+
+Every line of the log carries a version. A log that is there and can't be read is an error,
+not an empty log, and so is one with lines of a newer sparekit.
 
 The log says how many ignored files were copied out. When the copy is gone or holds fewer,
 the list says the worktree can come back in part, and restoring it reports
