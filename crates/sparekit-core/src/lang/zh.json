@@ -76,6 +76,7 @@
     "connUnknown": "无法读取其设置",
     "connAdd": "在终端中运行一次，然后新建会话：",
     "connFile": "添加到 `{file}`（保留已有内容），然后重新启动：",
+    "connAmong": "在 `{file}` 中，将其添加到 `\"mcpServers\": {` 之后，然后重新启动：",
     "termTitle": "在终端中",
     "termText": "同样的检查，在移除任何内容之前同样会先询问。",
     "promptScan": "用 sparekit 扫描，告诉我可以释放哪些内容。",

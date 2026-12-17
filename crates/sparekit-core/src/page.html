@@ -871,7 +871,7 @@ function renderAgent() {
       el("span", { class: a.connected ? "yes" : a.connected === false ? "no" : "" }, t(a.connected ? "connYes" : a.connected === false ? "connNo" : "connUnknown")));
     if (a.connected) return row;
     const code = el("code", {}, a.how);
-    row.append(el("div", { class: "how" }, rich(t(a.file ? "connFile" : "connAdd", { file: a.file || "" }))),
+    row.append(el("div", { class: "how" }, rich(t(a.among ? "connAmong" : a.file ? "connFile" : "connAdd", { file: a.file || "" }))),
       el("div", { class: "cmd", dir: "ltr" }, code, copyButton(code, "link" + n)));
     return row;
   }));

@@ -76,6 +76,7 @@
     "connUnknown": "No se pudo leer su configuración",
     "connAdd": "Ejecútalo una vez en Terminal y abre una sesión nueva:",
     "connFile": "Añádelo a `{file}`, junto a lo que ya haya, y reinícialo:",
+    "connAmong": "En `{file}`, añádelo justo después de `\"mcpServers\": {` y reinícialo:",
     "termTitle": "En Terminal",
     "termText": "Las mismas comprobaciones y la misma pregunta antes de eliminar nada.",
     "promptScan": "Escanea con sparekit y muéstrame qué se puede liberar.",

@@ -76,6 +76,7 @@
     "connUnknown": "Impossible de lire ses réglages",
     "connAdd": "Exécutez ceci une fois dans un Terminal, puis ouvrez une nouvelle session :",
     "connFile": "Ajoutez ceci à `{file}`, à côté de ce qui s’y trouve, puis redémarrez-le :",
+    "connAmong": "Dans `{file}`, ajoutez ceci juste après `\"mcpServers\": {`, puis redémarrez-le :",
     "termTitle": "Dans un Terminal",
     "termText": "Les mêmes vérifications, et la même question avant que quoi que ce soit parte.",
     "promptScan": "Analyse avec sparekit et montre-moi ce qui peut être libéré.",

@@ -76,6 +76,7 @@
     "connUnknown": "Couldn't read its settings",
     "connAdd": "Run this once in a terminal, then start a new session:",
     "connFile": "Add this to `{file}`, beside what is already there, then restart it:",
+    "connAmong": "In `{file}`, add this right after `\"mcpServers\": {`, then restart it:",
     "termTitle": "In a terminal",
     "termText": "The same checks, and the same question before anything goes.",
     "promptScan": "Scan with sparekit and show me what can be freed.",

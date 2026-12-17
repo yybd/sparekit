@@ -486,8 +486,8 @@ The app crate stays out of the workspace's `default-members`, so `cargo build` a
     words passed as arguments, never as script: Cancel is the default button, and an alert
     nobody answers in ten minutes is a no. It holds the first ten items in full and counts
     the rest, which the page lists.
-  - **Which agents are connected.** The page looks in the settings of Claude Code, Codex and
-    Cursor for sparekit's MCP server, and offers the command only to one that lacks it. It
+  - **Which agents are connected.** The page looks in the settings of Claude Code, Codex,
+    Antigravity and Cursor for sparekit's MCP server, and offers the command only to one that lacks it. It
     reads those files and never writes them, and passes on nothing but a yes or a no.
   - **Nobody to ask.** Over SSH, or off a Mac, the page gets no key and shows the commands
     for the terminal and the agent instead of buttons, as it did before.

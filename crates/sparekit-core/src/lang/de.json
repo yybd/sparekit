@@ -76,6 +76,7 @@
     "connUnknown": "Einstellungen nicht lesbar",
     "connAdd": "Einmal im Terminal ausführen, dann eine neue Sitzung starten:",
     "connFile": "In `{file}` neben dem Vorhandenen ergänzen, dann neu starten:",
+    "connAmong": "In `{file}` direkt nach `\"mcpServers\": {` einfügen, dann neu starten:",
     "termTitle": "Im Terminal",
     "termText": "Dieselben Prüfungen und dieselbe Rückfrage, bevor etwas entfernt wird.",
     "promptScan": "Scanne mit sparekit und zeig mir, was frei werden kann.",
