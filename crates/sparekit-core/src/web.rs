@@ -329,7 +329,7 @@ fn handle(
     // Only this machine's own address: a page elsewhere can't reach it by DNS rebinding.
     let allowed = [format!("127.0.0.1:{port}"), format!("localhost:{port}")];
     if !allowed.iter().any(|a| a == host) {
-        return respond(&mut s, "403 Forbidden", "text/plain", "forbidden");
+        return refuse(&mut s, "403 Forbidden", "text/plain", "forbidden");
     }
     match (method, path) {
         // The key is in the page itself: another site can load this page but never read it.
@@ -341,10 +341,10 @@ fn handle(
             let ours = doer.key.as_deref().is_some_and(|k| !key.is_empty() && k == key)
                 && origin.is_none_or(|o| allowed.iter().any(|a| o == format!("http://{a}")));
             if !ours {
-                return respond(&mut s, "403 Forbidden", "text/plain", "forbidden");
+                return refuse(&mut s, "403 Forbidden", "text/plain", "forbidden");
             }
             if length > 64 * 1024 {
-                return respond(&mut s, "413 Payload Too Large", "text/plain", "too large");
+                return refuse(&mut s, "413 Payload Too Large", "text/plain", "too large");
             }
             while body.len() < length {
                 let n = s.read(&mut chunk)?;
@@ -416,6 +416,21 @@ fn handle(
         }
         _ => respond(&mut s, "404 Not Found", "text/plain", "not found"),
     }
+}
+
+/// An answer given before the request's body was read. Closing on unread bytes resets the
+/// connection and the other side may lose the answer, so what is still coming is read first.
+fn refuse(s: &mut TcpStream, code: &str, ctype: &str, body: &str) -> std::io::Result<()> {
+    respond(s, code, ctype, body)?;
+    s.shutdown(std::net::Shutdown::Write)?;
+    s.set_read_timeout(Some(Duration::from_millis(200)))?;
+    let mut rest = [0u8; 4096];
+    for _ in 0..32 {
+        if !matches!(s.read(&mut rest), Ok(n) if n > 0) {
+            break;
+        }
+    }
+    Ok(())
 }
 
 fn respond(s: &mut TcpStream, code: &str, ctype: &str, body: &str) -> std::io::Result<()> {
