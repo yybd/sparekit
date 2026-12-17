@@ -66,6 +66,14 @@ fn s(v: &Value, k: &str) -> Option<String> {
     v.get(k).and_then(Value::as_str).map(str::to_string)
 }
 
+fn moves_of(e: &Value) -> Vec<(PathBuf, PathBuf)> {
+    e.get("moves").and_then(|m| serde_json::from_value(m.clone()).ok()).unwrap_or_default()
+}
+
+fn went(from: &std::path::Path, to: &std::path::Path) -> bool {
+    fs::symlink_metadata(from).is_err() && fs::symlink_metadata(to).is_ok()
+}
+
 /// Removals in the log that weren't restored since, newest first.
 pub fn removed(cfg: &Config) -> Result<Vec<Removed>, String> {
     let f = State::new(&cfg.state_dir).dir().join("log.jsonl");
@@ -81,13 +89,16 @@ pub fn removed(cfg: &Config) -> Result<Vec<Removed>, String> {
         .collect();
     let mut out = Vec::new();
     // A "removing" line with no result after it: sparekit stopped in the middle, or the
-    // result couldn't be written. If the worktree is gone, it was removed.
+    // result couldn't be written. If the worktree is gone, or any part of the item is in
+    // the Trash where the line says it would go, it was removed.
     let unfinished = |e: &Value| {
         let Some(op) = s(e, "op") else { return false };
         s(e, "outcome").as_deref() == Some("removing")
-            && s(e, "kind").as_deref() == Some("worktree")
             && !entries.iter().any(|x| s(x, "op").as_deref() == Some(&op) && s(x, "outcome").as_deref() != Some("removing"))
-            && s(e, "path").is_some_and(|p| fs::symlink_metadata(p).is_err())
+            && match s(e, "kind").as_deref() {
+                Some("worktree") => s(e, "path").is_some_and(|p| fs::symlink_metadata(p).is_err()),
+                _ => moves_of(e).iter().any(|(from, to)| went(from, to)),
+            }
     };
     for e in entries.iter().filter(|e| s(e, "outcome").as_deref() == Some("removed") || unfinished(e)) {
         let (Some(id), Some(time)) = (s(e, "id"), s(e, "time")) else { continue };
@@ -96,10 +107,10 @@ pub fn removed(cfg: &Config) -> Result<Vec<Removed>, String> {
         }
         let kind = s(e, "kind").unwrap_or_else(|| "worktree".into());
         let path = s(e, "path").map(PathBuf::from);
-        let moves: Vec<(PathBuf, PathBuf)> = e
-            .get("moves")
-            .and_then(|m| serde_json::from_value(m.clone()).ok())
-            .unwrap_or_default();
+        let mut moves = moves_of(e);
+        if s(e, "outcome").as_deref() == Some("removing") {
+            moves.retain(|(from, to)| went(from, to)); // What didn't get to go is still there.
+        }
         let mut r = Removed {
             name: s(e, "name")
                 .or_else(|| path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()))
@@ -163,6 +174,7 @@ fn why_not(r: &Removed) -> Option<String> {
         }
         "sim-device" => Some("xcrun simctl delete can't be undone: make a new simulator in Xcode (Window > Devices and Simulators)".into()),
         "sim-runtime" => Some("xcrun simctl runtime delete can't be undone: download it again in Xcode (Settings > Components)".into()),
+        "rust-toolchain" => Some("rustup toolchain uninstall can't be undone: `rustup toolchain install` downloads it again".into()),
         _ if r.moves.is_empty() => Some("the log doesn't say where it was moved".into()),
         _ => {
             for (from, to) in &r.moves {

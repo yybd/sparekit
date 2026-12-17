@@ -69,8 +69,7 @@ fn judge(cfg: &Config, now: u64, open: &Result<Vec<CwdProc>, String>, it: &mut I
     let paths: Vec<PathBuf> = it.path.iter().chain(&it.extra_paths).cloned().collect();
     match open {
         Ok(list) => {
-            let real: Vec<PathBuf> = paths.iter().map(|p| canon(p)).collect();
-            if let Some(p) = list.iter().find(|o| real.iter().any(|r| o.cwd.starts_with(r))) {
+            if let Some(p) = paths.iter().find_map(|p| crate::hosts::using(list, p)) {
                 it.blockers.push(Fact::new(
                     "model_open",
                     &[("command", p.command.clone()), ("pid", p.pid.to_string())],
@@ -80,21 +79,11 @@ fn judge(cfg: &Config, now: u64, open: &Result<Vec<CwdProc>, String>, it: &mut I
         Err(_) => it.blockers.push(f("open_unknown")),
     }
     it.last_used = paths.iter().filter_map(|p| last_used(p, 6)).max();
-    if let Some(last) = it.last_used {
-        let d = now.saturating_sub(last) / 86_400;
-        let limit = cfg.model_idle_days.max(cfg.recent_days) as u64;
-        if d < limit {
-            it.blockers.push(Fact::new("recent", &[("days", d.to_string()), ("limit", limit.to_string())]));
-        }
-    }
+    it.blockers.extend(crate::caches::recent(now, it.last_used, cfg.model_idle_days.max(cfg.recent_days), "recent"));
     it.fingerprint = format!("{:?}|{}", it.last_used, paths.len());
     it.loses.push(f("downloaded_only"));
     it.loses.push(f("model_setup"));
-    it.method = "trash".into();
-    it.facts.push(f("trash_note"));
-    if !cfg.trash_dir.as_ref().is_some_and(|d| d.is_dir()) {
-        it.blockers.push(f("no_trash"));
-    }
+    crate::caches::trash(cfg, it);
 }
 
 /// The newest read or write of any file under `p`. The system records reads only roughly,
@@ -210,7 +199,9 @@ fn lm_studio(dir: &Path) -> Vec<Item> {
             let mut it = item("ai-model", &m);
             it.name = format!("{publisher}/{name}");
             it.facts.push(Fact::new("model_from", &[("tool", "LM Studio".into())]));
-            it.facts.push(f("model_imported"));
+            // LM Studio keeps a model you converted or trained in the same place, and leaves
+            // nothing that tells them apart.
+            it.blockers.push(f("model_imported"));
             it.comes_back = Fact::new("cb_lms", &[("repo", it.name.clone())]);
             out.push(it);
         }

@@ -46,7 +46,7 @@ to this user only): `last-scan.json`, `log.jsonl`,
 | branch | `git worktree list --porcelain` |
 | merged | `git rev-list --count <default>..HEAD` is 0. Squash merges are caught with `git cherry`. |
 | dirty | `git status --porcelain` is not empty |
-| in use | A process's working directory is inside the worktree (`lsof -d cwd`), plus running Claude Code processes from `~/.claude/sessions/<pid>.json` (which name the session). If processes can't be listed, nothing is removable. |
+| in use | A process works inside the worktree, runs from it, or has a file in it open (`lsof`), plus running Claude Code processes from `~/.claude/sessions/<pid>.json` (which name the session). If processes can't be listed, nothing is removable. |
 | held by a session | See "Sessions that hold a worktree" below. |
 | locked | `git worktree list` says `locked` |
 
@@ -149,15 +149,26 @@ it would delete, and what that costs, before anything is deleted.
    know), one of its sessions may be using any worktree, so none is offered until it reads
    again. A machine without that host has no record, and nothing is kept on its account.
    Only "not found" means the host isn't there; a record that can't be opened for any
-   other reason (permissions, say) is a record that couldn't be read.
+   other reason (permissions, say) is a record that couldn't be read. The same holds for one
+   session's own file: the worktree or scratch folder it may hold is kept. And for a date: when
+   the last use of something can't be told, it is kept as "couldn't check".
+11. **What may be in use is checked the same way everywhere.** One look at the machine's open
+   files (`lsof`, at most a minute) serves a whole scan, and a fresh one serves each recheck:
+   worktrees, build folders, DerivedData, device support, tool versions, models and scratch
+   folders. A list that was cut off in the middle is no list. The only processes left out are
+   sparekit's own, when they stand in a folder or read it; a program built under that name and
+   run from the folder still counts.
+12. **"Always keep" is about places, not spelling.** It holds through links, for anything under
+   the path, for anything that holds the path, and for the files that go along with an item.
 
 ## Agents' scratch folders
 
 Claude Code gives every session a scratch folder under the system's temp folder, and
 nothing clears them until a reboot. Each session's folder is one item (`agent-temp`):
 
-- kept while its session is running, when the folder's name is the session's id;
-- kept while any process has its working folder inside it;
+- kept while its session is running, or is open in the desktop app even with no process,
+  when the folder's name is the session's id; and while a record of sessions can't be read;
+- kept while any process works inside it or has a file in it open;
 - kept for `recent_days` after the last change anywhere in it (every file is looked at;
   if one can't be read the folder is kept as "couldn't check");
 - otherwise offered, and it moves to the Trash, so `restore` brings it back until the
@@ -333,7 +344,7 @@ Every condition has to hold, at the scan and again right before the removal:
   app running `git status` rewrites it (on the test Mac, in 11 idle worktrees on the same
   day). It still counts, as in the recency rule, for a worktree no host record covers. No flag and no agent tool lowers the 7 days; only the user's own settings file does, and the scan then says so (see "The user's rules").
 - The worktree isn't locked in git.
-- It holds no finished package. See "Build output and caches".
+- It holds no finished package and no file a build doesn't make. See "Build output and caches".
 
 Uncommitted changes and an open, quiet session don't keep it: neither is touched, and the
 session builds or installs again. Both are named in the item, so the person deciding sees
@@ -351,7 +362,7 @@ words them in English and the page in any language.
 |---|---|---|---|---|
 | iOS simulator | `xcrun simctl list devices -j` | running, or used in the last N days | `xcrun simctl delete <udid>` | its apps (named) and their data |
 | Simulator runtime | `xcrun simctl runtime list -j` | a simulator on it runs or has apps; used in the last N days; simctl says not deletable | `xcrun simctl runtime delete <id>` | nothing of yours: a download. Empty simulators on it stop working until it is back |
-| Android emulator | `~/.android/avd/*.ini` and `*.avd` | running (its `-avd` command line, or the pid in its lock file); used in the last N days | moved to the Trash with its `.ini` | its apps, their data, snapshots |
+| Android emulator | `~/.android/avd/*.ini` and `*.avd`, when the folder has an emulator's `config.ini` (an `.ini` can point anywhere) | running (its `-avd` command line, or the pid in its lock file); used in the last N days | moved to the Trash with its `.ini` | its apps, their data, snapshots |
 | Android system image | `<sdk>/system-images/*/*/*` with a package file | an emulator boots from it | moved to the Trash | nothing of yours: a download |
 | VM | the tool's disk folder; for Parallels and UTM each `*.pvm`, `*.macvm` or `*.utm` in their default folder | always: shown only | never | every image, container and volume; for Parallels and UTM the whole computer |
 
@@ -502,8 +513,8 @@ Windows is not part of this; what it needs is in [windows.md](windows.md).
 
 | Item | Kept when | Removed with | Comes back |
 |---|---|---|---|
-| Build folder (`node_modules`, `target`, `.build`, `.venv`, `Pods`…) in a repo under the scan roots | the repo was worked on in the last 30 days (its index, HEAD, HEAD reflog or the folder itself), a process works in the repo, git doesn't ignore the folder, git tracks a file in it, or it holds a finished package (below) | Trash | the next install or build |
-| Xcode DerivedData, per project | built or opened in the last 7 days | Trash | the next Xcode build |
+| Build folder (`node_modules`, `target`, `.build`, `.venv`, `Pods`…) in a repo under the scan roots | the repo was worked on in the last 30 days (its index, HEAD, HEAD reflog or the folder's upper levels), a process works in the repo or has a file in the folder open, git doesn't ignore the folder, git tracks a file in it, or it holds a git repo, a file no build makes, or a finished package (below) | Trash | the next install or build |
+| Xcode DerivedData, per project | in use, or built or opened in the last 7 days | Trash | the next Xcode build |
 | Xcode device support, per OS version | it is the newest of its platform, or copied in the last 7 days | Trash | Xcode copies it from the device |
 | Package caches (Homebrew, npm, pnpm, Yarn, CocoaPods, pip, uv, Go, Gradle, Cargo) | always | never: each row gives the tool's own command | the next install |
 
@@ -513,13 +524,20 @@ Windows is not part of this; what it needs is in [windows.md](windows.md).
   They used to be skipped to save scan time, which hid the largest folders on the test Mac.
 - Build folders under 20 MB aren't listed.
 - **A build folder with a finished package in it is kept**: a `.dmg`, `.pkg`, `.ipa`, `.aab`,
-  `.apk`, `.xcarchive`, `.msi`, `.msix`, `.deb`, `.rpm` or `.AppImage`, at any depth. A rebuild makes
+  `.apk`, `.xcarchive`, `.msi`, `.msix`, `.deb`, `.rpm`, `.AppImage` or `.exe`, a signed `.app`, a
+  `.dSYM`, or a `.zip` with a version in its name, at any depth. A rebuild makes
   another one, not the signed copy that shipped. The item names up to three, and moving them
   out frees the folder. Debug builds and Gradle's intermediate files don't count, nor does
   anything in a folder of downloads (`node_modules`, `Pods`, Swift `checkouts`…). A folder that
   can't be read whole is kept. The same holds for build folders inside worktrees, and for a
   worktree that would go whole: `git worktree remove` deletes its build folders for good.
   DerivedData isn't checked: Xcode puts archives elsewhere.
+- **A build folder with a file no build makes is kept** (a `.env`, a signing key, a name from
+  `local_files`). A worktree that goes whole has them copied out; a folder that goes alone to
+  the Trash would take them along, so moving them out is left to the person.
+- Nothing is offered when removing it frees nothing, or under 5% of its size and less than
+  the size floor: the rest is shared with files that stay. Nor when it is on another disk
+  than the Trash, where it couldn't be moved.
 - Package caches stay report-only: each tool's own clean command knows what is in use,
   and sparekit can't.
 
@@ -539,7 +557,7 @@ scan keeps it. Toolchains that are links to someone's own build aren't listed.
 
 | Item | Kept when | Removed with |
 |---|---|---|
-| A model in the Hugging Face hub, LM Studio or Whisper's folder | a process has one of its files open (`lsof`), that couldn't be checked, or a file in it was read or written in the last 30 days (`model_idle_days`) | Trash |
+| A model in the Hugging Face hub, LM Studio or Whisper's folder | a process has one of its files open (`lsof`), that couldn't be checked, or a file in it was read or written in the last 30 days (`model_idle_days`). A model in LM Studio's folder is only shown: nothing there tells a download from a model the user converted or trained | Trash |
 | Conversations and data of Claude Code, the Claude app, Codex, Gemini, Cursor and AnythingLLM; Ollama's models | always: shown only | never |
 
 - **Hugging Face's shared files.** Newer versions keep big files once, in `hub/blobs`, and
@@ -576,6 +594,9 @@ and the log gets the program's name only.
 
 `sparekit restore` reads the log. Nothing is overwritten: if anything is at the original
 path, it refuses.
+
+The line written before a move to the Trash names where each part goes. When sparekit is cut
+off before the result, what did move is listed and can be put back.
 
 The log says how many ignored files were copied out. When the copy is gone or holds fewer,
 the list says the worktree can come back in part, and restoring it reports

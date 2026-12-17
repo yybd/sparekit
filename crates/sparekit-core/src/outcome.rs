@@ -16,12 +16,12 @@ const PROTECTED: &[&str] = &[
     "proc_connected", "proc_busy", "proc_tty", "proc_agent_inside", "proc_self", "proc_tests", "recent",
     "repo_recent", "installed_recent", "wt_recent", "wt_session_recent", "proc_young", "used_by_avds",
     "devices_with_apps", "newest_support", "version_used", "version_newest", "playwright_used", "rust_default",
-    "kept_by_you", "wt_changes_stay", "wt_session_stays", "temp_session_open", "temp_in_use",
+    "kept_by_you", "wt_changes_stay", "wt_session_stays", "temp_session_open", "temp_session_idle", "temp_in_use", "files_open",
 ];
 
 fn missing(code: &str) -> bool {
     code.contains("unknown") || code.contains("unclear") || code.starts_with("unread_")
-        || matches!(code, "wt_ignored_unlisted" | "wt_build_unreadable" | "hf_layout" | "rust_no_default" | "no_rustup" | "no_trash")
+        || matches!(code, "wt_session_unread" | "wt_ignored_unlisted" | "wt_build_unreadable" | "hf_layout" | "rust_no_default" | "no_rustup" | "no_trash")
 }
 
 pub fn of_item(i: &Item) -> &'static str {

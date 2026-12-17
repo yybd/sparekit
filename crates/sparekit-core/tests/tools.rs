@@ -126,7 +126,8 @@ fn a_recent_or_open_model_is_kept_and_agent_data_is_only_shown() {
     fx.cfg.ai_data = vec![("Claude Code".into(), fx.base.join("claude/projects"), "chats".into())];
     let s = fx.scan();
     assert!(get(&s, "Whisper old").removable);
-    assert!(get(&s, "org/model").removable);
+    // Nothing tells a downloaded one from one the user made.
+    assert_eq!((codes(get(&s, "org/model")), get(&s, "org/model").outcome.as_str()), (vec!["model_imported"], "review"));
     assert_eq!(codes(get(&s, "Whisper new")), ["recent"]);
     let chats = get(&s, "Claude Code");
     assert_eq!(codes(chats), ["ai_report_only"]);
@@ -135,9 +136,11 @@ fn a_recent_or_open_model_is_kept_and_agent_data_is_only_shown() {
 
     fx.cfg.check_processes = true;
     let held = fs::File::open(&old).unwrap();
+    let mut child = Command::new("sleep").arg("60").current_dir("/").stdin(held).spawn().unwrap();
     let s = fx.scan();
+    child.kill().unwrap();
+    child.wait().unwrap();
     assert!(codes(get(&s, "Whisper old")).contains(&"model_open"), "{:?}", get(&s, "Whisper old").blockers);
-    drop(held);
 }
 
 #[test]
@@ -262,6 +265,18 @@ fn an_agents_scratch_folder_goes_only_when_nothing_uses_it_and_it_is_old() {
     assert_eq!(codes(get(&s, "Claude Code scratch folder 100000000002")), ["recent"]);
     assert_eq!(codes(get(&s, "Claude Code scratch folder 100000000003")), ["temp_in_use"]);
     assert_eq!(codes(get(&s, "Claude Code scratch folder 11111111-222")), ["temp_session_open"]);
+    assert!(get(&s, "Claude Code scratch folder aaaaaaaa-bbb").removable);
+
+    // No process, but the desktop app still lists the session as open; then its file breaks.
+    let file = format!("desktop/claude-code-sessions/a/b/local_{ended}.json");
+    for (text, code) in [(format!(r#"{{"isArchived": false, "cliSessionId": "{ended}"}}"#), "temp_session_idle"), ("{".into(), "temp_sessions_unknown")] {
+        fx.put(&file, &text);
+        fx.cfg.claude_desktop_dir = Some(fx.base.join("desktop"));
+        assert_eq!(codes(get(&fx.scan(), "Claude Code scratch folder aaaaaaaa-bbb")), [code]);
+    }
+    fx.put(&file, &format!(r#"{{"isArchived": true, "cliSessionId": "{ended}"}}"#));
+    let s = fx.scan();
+    let old = get(&s, "Claude Code scratch folder 100000000001");
     assert!(get(&s, "Claude Code scratch folder aaaaaaaa-bbb").removable);
     assert!(!s.items.iter().any(|i| i.name.contains("not-a-sessi")), "only session folders are items");
 

@@ -14,19 +14,23 @@ use std::time::UNIX_EPOCH;
 pub struct Ctx<'a> {
     pub cfg: &'a Config,
     pub procs: Result<Vec<CwdProc>, String>,
+    /// Every file open on the machine: a program can use a folder it doesn't stand in.
+    pub open: Result<Vec<CwdProc>, String>,
     pub hosts: HostData,
 }
 
 impl<'a> Ctx<'a> {
     pub fn new(cfg: &'a Config) -> Self {
-        let procs = if cfg.check_processes {
-            hosts::cwd_processes()
+        let _look = hosts::one_look();
+        let (procs, open) = if cfg.check_processes {
+            (hosts::cwd_processes(), hosts::open_files())
         } else {
-            Ok(Vec::new())
+            (Ok(Vec::new()), Ok(Vec::new()))
         };
         Self {
             cfg,
             procs,
+            open,
             hosts: hosts::load(cfg),
         }
     }
@@ -121,6 +125,24 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
             w.errors.push(e.clone());
         }
     }
+    match &ctx.open {
+        Ok(open) => {
+            // Started from a folder in it, or holding a file of it open.
+            for pr in open.iter().filter(|pr| pr.cwd.starts_with(p) && !pr.ours()) {
+                if !w.in_use.iter().any(|x| x.pid == pr.pid) {
+                    w.in_use.push(Proc {
+                        pid: pr.pid,
+                        command: display_command(&pr.command),
+                        session: None,
+                        kind: "open-file".into(),
+                    });
+                }
+            }
+        }
+        Err(_) => w.in_use_unknown = true,
+    }
+    // sparekit's own server stands where the agent that started it does: name the agent.
+    w.in_use.sort_by_key(|x| x.command.starts_with("sparekit"));
     for cp in ctx.hosts.claude_procs.iter().filter(|c| c.cwd.starts_with(p)) {
         match w.in_use.iter_mut().find(|x| x.pid == cp.pid) {
             Some(x) => {
@@ -161,6 +183,11 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
                 covered = true;
                 w.lease = Some("archived".into());
                 w.notes.push("Its Claude desktop session is archived.".into());
+            }
+            None if lease.unread => {
+                covered = true;
+                w.lease = Some("unread".into());
+                unchecked.push(crate::model::Fact::new("wt_session_unread", &[]));
             }
             None => w.lease = Some("missing".into()),
         }
@@ -225,6 +252,14 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         }
     }
     verdict(&mut w, ctx.cfg.save_limit_bytes);
+    // A repo inside a build folder goes for good with the worktree, commits included.
+    if w.removable && unchecked.is_empty() {
+        for (d, rel) in build_output.iter().zip(&build_rel) {
+            if crate::worktree_builds::package_copies(d).is_none() {
+                unchecked.push(crate::model::Fact::new("wt_nested_repo", &[("dir", rel.clone())]));
+            }
+        }
+    }
     if !unchecked.is_empty() {
         // The user's own rule first: it is why, whatever else is also true.
         let (mine, rest): (Vec<_>, Vec<_>) = unchecked.iter().partition(|f| f.code == "kept_by_you");
@@ -269,6 +304,7 @@ fn verdict(w: &mut Worktree, save_limit: u64) {
     for p in &w.in_use {
         match &p.session {
             Some(s) => b.push(format!("Claude Code session \"{s}\" is running in it (pid {})", p.pid)),
+            None if p.kind == "open-file" => b.push(format!("{} (pid {}) has files in it open", p.command, p.pid)),
             None => b.push(format!("{} (pid {}) is working inside it", p.command, p.pid)),
         }
     }

@@ -36,6 +36,8 @@ fn local_snapshots() -> usize {
 /// Find and classify every worktree under `roots`, and save the result as the last scan.
 /// Only ids from this saved scan can be removed.
 pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
+    // Every kind is judged by the same look at what is open, and lsof runs once.
+    let _look = crate::hosts::one_look();
     let mut notes = Vec::new();
     let mut good_roots = Vec::new();
     for r in roots {
@@ -92,15 +94,19 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     }
     // The user's own "always keep" covers every kind of item that has a place on disk.
     for it in dev.items.iter_mut() {
-        if let Some(k) = it.path.as_ref().and_then(|p| crate::settings::kept(cfg, p)) {
+        if let Some(k) = crate::settings::kept_item(cfg, it) {
             it.blockers.insert(0, crate::model::Fact::new("kept_by_you", &[("path", tilde(k))]));
             it.removable = false;
         }
-        // Measured, and every block of it is shared with files that stay: removing it
-        // costs a rebuild or an install and gives back nothing.
-        if it.removable && it.frees_bytes == Some(0) && it.size_bytes.unwrap_or(0) > 0 {
-            it.blockers.push(crate::model::Fact::new("frees_nothing", &[]));
-            it.removable = false;
+        // Measured, and all or nearly all of it is shared with files that stay: removing it
+        // costs a rebuild or an install and gives back next to nothing.
+        if let (true, Some(frees), Some(size)) = (it.removable, it.frees_bytes, it.size_bytes) {
+            if frees == 0 && size > 0 {
+                it.blockers.push(crate::model::Fact::new("frees_nothing", &[]));
+            } else if frees < size / 20 && frees < cfg.min_build_bytes {
+                it.blockers.push(crate::model::Fact::new("frees_little", &[("bytes", crate::util::human(frees))]));
+            }
+            it.removable = it.blockers.is_empty();
         }
     }
     dev.items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.name.cmp(&b.name)));

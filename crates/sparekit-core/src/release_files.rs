@@ -6,8 +6,23 @@ use crate::model::Fact;
 use std::fs;
 use std::path::Path;
 
-/// `xcarchive` is a folder, the others are files.
-const PACKAGES: &[&str] = &["dmg", "pkg", "ipa", "aab", "apk", "xcarchive", "msi", "msix", "deb", "rpm", "appimage"];
+const PACKAGES: &[&str] = &["dmg", "pkg", "ipa", "aab", "apk", "xcarchive", "msi", "msix", "deb", "rpm", "appimage", "exe", "app", "dsym", "zip"];
+
+/// These are folders, the others are files.
+const FOLDERS: &[&str] = &["xcarchive", "app", "dsym"];
+
+/// Whether the entry at `p` is a finished package by its name and shape. An app counts when
+/// it is signed, and a zip when its name carries a version: most others are parts of a build.
+fn is_package(p: &Path, name: &str, ext: &str, ft: fs::FileType) -> bool {
+    PACKAGES.contains(&ext)
+        && ft.is_dir() == FOLDERS.contains(&ext)
+        && !ft.is_symlink()
+        && match ext {
+            "app" => p.join("Contents/_CodeSignature").is_dir() || p.join("_CodeSignature").is_dir(),
+            "zip" => name.as_bytes().windows(3).any(|w| w[0].is_ascii_digit() && w[1] == b'.' && w[2].is_ascii_digit()),
+            _ => true,
+        }
+}
 
 /// Folders that hold what others made and a tool downloaded; a package there is theirs.
 const DOWNLOADED: &[&str] =
@@ -30,8 +45,7 @@ pub fn single(root: &Path, rel: &str) -> Option<String> {
     let name = rel.file_name()?.to_string_lossy().into_owned();
     let ext = rel.extension()?.to_string_lossy().to_lowercase();
     let m = fs::symlink_metadata(root.join(rel)).ok()?;
-    let package = PACKAGES.contains(&ext.as_str()) && m.is_dir() == (ext == "xcarchive") && !m.file_type().is_symlink();
-    (package && !scrap(rel.parent().unwrap_or(Path::new("")), &name, &ext)).then_some(name)
+    (is_package(&root.join(rel), &name, &ext, m.file_type()) && !scrap(rel.parent().unwrap_or(Path::new("")), &name, &ext)).then_some(name)
 }
 
 fn downloaded(name: &str) -> bool {
@@ -45,8 +59,7 @@ fn walk(dir: &Path, rel: &Path, out: &mut Vec<String>) -> Option<()> {
         let ft = e.file_type().ok()?;
         let name = e.file_name().to_string_lossy().into_owned();
         let ext = Path::new(&name).extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let package = PACKAGES.contains(&ext.as_str()) && ft.is_dir() == (ext == "xcarchive") && !ft.is_symlink();
-        if package {
+        if is_package(&e.path(), &name, &ext, ft) {
             if !scrap(rel, &name, &ext) {
                 out.push(name);
             }
@@ -64,7 +77,10 @@ fn scrap(rel: &Path, name: &str, ext: &str) -> bool {
     rel.components().any(|c| {
         let c = c.as_os_str().to_string_lossy().to_lowercase();
         // `freeDebug`, `androidTest` and `intermediates` are Gradle's own folder names.
-        c == "debug" || (android && (c.ends_with("debug") || c == "androidtest" || c == "intermediates"))
+        // Xcode puts every build in `<configuration>-<platform>`, and its steps in
+        // `Intermediates.noindex`; Cargo puts its own in `deps`. A simulator's build ships nowhere.
+        c == "debug" || c.starts_with("debug-") || c.ends_with("simulator") || c == "intermediates.noindex" || c == "deps"
+            || (android && (c.ends_with("debug") || c == "androidtest" || c == "intermediates"))
     }) || (android && name.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| w == "debug"))
 }
 

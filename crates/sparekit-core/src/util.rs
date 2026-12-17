@@ -66,13 +66,19 @@ pub fn processes() -> Result<Vec<(i32, String)>, String> {
         .collect())
 }
 
-/// What a command prints, or None when it can't run, fails, or takes longer than `limit`
-/// (it is then ended).
+/// What a command prints, or None when it can't run, fails, or takes longer than `limit`.
 pub fn output_within(cmd: &mut std::process::Command, limit: std::time::Duration) -> Option<String> {
+    let (status, out) = run_within(cmd, limit).ok()?;
+    status.success().then_some(out)
+}
+
+/// How a command ended and what it printed. One that takes longer than `limit` is ended,
+/// and that is an error: what it printed so far is only part of the answer.
+pub fn run_within(cmd: &mut std::process::Command, limit: std::time::Duration) -> Result<(std::process::ExitStatus, String), String> {
     use std::io::Read;
     use std::process::Stdio;
-    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    let mut out = child.stdout.take()?;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    let mut out = child.stdout.take().ok_or("no output")?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut b = Vec::new();
@@ -81,10 +87,11 @@ pub fn output_within(cmd: &mut std::process::Command, limit: std::time::Duration
     let Ok(b) = rx.recv_timeout(limit) else {
         let _ = child.kill();
         let _ = child.wait();
-        return None;
+        return Err(format!("no answer in {} seconds", limit.as_secs()));
     };
-    let ok = child.wait().ok()?.success();
-    b.filter(|_| ok).map(|b| String::from_utf8_lossy(&b).into_owned())
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let b = b.ok_or("its output couldn't be read")?;
+    Ok((status, String::from_utf8_lossy(&b).into_owned()))
 }
 
 /// The program alone, out of `ps`'s `comm`. A process can name itself anything, and some put

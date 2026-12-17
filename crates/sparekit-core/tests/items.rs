@@ -431,3 +431,15 @@ fn devices_off_finds_none() {
     assert!(r.items.is_empty());
     assert_eq!(r.scope.devices.simctl, "off");
 }
+
+/// An `.ini` is a text file that can name any folder.
+#[test]
+fn a_folder_that_is_not_an_emulator_is_never_listed_as_one() {
+    let fx = fx();
+    let home = fx.base.join("precious");
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("thesis.txt"), "years of work").unwrap();
+    fs::write(fx.base.join("avd/Wrong.ini"), format!("path={}\n", home.display())).unwrap();
+    let r = fx.scan();
+    assert!(!r.items.iter().any(|i| i.path.as_deref() == Some(home.as_path())), "{:#?}", r.items);
+}

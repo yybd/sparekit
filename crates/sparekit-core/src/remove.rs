@@ -163,6 +163,7 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
         }
 
         // Recheck right before removing: fresh process list, fresh host data, fresh git.
+        let _look = crate::hosts::one_look();
         let fresh = match find_one(&old.path) {
             Ok(f) => {
                 let ctx = Ctx::new(&recheck_cfg);
@@ -307,7 +308,7 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item
         log_item(state, dry_run, r, via, old);
         return;
     }
-    if let Some(k) = old.path.as_ref().and_then(|p| crate::settings::kept(cfg, p)) {
+    if let Some(k) = crate::settings::kept_item(cfg, old) {
         r.reason = Some(format!("your settings always keep {}", crate::util::tilde(k)));
         log_item(state, dry_run, r, via, old);
         return;
@@ -333,6 +334,11 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item
         log_item(state, dry_run, r, via, old);
         return;
     }
+    if let Some(k) = crate::settings::kept_item(cfg, &fresh) {
+        r.reason = Some(format!("your settings always keep {}", crate::util::tilde(k)));
+        log_item(state, dry_run, r, via, old);
+        return;
+    }
     let place = fresh.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let token = token_of(&[&fresh.id, &fresh.kind, &fresh.key, &place, &fresh.fingerprint, &fresh.method]);
     if want.is_some_and(|w| w != token) {
@@ -345,15 +351,26 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item
         r.outcome = "would-remove".into();
         return;
     }
+    let plan = match items::trash_plan(cfg, &fresh) {
+        Ok(p) => p,
+        Err(e) => {
+            r.reason = Some(e);
+            log_item(state, dry_run, r, via, old);
+            return;
+        }
+    };
     r.op = Some(new_op(&r.id));
     r.outcome = "removing".into();
+    r.moves = plan.clone();
     if let Err(e) = try_log_item(state, r, via, old) {
         eprintln!("sparekit: {e}");
         r.outcome = "refused".into();
         r.reason = Some(NO_LOG.into());
+        r.moves = vec![];
         return;
     }
     r.outcome = "refused".into();
+    r.moves = vec![];
     let probe = old
         .path
         .as_ref()
@@ -364,7 +381,7 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item
     let build = fresh.kind == "build-dir" || fresh.kind == crate::worktree_builds::KIND;
     let checkout = fresh.path.as_deref().filter(|_| build).and_then(crate::holders::checkout).map(|p| p.to_path_buf());
     let seen = checkout.as_deref().and_then(crate::proof::status);
-    match items::remove_one(cfg, &fresh) {
+    match items::remove_one(cfg, &fresh, &plan) {
         Ok(moved) => {
             if let Some(p) = fresh.path.as_deref().filter(|_| build) {
                 r.checks = crate::proof::build_removed(p, checkout.as_deref(), seen.as_deref());

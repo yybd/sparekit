@@ -59,8 +59,22 @@ fn newest(p: &Path) -> Option<u64> {
 }
 
 /// Every session folder under the configured temp folders: (item, folder to measure).
-pub fn discover(cfg: &Config, now: u64, cwd: &Result<Vec<CwdProc>, String>, running: &HashSet<String>) -> Vec<(Item, Option<PathBuf>)> {
+pub fn discover(cfg: &Config, now: u64) -> Vec<(Item, Option<PathBuf>)> {
     let mut out = Vec::new();
+    if !cfg.agent_temp_dirs.iter().any(|(_, d)| d.is_dir()) {
+        return out;
+    }
+    let open = if cfg.check_processes { crate::hosts::open_files() } else { Ok(vec![]) };
+    let hosts = crate::hosts::load(cfg);
+    let idle = crate::hosts::open_desktop_sessions(cfg);
+    // A record of sessions that couldn't be read may name any of these folders.
+    let unread = idle.is_err() || hosts.unread.iter().any(|f| f.code == "unread_sessions");
+    let look = Look {
+        open,
+        running: hosts.claude_procs.into_iter().filter_map(|p| p.session_id).collect(),
+        idle: idle.unwrap_or_default(),
+        unread,
+    };
     for (agent, root) in &cfg.agent_temp_dirs {
         for top in dirs(root) {
             let top_name = top.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -71,37 +85,46 @@ pub fn discover(cfg: &Config, now: u64, cwd: &Result<Vec<CwdProc>, String>, runn
                 if session.is_none() && top_name != "s" {
                     continue;
                 }
-                out.push((judge(cfg, now, cwd, running, agent, &dir, &name, session.as_deref()), Some(dir)));
+                out.push((judge(cfg, now, &look, agent, &dir, &name, session.as_deref()), Some(dir)));
             }
         }
     }
     out
 }
 
-#[allow(clippy::too_many_arguments)]
-fn judge(cfg: &Config, now: u64, cwd: &Result<Vec<CwdProc>, String>, running: &HashSet<String>, agent: &str, dir: &Path, name: &str, session: Option<&str>) -> Item {
+/// What is true of the machine now, read once for all the folders.
+struct Look {
+    open: Result<Vec<CwdProc>, String>,
+    /// Ids of the sessions with a process.
+    running: HashSet<String>,
+    /// Ids of the desktop app's sessions that aren't archived.
+    idle: HashSet<String>,
+    unread: bool,
+}
+
+fn judge(cfg: &Config, now: u64, look: &Look, agent: &str, dir: &Path, name: &str, session: Option<&str>) -> Item {
     let mut it = Item {
         id: id_for(Path::new(&format!("{KIND}:{}", dir.display()))),
         kind: KIND.into(),
         name: format!("{agent} scratch folder {}", &name[..name.len().min(12)]),
         key: dir.to_string_lossy().into_owned(),
         path: Some(dir.to_path_buf()),
-        method: "trash".into(),
         comes_back: Fact::new("cb_temp", &[]),
         ..Default::default()
     };
     it.loses.push(Fact::new("temp_files", &[("agent", agent.to_string())]));
-    it.facts.push(Fact::new("trash_note", &[]));
     match session {
-        Some(id) if running.contains(id) => it.blockers.push(Fact::new("temp_session_open", &[("agent", agent.to_string())])),
+        Some(id) if look.running.contains(id) => it.blockers.push(Fact::new("temp_session_open", &[("agent", agent.to_string())])),
+        Some(id) if look.idle.contains(id) => it.blockers.push(Fact::new("temp_session_idle", &[("agent", agent.to_string())])),
         Some(_) => it.facts.push(Fact::new("temp_session_ended", &[("agent", agent.to_string())])),
         None => it.facts.push(Fact::new("temp_no_session", &[("agent", agent.to_string())])),
     }
-    match cwd {
+    if look.unread {
+        it.blockers.push(Fact::new("temp_sessions_unknown", &[("agent", agent.to_string())]));
+    }
+    match &look.open {
         Ok(list) => {
-            let me = std::process::id() as i32;
-            let real = crate::util::canon(dir);
-            if let Some(p) = list.iter().find(|p| p.pid != me && (p.cwd.starts_with(dir) || p.cwd.starts_with(&real))) {
+            if let Some(p) = crate::hosts::using(list, dir) {
                 it.blockers.push(Fact::new("temp_in_use", &[("pid", p.pid.to_string()), ("command", p.command.clone())]));
             }
         }
@@ -118,17 +141,13 @@ fn judge(cfg: &Config, now: u64, cwd: &Result<Vec<CwdProc>, String>, running: &H
         None => it.blockers.push(Fact::new("temp_unknown", &[])),
     }
     it.fingerprint = format!("{:?}", it.last_used);
-    if !cfg.trash_dir.as_ref().is_some_and(|d| d.is_dir()) {
-        it.blockers.push(Fact::new("no_trash", &[]));
-    }
+    crate::caches::trash(cfg, &mut it);
     it
 }
 
 /// The same folder judged again now, for `remove`.
 pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
-    let cwd = if cfg.check_processes { crate::hosts::cwd_processes() } else { Ok(vec![]) };
-    let running: HashSet<String> = crate::hosts::load(cfg).claude_procs.into_iter().filter_map(|p| p.session_id).collect();
-    let mut it = discover(cfg, crate::util::now_secs(), &cwd, &running).into_iter().map(|(i, _)| i).find(|i| i.id == old.id)?;
+    let mut it = discover(cfg, crate::util::now_secs()).into_iter().map(|(i, _)| i).find(|i| i.id == old.id)?;
     it.removable = it.blockers.is_empty();
     Some(it)
 }

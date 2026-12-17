@@ -9,18 +9,36 @@
 use crate::config::Config;
 use crate::util::{canon, pid_alive};
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const DESKTOP_SCHEMA: u64 = 2;
 
+/// One file a process has open. `cwd` is its path: the working folder itself when `fd` is
+/// `cwd`, and the program it runs when `fd` is `txt`.
 #[derive(Clone, Debug)]
 pub struct CwdProc {
     pub pid: i32,
     pub command: String,
     pub cwd: PathBuf,
+    pub fd: String,
+}
+
+impl CwdProc {
+    /// sparekit looking around: this process, or another sparekit standing in a folder or
+    /// reading it. One that runs *from* the folder is a program someone built there.
+    pub fn ours(&self) -> bool {
+        self.pid == std::process::id() as i32 || (self.command.starts_with("sparekit") && self.fd != "txt")
+    }
+}
+
+/// The first process, sparekit's own aside, with something under `dir` open.
+pub fn using<'a>(open: &'a [CwdProc], dir: &Path) -> Option<&'a CwdProc> {
+    let real = canon(dir);
+    open.iter().find(|p| (p.cwd.starts_with(dir) || p.cwd.starts_with(&real)) && !p.ours())
 }
 
 #[derive(Clone, Debug)]
@@ -42,6 +60,8 @@ pub struct SessionInfo {
 pub struct Lease {
     pub session_id: String,
     pub session: Option<SessionInfo>,
+    /// The session's file is there and couldn't be read: it may be open.
+    pub unread: bool,
 }
 
 /// A Codex thread that isn't archived.
@@ -90,7 +110,12 @@ pub fn load(cfg: &Config) -> HostData {
                 h.unread.push(unread("sessions", "closed", ""));
             }
         }
-        h.claude_procs = load_claude_procs(dir);
+        let (procs, broken) = load_claude_procs(dir);
+        h.claude_procs = procs;
+        if broken {
+            h.notes.push("Couldn't read the file of a running Claude Code session: no worktree is offered for removal.".into());
+            h.unread.push(unread("sessions", "broken", ""));
+        }
         h.sources.push(format!(
             "Running Claude Code sessions ({}): {} found",
             crate::util::tilde(dir),
@@ -167,12 +192,16 @@ fn load_desktop(dir: &Path, h: &mut HostData) {
         if !path.exists() {
             continue;
         }
-        let session = find_session(&session_dirs, &id);
+        let (session, unread) = match find_session(&session_dirs, &id) {
+            Ok(s) => (s, false),
+            Err(()) => (None, true),
+        };
         h.leases.insert(
             canon(&path),
             Lease {
                 session_id: id,
                 session,
+                unread,
             },
         );
     }
@@ -209,36 +238,78 @@ fn session_dirs(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn find_session(dirs: &[PathBuf], id: &str) -> Option<SessionInfo> {
+/// The session with this id. None when there is no file for it; an error when there is one
+/// that can't be read.
+fn find_session(dirs: &[PathBuf], id: &str) -> Result<Option<SessionInfo>, ()> {
     if id.contains('/') || id.contains("..") {
-        return None;
+        return Ok(None);
     }
+    let mut broken = false;
     for d in dirs {
         let f = d.join(format!("{id}.json"));
-        let Ok(text) = fs::read_to_string(&f) else { continue };
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
-        return Some(SessionInfo {
+        let text = match fs::read_to_string(&f) {
+            Ok(t) => t,
+            Err(e) => {
+                broken |= e.kind() != std::io::ErrorKind::NotFound;
+                continue;
+            }
+        };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+            broken = true;
+            continue;
+        };
+        return Ok(Some(SessionInfo {
             title: v.get("title").and_then(|t| t.as_str()).map(str::to_string),
             archived: v.get("isArchived").and_then(|t| t.as_bool()).unwrap_or(false),
             last_activity_ms: v
                 .get("lastActivityAt")
                 .and_then(|t| t.as_f64())
                 .map(|f| f as u64),
-        });
+        }));
     }
-    None
+    if broken { Err(()) } else { Ok(None) }
 }
 
-fn load_claude_procs(dir: &Path) -> Vec<ClaudeProc> {
-    let mut out = Vec::new();
-    let Ok(rd) = fs::read_dir(dir) else { return out };
+/// The Claude Code ids of the desktop app's sessions that aren't archived: an idle session
+/// has no process, and the user can still go back to it. An error when one of their files
+/// can't be read. No desktop app is no ids.
+pub fn open_desktop_sessions(cfg: &Config) -> Result<HashSet<String>, ()> {
+    let mut out = HashSet::new();
+    let Some(dir) = &cfg.claude_desktop_dir else { return Ok(out) };
+    for d in session_dirs(dir) {
+        for e in fs::read_dir(d).map_err(|_| ())? {
+            let p = e.map_err(|_| ())?.path();
+            let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            if !name.starts_with("local_") || !name.ends_with(".json") {
+                continue;
+            }
+            let text = fs::read_to_string(&p).map_err(|_| ())?;
+            let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| ())?;
+            if v.get("isArchived").and_then(|x| x.as_bool()) == Some(true) {
+                continue;
+            }
+            out.extend(v.get("cliSessionId").and_then(|x| x.as_str()).map(str::to_string));
+        }
+    }
+    Ok(out)
+}
+
+/// The sessions running now, and whether the file of one that may be running is unreadable.
+fn load_claude_procs(dir: &Path) -> (Vec<ClaudeProc>, bool) {
+    let (mut out, mut broken) = (Vec::new(), false);
+    let Ok(rd) = fs::read_dir(dir) else { return (out, false) };
     for e in rd.flatten() {
         let p = e.path();
         if p.extension().and_then(|x| x.to_str()) != Some("json") {
             continue;
         }
-        let Ok(text) = fs::read_to_string(&p) else { continue };
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
+        // `<pid>.json`. One of a process that has ended says nothing about now.
+        let stem = p.file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<i32>().ok());
+        let read = fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+        let Some(v) = read else {
+            broken |= p.exists() && stem.is_none_or(pid_alive);
+            continue;
+        };
         let (Some(pid), Some(cwd)) = (
             v.get("pid").and_then(|x| x.as_i64()),
             v.get("cwd").and_then(|x| x.as_str()),
@@ -256,37 +327,79 @@ fn load_claude_procs(dir: &Path) -> Vec<ClaudeProc> {
             session_id: v.get("sessionId").and_then(|x| x.as_str()).map(str::to_string),
         });
     }
-    out
+    (out, broken)
+}
+
+type OpenFiles = Result<Vec<CwdProc>, String>;
+
+thread_local! {
+    /// None: every question asks `lsof` again. Some: one answer serves them all.
+    static ONE_LOOK: RefCell<Option<Option<OpenFiles>>> = const { RefCell::new(None) };
+}
+
+/// While this is held, every check on this thread judges by the same look at the machine's
+/// open files, taken when the first one asks. A scan holds one, and so does each recheck:
+/// never across two items, or the second would be judged by what was true before the first.
+pub struct OneLook(bool);
+
+pub fn one_look() -> OneLook {
+    ONE_LOOK.with(|s| {
+        let mut s = s.borrow_mut();
+        let outer = s.is_none();
+        if outer {
+            *s = Some(None);
+        }
+        OneLook(outer)
+    })
+}
+
+impl Drop for OneLook {
+    fn drop(&mut self) {
+        if self.0 {
+            ONE_LOOK.with(|s| *s.borrow_mut() = None);
+        }
+    }
+}
+
+fn looked() -> Option<OpenFiles> {
+    ONE_LOOK.with(|s| s.borrow_mut().as_mut().map(|l| l.get_or_insert_with(|| lsof(&[])).clone()))
 }
 
 /// Every process's working directory, from `lsof`. Err when lsof can't run: the caller
 /// must then treat every worktree as possibly in use.
 pub fn cwd_processes() -> Result<Vec<CwdProc>, String> {
-    lsof(&["-d", "cwd"])
+    match looked() {
+        Some(all) => all.map(|v| v.into_iter().filter(|p| p.fd == "cwd").collect()),
+        None => lsof(&["-d", "cwd"]),
+    }
 }
 
 /// Every open file of every process, memory-mapped ones included; `cwd` is the file.
 pub fn open_files() -> Result<Vec<CwdProc>, String> {
-    lsof(&[])
+    looked().unwrap_or_else(|| lsof(&[]))
 }
 
+/// `lsof` can hang on a network disk that went away.
+const LSOF_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 fn lsof(which: &[&str]) -> Result<Vec<CwdProc>, String> {
-    let out = Command::new("lsof")
-        .args(["-n", "-P", "-w"])
-        .args(which)
-        .args(["-F", "pcn"])
-        .output()
-        .map_err(|e| format!("can't run lsof: {e}"))?;
-    // lsof exits 1 when some processes can't be read; the rest is still good.
-    let text = String::from_utf8_lossy(&out.stdout);
-    if text.trim().is_empty() {
-        return Err(format!(
-            "lsof listed no processes: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
+    let (status, text) = crate::util::run_within(Command::new("lsof").args(["-n", "-P", "-w"]).args(which).args(["-F", "pcfn"]), LSOF_LIMIT)
+        .map_err(|e| format!("lsof: {e}"))?;
+    // lsof exits 1 when some processes can't be read; the rest is still good. With no exit
+    // code it was ended in the middle, and what it printed is not the whole list.
+    if status.code().is_none() {
+        return Err("lsof was ended before it finished".into());
     }
+    if text.trim().is_empty() {
+        return Err("lsof listed no processes".into());
+    }
+    Ok(parse_lsof(&text))
+}
+
+/// Only what has a path: sockets and pipes aren't anyone's folder.
+fn parse_lsof(text: &str) -> Vec<CwdProc> {
     let mut list = Vec::new();
-    let (mut pid, mut command) = (0i32, String::new());
+    let (mut pid, mut command, mut fd) = (0i32, String::new(), String::new());
     for line in text.lines() {
         let (tag, rest) = line.split_at(line.len().min(1));
         match tag {
@@ -295,15 +408,18 @@ fn lsof(which: &[&str]) -> Result<Vec<CwdProc>, String> {
                 command.clear();
             }
             "c" => command = rest.to_string(),
-            "n" if pid > 0 => list.push(CwdProc {
+            "f" => fd = rest.to_string(),
+            // The system's own files are most of the list, and nothing there is ever offered.
+            "n" if pid > 0 && rest.starts_with('/') && (fd == "cwd" || !["/System/", "/usr/lib/", "/dev/"].iter().any(|d| rest.starts_with(d))) => list.push(CwdProc {
                 pid,
                 command: command.clone(),
                 cwd: PathBuf::from(rest),
+                fd: fd.clone(),
             }),
             _ => {}
         }
     }
-    Ok(list)
+    list
 }
 
 /// Codex keeps its threads in `state_<n>.sqlite` (private data, like the desktop registry).
@@ -364,7 +480,8 @@ fn load_codex(dir: &Path, h: &mut HostData) {
     h.codex.state = "read".into();
     h.codex.threads = rows.len();
     for r in rows {
-        if r.get("archived").and_then(|v| v.as_i64()) != Some(0) {
+        // An empty or unknown value doesn't say it is archived.
+        if r.get("archived").and_then(|v| v.as_i64()).is_some_and(|a| a != 0) {
             continue;
         }
         let Some(cwd) = r.get("cwd").and_then(|v| v.as_str()) else { continue };

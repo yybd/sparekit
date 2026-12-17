@@ -35,14 +35,7 @@ struct Ctx<'a> {
 impl Ctx<'_> {
     /// A blocker when it was used inside the recency window.
     fn recent(&self, last: Option<u64>) -> Option<Fact> {
-        let last = last?;
-        let days = self.now.saturating_sub(last) / 86_400;
-        (self.cfg.recent_days > 0 && days < self.cfg.recent_days as u64).then(|| {
-            Fact::new(
-                "recent",
-                &[("days", days.to_string()), ("limit", self.cfg.recent_days.to_string())],
-            )
-        })
+        crate::caches::recent(self.now, last, self.cfg.recent_days, "recent")
     }
 }
 
@@ -70,15 +63,7 @@ pub fn discover(cfg: &Config) -> Found {
     // (item, folder to measure)
     let mut found: Vec<(Item, Option<PathBuf>)> = Vec::new();
     if cfg.caches {
-        let cctx = crate::caches::Ctx {
-            cfg,
-            now: now_secs(),
-            cwd: if cfg.check_processes && !cfg.build_roots.is_empty() {
-                crate::hosts::cwd_processes()
-            } else {
-                Ok(vec![])
-            },
-        };
+        let cctx = crate::caches::Ctx::new(cfg, now_secs());
         scope.caches.processes_checked = cctx.cwd.as_ref().ok().map(Vec::len);
         if let Err(e) = &cctx.cwd {
             notes.push(format!("Couldn't list running processes ({e}), so no build folder is marked removable."));
@@ -92,9 +77,7 @@ pub fn discover(cfg: &Config) -> Found {
             notes.push("Couldn't check which files are open, so no AI model is marked removable.".into());
         }
         if !cfg.agent_temp_dirs.is_empty() {
-            let cwd = if cfg.check_processes { crate::hosts::cwd_processes() } else { Ok(vec![]) };
-            let running = crate::hosts::load(cfg).claude_procs.into_iter().filter_map(|p| p.session_id).collect();
-            found.extend(crate::agent_temp::discover(cfg, now_secs(), &cwd, &running));
+            found.extend(crate::agent_temp::discover(cfg, now_secs()));
             for (agent, dir) in &cfg.agent_temp_dirs {
                 scope.ai.dirs.push(crate::model::AgentDir { name: format!("{agent} scratch folders"), path: dir.clone(), found: dir.is_dir() });
             }
@@ -206,6 +189,7 @@ fn finish(
 
 /// The item with this id as it is now, without measuring sizes. For the recheck.
 pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
+    let _look = crate::hosts::one_look();
     let cfg = Config {
         measure_size: false,
         ..cfg.clone()
@@ -214,11 +198,7 @@ pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
         old.kind.as_str(),
         "build-dir" | "xcode-derived" | "xcode-device-support" | "android-ndk" | "playwright-browser" | "rust-toolchain"
     ) {
-        let ctx = crate::caches::Ctx {
-            cfg: &cfg,
-            now: now_secs(),
-            cwd: if cfg.check_processes { crate::hosts::cwd_processes() } else { Ok(vec![]) },
-        };
+        let ctx = crate::caches::Ctx::new(&cfg, now_secs());
         let mut it = crate::caches::find(&ctx, old)?;
         it.removable = it.blockers.is_empty() && it.method != "none";
         return Some(it);
@@ -283,8 +263,11 @@ fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Item, Option<PathBuf>)>,
                 let s = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or("").to_string();
                 let data = PathBuf::from(s("dataPath"));
                 let dir = data.parent().map(Path::to_path_buf).unwrap_or_default();
-                let booted = d.get("lastBootedAt").and_then(Value::as_str).and_then(parse_iso);
-                let touched = newest_mtime([dir.join("device.plist").as_path(), data.as_path()]);
+                // Not the data folder's own date: the system touches it on every device, used
+                // or not. `device.plist` changes when the device is booted or changed.
+                let at = |k: &str| d.get(k).and_then(Value::as_str).and_then(parse_iso);
+                let booted = at("lastBootedAt").max(at("lastUsedAt"));
+                let touched = newest_mtime([dir.join("device.plist").as_path()]);
                 devices.push(Device {
                     udid: s("udid"),
                     name: s("name"),
@@ -365,7 +348,8 @@ fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Item, Option<PathBuf>)>,
                     &[("names", with_apps.join(", ")), ("n", with_apps.len().to_string())],
                 ));
             }
-            it.blockers.extend(ctx.recent(it.last_used));
+            // simctl gives no date for a runtime nothing has booted on.
+            it.blockers.extend(it.last_used.and_then(|t| ctx.recent(Some(t))));
             if on.is_empty() {
                 it.loses.push(f("downloaded_only"));
             } else {
@@ -461,14 +445,15 @@ fn read_avds(home: &Path) -> Vec<Avd> {
             .or_else(|| ini.get("path.rel").map(|r| home.parent().unwrap_or(home).join(r)))
             .filter(|d| d.is_dir())
             .unwrap_or_else(|| home.join(format!("{name}.avd")));
-        if !dir.is_dir() {
+        // The `.ini` can point anywhere. Only a folder that is an emulator is listed as one.
+        if !is_avd(&dir) {
             continue;
         }
         out.push(avd_from(name, dir, Some(p.clone())));
     }
     // Folders no .ini points at still take space.
     for p in entries.iter().filter(|p| p.extension().is_some_and(|x| x == "avd") && p.is_dir()) {
-        if out.iter().any(|a| a.dir == *p) {
+        if out.iter().any(|a| a.dir == *p) || !is_avd(p) {
             continue;
         }
         let conf = kv(&fs::read_to_string(p.join("config.ini")).unwrap_or_default());
@@ -478,6 +463,12 @@ fn read_avds(home: &Path) -> Vec<Avd> {
         out.push(avd_from(name, p.clone(), None));
     }
     out
+}
+
+/// Every emulator has a `config.ini` that names its hardware or its image.
+fn is_avd(dir: &Path) -> bool {
+    let conf = kv(&fs::read_to_string(dir.join("config.ini")).unwrap_or_default());
+    conf.keys().any(|k| k.starts_with("hw.") || k.starts_with("image.sysdir") || k == "AvdId" || k == "abi.type")
 }
 
 fn avd_from(name: String, dir: PathBuf, ini: Option<PathBuf>) -> Avd {
@@ -528,28 +519,20 @@ fn avd_item(ctx: &Ctx, a: &Avd) -> Item {
         .collect();
     probe.push(a.dir.join("snapshots"));
     it.last_used = newest_mtime(probe.iter().map(PathBuf::as_path));
-    it.method = "trash".into();
     match avd_running(ctx, a) {
         Ok(Some(pid)) => it.blockers.push(Fact::new("emulator_running", &[("pid", pid.to_string())])),
         Ok(None) => {}
         Err(_) => it.blockers.push(f("procs_unknown")),
     }
     it.blockers.extend(ctx.recent(it.last_used));
-    trash_check(ctx, &mut it);
     it.loses.push(f("avd_data"));
     it.comes_back = f("cb_avd");
     if let Some(img) = &a.image {
         it.facts.push(Fact::new("avd_image", &[("image", img.clone())]));
     }
-    it.facts.push(f("trash_note"));
+    crate::caches::trash(ctx.cfg, &mut it);
     it.fingerprint = format!("{:?}", it.last_used);
     it
-}
-
-fn trash_check(ctx: &Ctx, it: &mut Item) {
-    if !ctx.cfg.trash_dir.as_ref().is_some_and(|d| d.is_dir()) {
-        it.blockers.push(f("no_trash"));
-    }
 }
 
 fn images(ctx: &Ctx, sdk: &Path, avds: &[Avd]) -> Vec<(Item, Option<PathBuf>)> {
@@ -579,7 +562,6 @@ fn images(ctx: &Ctx, sdk: &Path, avds: &[Avd]) -> Vec<(Item, Option<PathBuf>)> {
                 let mut it = item("android-image", &pkg);
                 it.name = format!("{a} {t} {b}");
                 it.path = Some(abi.clone());
-                it.method = "trash".into();
                 let users: Vec<String> = avds
                     .iter()
                     .filter(|v| v.image.as_deref() == Some(rel.as_str()))
@@ -588,13 +570,12 @@ fn images(ctx: &Ctx, sdk: &Path, avds: &[Avd]) -> Vec<(Item, Option<PathBuf>)> {
                 if !users.is_empty() {
                     it.blockers.push(Fact::new("used_by_avds", &[("names", users.join(", "))]));
                 }
-                trash_check(ctx, &mut it);
                 it.loses.push(f("downloaded_only"));
                 it.comes_back = Fact::new("cb_android_image", &[("pkg", pkg.clone())]);
                 if cfg!(target_arch = "aarch64") && b.starts_with("x86") {
                     it.facts.push(f("image_x86"));
                 }
-                it.facts.push(f("trash_note"));
+                crate::caches::trash(ctx.cfg, &mut it);
                 it.fingerprint = users.join(",");
                 out.push((it, Some(abi)));
             }
@@ -691,6 +672,7 @@ pub fn fact_en(x: &Fact) -> String {
         "downloaded_only" => "nothing of yours: only downloaded files".into(),
         "model_setup" => "a tool set up to use this model downloads it again, or fails until you do".into(),
         "frees_nothing" => "removing it frees nothing: all of it is shared with files that stay (hard links or clones)".into(),
+        "frees_little" => format!("removing it frees only {}: the rest is shared with files that stay", a("bytes")),
         "device_apps" => format!("the simulator's apps and everything they stored: {}", a("apps")),
         "device_empty" => "the simulator's settings (it has no apps installed)".into(),
         "avd_data" => "the emulator's data: installed apps, what they stored, its snapshots".into(),
@@ -764,7 +746,7 @@ pub fn fact_en(x: &Fact) -> String {
         ),
         "unread_desktop" => "the Claude desktop app's worktree registry couldn't be read, so sparekit can't tell whether a session there uses this worktree".into(),
         "unread_codex" => "Codex's thread list couldn't be read, so sparekit can't tell whether a thread there uses this worktree".into(),
-        "unread_sessions" => "the list of running Claude Code sessions couldn't be opened, so sparekit can't tell whether one of them uses this worktree".into(),
+        "unread_sessions" => "the list of running Claude Code sessions couldn't be read, so sparekit can't tell whether one of them uses this worktree".into(),
         "wt_ignored_unlisted" => "couldn't list its git-ignored files, which removing it deletes".into(),
         "wt_build_unreadable" => format!("couldn't read all of {}, which may hold files no build brings back", a("dir")),
         "kept_by_you" => format!("your settings always keep {}", a("path")),
@@ -807,10 +789,19 @@ pub fn fact_en(x: &Fact) -> String {
         "cb_proc_device" => "starting it again from Android Studio or Xcode".into(),
         "model_open" => format!("{} (pid {}) has it open", a("command"), a("pid")),
         "open_unknown" => "couldn't check whether a process has it open".into(),
+        "files_open" => format!("{} (pid {}) is using files in it", a("command"), a("pid")),
+        "age_unknown" => "couldn't tell when it was last used".into(),
+        "other_disk" => "it is on another disk than the Trash, so it can't be moved there".into(),
+        "build_local_files" => format!("holds {} file(s) no build makes ({}); move them out to free it", a("n"), a("names")),
+        "build_unread_unknown" => "couldn't read all of it, and it may hold files no build makes".into(),
+        "wt_nested_repo" => format!("there's a git repo inside {}, which may hold commits", a("dir")),
+        "wt_session_unread" => "the file of the Claude desktop session that holds it couldn't be read, so sparekit can't tell whether the session is open".into(),
+        "temp_session_idle" => format!("its {} session is open in the desktop app; archive it to free this", a("agent")),
+        "temp_sessions_unknown" => format!("a record of {} sessions couldn't be read, so sparekit can't tell whether this one is open", a("agent")),
         "hf_layout" => "Hugging Face's shared files are in a layout sparekit doesn't know".into(),
         "model_from" => format!("downloaded by {}", a("tool")),
         "model_shared" => format!("{} of its files are used by other models too, and stay", a("n")),
-        "model_imported" => "a model you imported yourself, rather than downloaded, comes back only from the Trash".into(),
+        "model_imported" => "sparekit can't tell a model you downloaded from one you converted or trained yourself, and LM Studio keeps both in the same place".into(),
         "cb_hf" => format!("the next program that asks for it downloads it, or `hf download {}`", a("repo")),
         "cb_lms" => format!("a download in LM Studio: {}", a("repo")),
         "cb_model_file" => format!("{} downloads it the next time it's used", a("tool")),
@@ -946,6 +937,9 @@ pub fn item_summary(it: &Item) -> String {
         it.size_bytes.map(|n| format!(", {}{}", human(n), frees_en(it.size_bytes, it.frees_bytes))).unwrap_or_default(),
         method_en(it)
     ));
+    if let (Some(p), "trash") = (&it.path, it.method.as_str()) {
+        out.push(format!("From {}.", tilde(p)));
+    }
     for l in &it.loses {
         out.push(format!("Loses: {}.", fact_en(l)));
     }
@@ -956,22 +950,38 @@ pub fn item_summary(it: &Item) -> String {
     out.join("\n")
 }
 
-/// Move `p` into the Trash under a name that isn't taken. Returns where it went.
-pub fn to_trash(trash: &Path, p: &Path) -> Result<PathBuf, String> {
-    let name = p.file_name().ok_or("nothing to move")?.to_string_lossy().into_owned();
-    let mut dst = trash.join(&name);
-    let mut n = 1;
-    while dst.exists() {
-        n += 1;
-        dst = trash.join(format!("{name} {n}"));
+/// Where each part of an item would go in the Trash, under names that aren't taken. It is
+/// logged before anything moves, so a removal cut off in the middle can be put back.
+pub fn trash_plan(cfg: &Config, it: &Item) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+    if it.method != "trash" {
+        return Ok(vec![]);
     }
-    fs::rename(p, &dst).map_err(|e| format!("couldn't move {} to the Trash: {e}", tilde(p)))?;
-    Ok(dst)
+    let trash = cfg.trash_dir.as_ref().filter(|d| d.is_dir()).ok_or("no Trash folder")?;
+    let mut plan: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let path = it.path.as_ref().ok_or("no path")?;
+    for p in std::iter::once(path).chain(it.extra_paths.iter().filter(|x| x.exists())) {
+        let name = p.file_name().ok_or("nothing to move")?.to_string_lossy().into_owned();
+        let mut dst = trash.join(&name);
+        let mut n = 1;
+        while fs::symlink_metadata(&dst).is_ok() || plan.iter().any(|(_, to)| *to == dst) {
+            n += 1;
+            dst = trash.join(format!("{name} {n}"));
+        }
+        plan.push((p.clone(), dst));
+    }
+    Ok(plan)
 }
 
-/// Run the removal for an item that passed the recheck.
+fn to_trash(from: &Path, to: &Path) -> Result<(), String> {
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(format!("{} appeared in the Trash just now", tilde(to)));
+    }
+    fs::rename(from, to).map_err(|e| format!("couldn't move {} to the Trash: {e}", tilde(from)))
+}
+
+/// Run the removal for an item that passed the recheck. `plan` is from `trash_plan`.
 /// Returns (from, to) for each thing moved to the Trash.
-pub fn remove_one(cfg: &Config, it: &Item) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+pub fn remove_one(cfg: &Config, it: &Item, plan: &[(PathBuf, PathBuf)]) -> Result<Vec<(PathBuf, PathBuf)>, String> {
     match it.method.as_str() {
         "simctl-delete" | "simctl-runtime-delete" => {
             let cmd = cfg.simctl.as_ref().ok_or("simctl isn't available")?;
@@ -987,30 +997,24 @@ pub fn remove_one(cfg: &Config, it: &Item) -> Result<Vec<(PathBuf, PathBuf)>, St
             crate::tools::uninstall_toolchain(cmd, &it.key).map(|_| vec![])
         }
         "trash" => {
-            let trash = cfg.trash_dir.as_ref().filter(|d| d.is_dir()).ok_or("no Trash folder")?;
             let path = it.path.as_ref().ok_or("no path")?;
             // Moving a build folder out of a worktree isn't work on the worktree: leave its
             // folder's date alone, or the next one in it would be kept as just touched.
             let parent = path.parent().filter(|_| it.in_worktree.is_some());
             let dated = parent.and_then(|p| Some((p, fs::metadata(p).ok()?.modified().ok()?)));
-            let mut moved = vec![(path.clone(), to_trash(trash, path)?)];
+            let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+            for (from, to) in plan {
+                if let Err(e) = to_trash(from, to) {
+                    // All of it or none of it.
+                    for (from, to) in moved.iter().rev() {
+                        let _ = fs::rename(to, from);
+                    }
+                    return Err(e);
+                }
+                moved.push((from.clone(), to.clone()));
+            }
             if let Some((p, t)) = dated {
                 let _ = fs::File::open(p).and_then(|d| d.set_modified(t));
-            }
-            for extra in &it.extra_paths {
-                if !extra.exists() {
-                    continue;
-                }
-                match to_trash(trash, extra) {
-                    Ok(to) => moved.push((extra.clone(), to)),
-                    Err(e) => {
-                        // All of it or none of it.
-                        for (from, to) in moved.iter().rev() {
-                            let _ = fs::rename(to, from);
-                        }
-                        return Err(e);
-                    }
-                }
             }
             Ok(moved)
         }

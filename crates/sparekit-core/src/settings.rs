@@ -229,9 +229,19 @@ fn rules(cfg: &Config, f: &File) -> Vec<Rule> {
     ]
 }
 
-/// The path in `keep` that `p` is, or is under.
+/// The path in `keep` that `p` is, is under, or holds. Both ways `p` can be written count:
+/// as it is, and with its links followed.
 pub fn kept<'a>(cfg: &'a Config, p: &Path) -> Option<&'a PathBuf> {
-    cfg.keep.iter().find(|k| p.starts_with(k))
+    if cfg.keep.is_empty() {
+        return None;
+    }
+    let real = crate::util::canon(p);
+    cfg.keep.iter().find(|k| [p, &real].iter().any(|p| p.starts_with(k) || k.starts_with(p)))
+}
+
+/// The same for everything that goes with an item.
+pub fn kept_item<'a>(cfg: &'a Config, it: &crate::model::Item) -> Option<&'a PathBuf> {
+    it.path.iter().chain(&it.extra_paths).find_map(|p| kept(cfg, p))
 }
 
 /// `*.sqlite`, `notes.*`, `*secret*` or a whole name; case doesn't matter.

@@ -632,3 +632,45 @@ fn everyone_who_depends_on_a_worktree_is_named_and_done_is_told_from_working() {
     let text = r.explain_id(&w.id).unwrap();
     assert!(text.contains("depends on it:") && text.contains("Port the parser"), "{text}");
 }
+
+/// A program can run from a worktree, or hold its files, and stand somewhere else.
+#[test]
+fn a_file_of_the_worktree_open_elsewhere_blocks_removal() {
+    let f = fx();
+    let wt = f.add("served");
+    let file = fs::File::open(wt.join(".git")).unwrap();
+    let mut child = Command::new("sleep").arg("60").current_dir("/").stdin(file).spawn().unwrap();
+    let r = f.scan();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let w = find(&r, &wt);
+    assert!(!w.removable);
+    assert_eq!(w.in_use[0].kind, "open-file");
+    assert!(w.blockers[0].contains("has files in it open"), "{:?}", w.blockers);
+    assert!(find(&f.scan(), &wt).removable);
+}
+
+#[test]
+fn a_desktop_session_file_that_cannot_be_read_keeps_its_worktree() {
+    let mut f = fx();
+    let wt = f.add("held");
+    desktop(&mut f, 2, &wt, true);
+    assert!(find(&f.scan(), &wt).removable);
+    fs::write(f.tmp.path().join("desktop/claude-code-sessions/acct/org/local_s1.json"), "{").unwrap();
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert!(!w.removable);
+    assert_eq!(w.kept_by[0].code, "wt_session_unread");
+    assert_eq!(w.outcome, "missing");
+}
+
+#[test]
+fn a_repo_inside_a_build_folder_keeps_the_worktree() {
+    let f = fx();
+    let wt = f.add("nested");
+    fs::create_dir_all(wt.join("node_modules/fork")).unwrap();
+    git(&wt.join("node_modules/fork"), &["init", "-q"]);
+    let r = f.scan();
+    assert_eq!(find(&r, &wt).kept_by[0].code, "wt_nested_repo");
+    assert!(!find(&r, &wt).removable);
+}

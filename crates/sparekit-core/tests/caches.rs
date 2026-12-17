@@ -35,6 +35,11 @@ fn age(paths: &[PathBuf]) {
     }
 }
 
+fn age_all(dir: &Path) {
+    let out = Command::new("find").arg(dir).args(["-exec", "touch", "-h", "-t", "202001010000", "{}", "+"]).output().unwrap();
+    assert!(out.status.success());
+}
+
 fn fx() -> Fx {
     let tmp = tempfile::tempdir().unwrap();
     let base = fs::canonicalize(tmp.path()).unwrap();
@@ -67,7 +72,10 @@ impl Fx {
         r
     }
     fn age_repo(&self, r: &Path) {
-        age(&[r.join(".git/index"), r.join(".git/HEAD"), r.join(".git/logs/HEAD"), r.join("node_modules")]);
+        age(&[r.join(".git/index"), r.join(".git/HEAD"), r.join(".git/logs/HEAD")]);
+        for d in ["node_modules", "target"].iter().map(|d| r.join(d)).filter(|d| d.is_dir()) {
+            age_all(&d);
+        }
     }
     fn scan(&self) -> ScanReport {
         scan(&self.cfg, std::slice::from_ref(&self.root)).expect("scan")
@@ -166,8 +174,103 @@ fn with_target(fx: &Fx, name: &str, file: &str) -> PathBuf {
     fs::create_dir_all(f.parent().unwrap()).unwrap();
     fs::write(f, "signed").unwrap();
     fx.age_repo(&r);
-    age(&[r.join("target")]);
     r
+}
+
+/// What a person put in a build folder, and a build made lately without touching git.
+#[test]
+fn a_repos_build_folder_is_judged_by_what_is_in_it_and_by_its_own_use() {
+    let mut fx = fx();
+    let cases = [("env", "release/.env"), ("cert", "conf/signing.p12"), ("mine", "notes.local")];
+    let repos: Vec<PathBuf> = cases.iter().map(|(n, f)| with_target(&fx, n, f)).collect();
+    let nested = with_target(&fx, "nested", "vendor/x");
+    git(&nested.join("target/vendor"), &["init", "-q"]);
+    fx.age_repo(&nested);
+    let built = with_target(&fx, "built", "debug/app");
+    fs::write(built.join("target/debug/app"), "a new build").unwrap();
+    fx.cfg.local_files = vec!["*.local".into()];
+    let s = fx.scan();
+    for r in &repos {
+        let it = fx.item(&s, "build-dir", &r.join("target"));
+        assert_eq!(codes(it), ["build_local_files"], "{}", it.name);
+        assert_eq!(it.outcome, "review");
+        assert!(fx.remove(&it.id).reason.unwrap().contains("no build makes"));
+    }
+    assert_eq!(codes(fx.item(&s, "build-dir", &nested.join("target"))), ["nested_repo"]);
+    assert_eq!(codes(fx.item(&s, "build-dir", &built.join("target"))), ["repo_recent"]);
+}
+
+#[test]
+fn a_repos_build_folder_with_a_file_in_use_is_kept() {
+    let mut fx = fx();
+    fx.cfg.check_processes = true;
+    let r = with_target(&fx, "server", "release/run.js");
+    let file = fs::File::open(r.join("target/release/run.js")).unwrap();
+    // It stands somewhere else entirely.
+    let mut child = Command::new("sleep").arg("60").current_dir("/").stdin(file).spawn().unwrap();
+    let s = fx.scan();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let it = fx.item(&s, "build-dir", &r.join("target"));
+    assert_eq!(codes(it), ["files_open"]);
+    assert_eq!(it.blockers[0].args["command"], "sleep");
+    assert!(fx.item(&s, "build-dir", &r.join("node_modules")).removable, "only the folder in use is kept");
+}
+
+#[test]
+fn more_kinds_of_finished_packages_keep_a_build_folder() {
+    let fx = fx();
+    let kept = ["release/App.exe", "Release/App.app/Contents/_CodeSignature/x", "Release/App.dSYM/Contents/x", "release/app-1.2.zip"];
+    let goes = ["Debug-iphoneos/App.app/_CodeSignature/x", "release/deps/a.exe", "release/assets.zip", "Release/Raw.app/Contents/x"];
+    let a: Vec<PathBuf> = kept.iter().enumerate().map(|(i, f)| with_target(&fx, &format!("kept{i}"), f)).collect();
+    let b: Vec<PathBuf> = goes.iter().enumerate().map(|(i, f)| with_target(&fx, &format!("goes{i}"), f)).collect();
+    let s = fx.scan();
+    for (r, f) in a.iter().zip(kept) {
+        assert_eq!(codes(fx.item(&s, "build-dir", &r.join("target"))), ["release_files"], "{f}");
+    }
+    for (r, f) in b.iter().zip(goes) {
+        assert!(fx.item(&s, "build-dir", &r.join("target")).removable, "{f}");
+    }
+}
+
+/// The user's own paths: reached through a link, or deep inside what would go.
+#[test]
+fn always_keep_holds_through_links_and_for_a_path_inside_the_item() {
+    let mut fx = fx();
+    let r = with_target(&fx, "deep", "models/mine.bin");
+    fx.cfg.keep = vec![r.join("target/models/mine.bin")];
+    let s = fx.scan();
+    let t = fx.item(&s, "build-dir", &r.join("target"));
+    assert_eq!(codes(t), ["kept_by_you"]);
+    assert!(fx.item(&s, "build-dir", &r.join("node_modules")).removable);
+
+    let d = derived(&fx, "App-abc", Path::new("/nowhere/App.xcworkspace"));
+    let link = fx.base.join("link");
+    std::os::unix::fs::symlink(fx.base.join("xcode"), &link).unwrap();
+    fx.cfg.xcode_dir = Some(link);
+    fx.cfg.keep = vec![d];
+    let s = fx.scan();
+    let it = s.items.iter().find(|i| i.kind == "xcode-derived").unwrap();
+    assert!(codes(it).contains(&"kept_by_you"), "{:?}", it.blockers);
+}
+
+/// sparekit died between the move and the line that says it worked.
+#[test]
+fn a_move_to_the_trash_cut_off_before_its_result_comes_back() {
+    let fx = fx();
+    let r = with_target(&fx, "cut", "release/x");
+    let s = fx.scan();
+    let it = fx.item(&s, "build-dir", &r.join("target")).clone();
+    assert_eq!(fx.remove(&it.id).outcome, "removed");
+    let log = fx.cfg.state_dir.join("log.jsonl");
+    let first = fs::read_to_string(&log).unwrap().lines().find(|l| l.contains("\"removing\"")).unwrap().to_string();
+    fs::write(&log, format!("{first}\n")).unwrap();
+    let back = sparekit_core::restore(&fx.cfg, std::slice::from_ref(&it.id), "test").unwrap();
+    assert_eq!(back[0].outcome, "restored", "{:?}", back[0].reason);
+    assert!(r.join("target/release/x").is_file());
+    // Nothing moved at all: then nothing was removed.
+    fs::write(&log, format!("{first}\n")).unwrap();
+    assert!(sparekit_core::removed(&fx.cfg).unwrap().is_empty());
 }
 
 #[test]
@@ -192,6 +295,7 @@ fn a_package_made_after_the_scan_keeps_the_build_folder() {
     let it = fx.item(&s, "build-dir", &r.join("target")).clone();
     assert!(it.removable, "{:?}", it.blockers);
     fs::write(r.join("target/release/App.dmg"), "signed").unwrap();
+    age_all(&r.join("target")); // As if it was copied there with its old date.
     let rep = remove(&fx.cfg, std::slice::from_ref(&it.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "refused");
     assert!(rep.results[0].reason.as_deref().unwrap().contains("App.dmg"), "{:?}", rep.results[0].reason);

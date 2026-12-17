@@ -34,8 +34,13 @@ pub(crate) fn days(now: u64, t: u64) -> u64 {
 }
 
 pub(crate) fn recent(now: u64, last: Option<u64>, limit: u32, code: &str) -> Option<Fact> {
-    let d = days(now, last?);
-    (limit > 0 && d < limit as u64)
+    if limit == 0 {
+        return None;
+    }
+    // Not knowing when it was used is not knowing that nobody uses it.
+    let Some(last) = last else { return Some(f("age_unknown")) };
+    let d = days(now, last);
+    (d < limit as u64)
         .then(|| Fact::new(code, &[("days", d.to_string()), ("limit", limit.to_string())]))
 }
 
@@ -44,6 +49,31 @@ pub struct Ctx<'a> {
     pub now: u64,
     /// Processes and their working folders, for build folders.
     pub cwd: Result<Vec<CwdProc>, String>,
+    /// Every open file, for anything that may be running or read right now.
+    pub open: Result<Vec<CwdProc>, String>,
+}
+
+impl<'a> Ctx<'a> {
+    pub fn new(cfg: &'a Config, now: u64) -> Self {
+        let _look = crate::hosts::one_look();
+        let (cwd, open) = if cfg.check_processes {
+            (crate::hosts::cwd_processes(), crate::hosts::open_files())
+        } else {
+            (Ok(vec![]), Ok(vec![]))
+        };
+        Self { cfg, now, cwd, open }
+    }
+
+    /// What keeps `p` because something has a file in it open now.
+    pub fn in_use(&self, p: &Path) -> Option<Fact> {
+        match &self.open {
+            Ok(list) => {
+                let x = crate::hosts::using(list, p)?;
+                Some(Fact::new("files_open", &[("command", x.command.clone()), ("pid", x.pid.to_string())]))
+            }
+            Err(_) => Some(f("open_unknown")),
+        }
+    }
 }
 
 /// Everything this module finds: (item, folder to measure).
@@ -144,6 +174,7 @@ fn derived_data(ctx: &Ctx, dir: &Path) -> Vec<(Item, Option<PathBuf>)> {
         );
         it.last_used = last;
         it.fingerprint = format!("{:?}", last);
+        it.blockers.extend(ctx.in_use(&p));
         if let Some(b) = recent(ctx.now, last, ctx.cfg.recent_days, "recent") {
             it.blockers.push(b);
         }
@@ -199,6 +230,7 @@ fn device_support(ctx: &Ctx, xcode: &Path) -> Vec<(Item, Option<PathBuf>)> {
             if Some(&p) == newest.as_ref() {
                 it.blockers.push(Fact::new("newest_support", &[("platform", platform.to_string())]));
             }
+            it.blockers.extend(ctx.in_use(&p));
             if let Some(b) = recent(ctx.now, last, ctx.cfg.recent_days, "recent") {
                 it.blockers.push(b);
             }
@@ -248,7 +280,8 @@ pub fn build_item(ctx: &Ctx, repo: &Path, dir: &Path) -> Item {
     let repo_name = repo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     it.name = format!("{repo_name}/{rel}");
     let touched = repo_touched(repo);
-    let own = newest_mtime([dir]);
+    // A build, or an install, changes the folder's upper levels without touching git.
+    let own = crate::worktree_builds::last_used(dir, crate::worktree_builds::USED_DEPTH);
     let last = touched.max(own);
     it.last_used = last;
     it.fingerprint = format!("{:?}", last);
@@ -258,17 +291,21 @@ pub fn build_item(ctx: &Ctx, repo: &Path, dir: &Path) -> Item {
     }
     match &ctx.cwd {
         Ok(procs) => {
-            let me = std::process::id() as i32;
-            if let Some(p) = procs.iter().find(|p| p.cwd.starts_with(repo) && p.pid != me) {
+            // sparekit's own MCP server stands in the repo of the agent that started it. The
+            // agent does too, and counts by itself.
+            if let Some(p) = crate::hosts::using(procs, repo) {
                 it.blockers.push(Fact::new("procs_in_repo", &[("pid", p.pid.to_string()), ("command", p.command.clone())]));
             }
         }
         Err(_) => it.blockers.push(f("procs_unknown_repo")),
     }
+    if it.blockers.is_empty() {
+        it.blockers.extend(ctx.in_use(dir));
+    }
     build_output_checks(repo, &rel, &mut it);
     // It reads the whole folder: last, and only when it could change the answer.
     if it.blockers.is_empty() {
-        it.blockers.extend(crate::release_files::blocker(dir));
+        crate::worktree_builds::contents(ctx.cfg, repo, &rel, &mut it);
     }
     it.facts.push(Fact::new("build_repo", &[("repo", crate::util::tilde(repo))]));
     it.loses.push(Fact::new("build_output", &[("name", name.clone())]));
@@ -307,10 +344,17 @@ fn cache_item(tool: &str, dir: &Path, cmd: &str) -> Item {
     it
 }
 
+/// It goes to the Trash: possible only when there is one, on the same disk.
 pub(crate) fn trash(cfg: &Config, it: &mut Item) {
+    use std::os::unix::fs::MetadataExt;
     it.method = "trash".into();
     it.facts.push(f("trash_note"));
-    if !cfg.trash_dir.as_ref().is_some_and(|d| d.is_dir()) {
+    let Some(dir) = cfg.trash_dir.as_ref().filter(|d| d.is_dir()) else {
         it.blockers.push(f("no_trash"));
+        return;
+    };
+    let disk = |p: &Path| fs::metadata(p).ok().map(|m| m.dev());
+    if it.path.iter().chain(&it.extra_paths).any(|p| disk(p).is_some_and(|d| Some(d) != disk(dir))) {
+        it.blockers.push(f("other_disk"));
     }
 }

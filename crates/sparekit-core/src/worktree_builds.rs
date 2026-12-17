@@ -19,7 +19,7 @@ use std::time::UNIX_EPOCH;
 pub const KIND: &str = "worktree-build";
 
 /// How deep inside a build folder its last use is looked for (`target/debug/deps`).
-const USED_DEPTH: u32 = 3;
+pub(crate) const USED_DEPTH: u32 = 3;
 
 type OpenFiles = Result<Vec<CwdProc>, String>;
 
@@ -69,10 +69,9 @@ fn of(cfg: &Config, w: &Worktree, open: &OpenFiles) -> Vec<(Item, PathBuf)> {
 /// What keeps every build folder of this worktree.
 fn worktree_blockers(w: &Worktree, open: &OpenFiles) -> Vec<Fact> {
     let mut b = Vec::new();
-    let me = std::process::id() as i32;
     let using = w.in_use.first().map(|p| (p.pid, p.command.clone())).or_else(|| {
         // A program started from `target`, or one with a file open, may stand elsewhere.
-        let p = open.as_ref().ok()?.iter().find(|p| p.pid != me && p.cwd.starts_with(&w.path))?;
+        let p = hosts::using(open.as_ref().ok()?, &w.path)?;
         Some((p.pid, p.command.clone()))
     });
     if let Some((pid, command)) = using {
@@ -161,12 +160,7 @@ fn build_item(cfg: &Config, w: &Worktree, dir: &Path, shared: &[Fact], touched: 
     build_output_checks(&w.path, &rel, &mut it);
     // The slow check last, and only when it could change the answer.
     if it.blockers.is_empty() {
-        match package_copies(dir) {
-            None => it.blockers.push(f("nested_repo")),
-            Some(0) => {}
-            Some(n) => it.facts.push(Fact::new("package_copies", &[("n", n.to_string())])),
-        }
-        it.blockers.extend(crate::release_files::blocker(dir));
+        contents(cfg, &w.path, &rel, &mut it);
     }
 
     it.facts.push(Fact::new("build_worktree", &[("path", tilde(&w.path))]));
@@ -183,12 +177,31 @@ fn build_item(cfg: &Config, w: &Worktree, dir: &Path, shared: &[Fact], touched: 
     it
 }
 
+/// What is inside a build folder that no build brings back: a git repo with commits, a
+/// `.env` or a key, a finished package. It reads the whole folder, so it comes last.
+pub(crate) fn contents(cfg: &Config, root: &Path, rel: &str, it: &mut Item) {
+    match package_copies(&root.join(rel)) {
+        None => it.blockers.push(f("nested_repo")),
+        Some(0) => {}
+        Some(n) => it.facts.push(Fact::new("package_copies", &[("n", n.to_string())])),
+    }
+    match crate::local_files::find(root, rel, &cfg.local_files) {
+        None => it.blockers.push(f("build_unread_unknown")),
+        Some(v) if v.is_empty() => {}
+        Some(v) => it.blockers.push(Fact::new(
+            "build_local_files",
+            &[("n", v.len().to_string()), ("names", crate::release_files::shown(&v))],
+        )),
+    }
+    it.blockers.extend(crate::release_files::blocker(&root.join(rel)));
+}
+
 fn modified(m: &fs::Metadata) -> Option<u64> {
     Some(m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs())
 }
 
 /// Newest change in a build folder's upper levels: a build replaces files there.
-fn last_used(dir: &Path, depth: u32) -> Option<u64> {
+pub(crate) fn last_used(dir: &Path, depth: u32) -> Option<u64> {
     let own = fs::symlink_metadata(dir).ok()?;
     let mut last = modified(&own);
     if depth > 0 && own.is_dir() {
@@ -201,7 +214,7 @@ fn last_used(dir: &Path, depth: u32) -> Option<u64> {
 
 /// The git repos anywhere inside: how many are clean copies a package manager downloaded.
 /// None when one of them may hold someone's commits, or when something can't be read.
-fn package_copies(dir: &Path) -> Option<usize> {
+pub(crate) fn package_copies(dir: &Path) -> Option<usize> {
     let mut copies = 0;
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {

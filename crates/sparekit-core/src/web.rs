@@ -681,6 +681,23 @@ mod tests {
         }
     }
 
+    /// A reason the page has no words for would show as a code.
+    #[test]
+    fn every_fact_has_its_words_on_the_page_in_both_languages() {
+        let src = include_str!("items.rs");
+        let from = src.find("pub fn fact_en").unwrap();
+        let body = &src[from..from + src[from..].find("other => other").unwrap()];
+        let codes: std::collections::BTreeSet<&str> = body
+            .lines()
+            .filter_map(|l| l.strip_prefix("        \"")?.split_once('"'))
+            .filter(|(_, rest)| rest.starts_with(" =>") || rest.starts_with(" if"))
+            .map(|(c, _)| c)
+            .collect();
+        assert!(codes.len() > 100, "{}", codes.len());
+        let missing: Vec<&str> = codes.into_iter().filter(|c| *c != "cb_build" && PAGE.matches(&format!(" f_{c}: ")).count() != 2).collect();
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+
     #[test]
     fn paths_with_spaces_are_quoted() {
         assert_eq!(shell_word("/Applications/sparekit.app/x"), "/Applications/sparekit.app/x");
