@@ -168,6 +168,92 @@ fn an_ndk_goes_only_when_no_project_may_need_it() {
 }
 
 #[test]
+fn old_gradles_and_sdk_parts_go_when_no_project_names_them() {
+    let mut fx = fx();
+    for v in ["8.10-bin", "8.14.3-all", "9.0.0-bin"] {
+        fx.put(&format!("dists/gradle-{v}/h/x"), v);
+    }
+    for p in ["platforms/android-33", "platforms/android-35", "platforms/android-36", "build-tools/33.0.1", "build-tools/35.0.0", "build-tools/36.0.0"] {
+        fx.put(&format!("sdk/{p}/x"), p);
+    }
+    fx.age();
+    fx.cfg.caches = true;
+    fx.cfg.gradle_dists = Some(fx.base.join("dists"));
+    fx.cfg.android_sdk = Some(fx.base.join("sdk"));
+    fx.repo("app", "gradle/wrapper/gradle-wrapper.properties", "distributionUrl=https\\://x/gradle-8.14.3-all.zip");
+    fx.repo("app", "app/build.gradle", "apply plugin: 'com.android.application'\nandroid {\n compileSdk 35\n buildToolsVersion \"35.0.0\"\n}");
+    let s = fx.scan();
+    for n in ["Gradle 8.10-bin", "Android platform 33", "Android build tools 33.0.1"] {
+        assert!(get(&s, n).removable, "{n}: {:?}", get(&s, n).blockers);
+    }
+    for n in ["Gradle 8.14.3-all", "Android platform 35", "Android build tools 35.0.0"] {
+        assert_eq!(codes(get(&s, n)), ["version_used"], "{n}");
+    }
+    for n in ["Gradle 9.0.0-bin", "Android platform 36", "Android build tools 36.0.0"] {
+        assert_eq!(codes(get(&s, n)), ["version_newest"], "{n}");
+    }
+    // A project that asks for it between the scan and the removal keeps it, and one whose
+    // version can't be told keeps every part of the SDK.
+    let (g, a) = (get(&s, "Gradle 8.10-bin").id.clone(), get(&s, "Android platform 33").id.clone());
+    fx.repo("late", "gradle/wrapper/gradle-wrapper.properties", "distributionUrl=https\\://x/gradle-8.10-bin.zip");
+    fx.repo("flutter", "android/app/build.gradle", "android {\n compileSdk = flutter.compileSdkVersion\n}");
+    let rep = remove(&fx.cfg, &[g, a], false, "test").unwrap();
+    assert!(rep.results.iter().all(|r| r.outcome == "refused"), "{rep:?}");
+    assert_eq!(rep.results[1].because[0].code, "sdk_unclear");
+}
+
+#[test]
+fn node_versions_stay_when_anything_may_use_them() {
+    let mut fx = fx();
+    for v in ["v16.2.0", "v18.1.0", "v18.20.0", "v20.11.1", "v22.1.0", "v24.0.0"] {
+        fx.put(&format!("nvm/versions/node/{v}/bin/node"), v);
+    }
+    fx.put("nvm/versions/node/v22.1.0/lib/node_modules/mytool/x", "x");
+    fx.put("nvm/versions/node/v16.2.0/lib/node_modules/npm/x", "x");
+    fx.put("nvm/alias/default", "20\n");
+    fx.age();
+    fx.cfg.caches = true;
+    fx.cfg.node_dirs = vec![("nvm".into(), fx.base.join("nvm/versions/node"))];
+    fx.repo("app", ".nvmrc", "18.20");
+    let s = fx.scan();
+    let c = |s: &ScanReport, v: &str| codes(get(s, &format!("Node {v} (nvm)"))).join(",");
+    assert_eq!(["16.2.0", "18.1.0"].map(|v| c(&s, v)), ["", ""]);
+    assert_eq!(c(&s, "18.20.0"), "version_used");
+    assert_eq!(c(&s, "20.11.1"), "version_default");
+    assert_eq!(c(&s, "22.1.0"), "version_globals");
+    assert_eq!(get(&s, "Node 22.1.0 (nvm)").outcome, "review");
+    assert_eq!(c(&s, "24.0.0"), "version_newest");
+    fx.repo("other", ".nvmrc", "lts/*");
+    assert_eq!(c(&fx.scan(), "16.2.0"), "version_unclear");
+}
+
+#[test]
+fn old_claude_code_versions_go_and_the_one_in_use_stays() {
+    let mut fx = fx();
+    for v in ["2.1.1", "2.1.9", "2.1.10"] {
+        fx.put(&format!("claude/{v}"), v);
+    }
+    fs::create_dir_all(fx.base.join("bin")).unwrap();
+    symlink(fx.base.join("claude/2.1.9"), fx.base.join("bin/claude")).unwrap();
+    fx.age();
+    fx.cfg.caches = true;
+    fx.cfg.claude_versions = Some(fx.base.join("claude"));
+    fx.cfg.claude_bin = Some(fx.base.join("bin/claude"));
+    let s = fx.scan();
+    assert_eq!(codes(get(&s, "Claude Code 2.1.9")), ["version_default"]);
+    assert_eq!(codes(get(&s, "Claude Code 2.1.10")), ["version_newest"]);
+    let old = get(&s, "Claude Code 2.1.1").clone();
+    assert!(old.removable, "{:?}", old.blockers);
+    let rep = remove(&fx.cfg, std::slice::from_ref(&old.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{rep:?}");
+    assert!(!fx.base.join("claude/2.1.1").exists());
+    assert_eq!(restore(&fx.cfg, &[old.id], "test").unwrap()[0].outcome, "restored");
+    assert!(fx.base.join("claude/2.1.1").is_file());
+    fs::remove_file(fx.base.join("bin/claude")).unwrap();
+    assert_eq!(codes(get(&fx.scan(), "Claude Code 2.1.1")), ["version_unclear"]);
+}
+
+#[test]
 fn a_browser_no_playwright_install_asks_for_goes() {
     let mut fx = fx();
     let pkg = fx.base.join("pkg");

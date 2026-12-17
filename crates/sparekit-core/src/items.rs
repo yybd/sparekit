@@ -173,7 +173,7 @@ fn finish(
     let mut items: Vec<Item> = found
         .into_iter()
         .map(|(i, _)| i)
-        .filter(|i| !(cfg.measure_size && matches!(i.kind.as_str(), "build-dir" | "ai-model" | "ai-data" | "agent-temp") && i.size_bytes.unwrap_or(0) < cfg.min_build_bytes))
+        .filter(|i| !(cfg.measure_size && matches!(i.kind.as_str(), "build-dir" | "ai-model" | "ai-data" | "agent-temp" | "cache") && i.size_bytes.unwrap_or(0) < cfg.min_build_bytes))
         .collect();
     for it in &mut items {
         it.removable = it.blockers.is_empty() && it.method != "none";
@@ -197,6 +197,7 @@ pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
     if matches!(
         old.kind.as_str(),
         "build-dir" | "xcode-derived" | "xcode-device-support" | "android-ndk" | "playwright-browser" | "rust-toolchain"
+            | "gradle-dist" | "android-sdk-part" | "node-version" | "claude-version"
     ) {
         let ctx = crate::caches::Ctx::new(&cfg, now_secs());
         let mut it = crate::caches::find(&ctx, old)?;
@@ -777,14 +778,14 @@ pub fn fact_en(x: &Fact) -> String {
         "release_files_unknown" => "couldn't read all of it, and it may hold finished packages".into(),
         "tracked_files" => "git tracks files in it, so it isn't only build output".into(),
         "newest_support" => format!("the newest {} device support: the device you use needs it", a("platform")),
-        "cache_report_only" => format!("sparekit doesn't remove package caches: {}'s own command does it safely", a("tool")),
+        "cache_report_only" => format!("sparekit doesn't remove caches: only {} itself knows what it is using", a("tool")),
         "build_output" => format!("build output only ({}); your files stay", a("name")),
         "derived_data" => "Xcode's build products, logs and index for this project".into(),
-        "cache_downloads" => "downloaded packages, fetched again when needed".into(),
+        "cache_downloads" => "downloads and build results, made again when needed".into(),
         "cb_build" => a("how"),
         "cb_derived" => "the next Xcode build (a full build and re-index)".into(),
         "cb_device_support" => "Xcode copies it again from the device when you connect it (a few minutes)".into(),
-        "cb_cache" => "the next install downloads what it needs".into(),
+        "cb_cache" => "the next install or build brings what it needs".into(),
         "derived_workspace" => format!("for {}", a("path")),
         "derived_orphan" => format!("for {}, which is no longer there", a("path")),
         "derived_shared" => "shared by every project".into(),
@@ -839,6 +840,17 @@ pub fn fact_en(x: &Fact) -> String {
         "ai_hint_ollama" => "to remove one yourself: `ollama list`, then `ollama rm <model>`".into(),
         "installed_recent" => format!("installed {} day(s) ago; anything from the last {} days is kept", a("days"), a("limit")),
         "version_used" => format!("needed by {}", a("names")),
+        "version_default" => format!("the version {} uses", a("tool")),
+        "version_unclear" => format!("couldn't tell which version {} uses when nothing asks for one", a("tool")),
+        "version_globals" => format!("npm packages were installed globally in it, and go with it: {}", a("names")),
+        "sdk_unclear" => format!("couldn't tell which version of it these projects build with: {}", a("names")),
+        "python_report_only" => "sparekit doesn't remove Python versions: virtual environments anywhere on the disk may be built on one".into(),
+        "backup_report_only" => "sparekit doesn't remove backups: it may be the only copy of what was on the device".into(),
+        "backup_data" => "everything the device had when it was backed up".into(),
+        "cb_gradle_dist" => "the Gradle wrapper of a project that asks for it (a download)".into(),
+        "cb_sdk_part" => format!("the next Android build that needs it, or `sdkmanager \"{}\"` (a download)", a("part")),
+        "cb_node" => format!("`{} install {}` (a download)", a("tool"), a("version")),
+        "cb_claude" => format!("`claude install {}` (a download)", a("version")),
         "version_newest" => "the newest version you have".into(),
         "ndk_unclear" => format!("these projects build native code without naming a version, so it may be theirs: {}", a("names")),
         "playwright_used" => "a Playwright install on this machine needs it".into(),
@@ -877,7 +889,7 @@ pub const KINDS: &[(&str, &str)] = &[
     ("xcode-device-support", "Xcode device support"),
     ("build-dir", "build folder"),
     ("worktree-build", "build folder of a worktree"),
-    ("cache", "package cache"),
+    ("cache", "tool's cache"),
     ("proc-emulator", "Android emulator"),
     ("proc-simulator", "iOS simulator"),
     ("proc-dev", "dev server"),
@@ -890,6 +902,12 @@ pub const KINDS: &[(&str, &str)] = &[
     ("playwright-browser", "Playwright browser"),
     ("rust-toolchain", "Rust toolchain"),
     ("xcode-archive", "Xcode archive"),
+    ("gradle-dist", "Gradle distribution"),
+    ("android-sdk-part", "part of the Android SDK"),
+    ("node-version", "Node version"),
+    ("python-version", "Python version"),
+    ("claude-version", "Claude Code version"),
+    ("ios-backup", "iPhone or iPad backup"),
 ];
 
 pub fn kind_en(kind: &str) -> &'static str {

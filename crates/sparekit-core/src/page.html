@@ -67,18 +67,23 @@
   /* A group of things that can go: its heading carries the same columns as its rows. */
   .grp, .it { display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(0, 220px) 92px; gap: 0 14px; align-items: baseline; }
   .grp > input, .it > input { align-self: start; margin-top: 3px; }
-  .grp { padding: 26px 0 7px; border-bottom: 1px solid var(--ink); font-weight: 600; }
-  .grp .n { font-weight: 400; color: var(--muted); }
-  .grp > .num { grid-column: 4; }
-  .grp > :nth-child(2) { grid-column: 2 / 4; }
-  .grp .cost { grid-column: 2 / -1; font-weight: 400; }
+  .grp { grid-template-columns: 16px minmax(0, 1fr) 92px 12px; padding: 11px 0; border-bottom: 1px solid var(--line); font-weight: 600; }
+  .grp:hover { background: var(--tint); }
+  .grp.open { border-bottom-color: var(--ink); }
+  .grp .n, .grp .sub { font-weight: 400; }
+  .grp .n { color: var(--muted); }
+  .grp > button { width: 100%; }
+  .grp > .num { grid-column: 3; }
+  .grp::after { content: "+"; color: var(--muted); text-align: end; font-weight: 400; pointer-events: none; }
+  .grp.open::after { content: "–"; }
+  .grpRows { padding-bottom: 22px; }
   .it .price:empty { display: none; }
   .it:has(.price:empty) .nm { grid-column: 2 / 4; }
   .it { padding: 8px 0; border-bottom: 1px solid var(--line); }
   .it:hover { background: var(--tint); }
   .it .nm { width: 100%; overflow-wrap: anywhere; }
   .it .price { color: var(--muted); }
-  .it.noc, .grp.noc { grid-template-columns: minmax(0, 260px) minmax(0, 1fr) 92px; }
+  .it.noc { grid-template-columns: minmax(0, 260px) minmax(0, 1fr) 92px; }
   .detail { padding: 12px 0 26px; padding-inline-start: 30px; border-bottom: 1px solid var(--line); }
   .stay .detail { padding-inline-start: 0; }
   .more { padding: 10px 0; }
@@ -147,13 +152,12 @@
     main { padding: 0 18px 48px; }
     .views { margin-bottom: 26px; }
     .hero .v { font-size: 38px; }
-    .grp, .it { grid-template-columns: 16px minmax(0, 1fr) auto; }
+    .it { grid-template-columns: 16px minmax(0, 1fr) auto; }
+    .grp { grid-template-columns: 16px minmax(0, 1fr) auto 12px; }
     .it .price { grid-column: 2 / 3; grid-row: 2; }
     .it:has(.price:empty) .nm { grid-column: 2; }
     .it > .num { grid-column: 3; grid-row: 1; }
-    .grp > .num { grid-column: 3; }
-    .grp > :nth-child(2) { grid-column: 2; }
-    .it.noc, .grp.noc { grid-template-columns: minmax(0, 1fr) auto; }
+    .it.noc { grid-template-columns: minmax(0, 1fr) auto; }
     .it.noc .price { grid-column: 1; }
     .it.noc > .num { grid-column: 2; }
     .stay > button { grid-template-columns: minmax(0, 1fr) auto 12px; }
@@ -311,7 +315,9 @@ const T = {
     "kinds_worktree": "Worktrees", "kinds_sim-device": "iOS simulators", "kinds_sim-runtime": "Simulator runtimes", "kinds_android-avd": "Android emulators", "kinds_android-image": "Android system images",
     "kinds_build-dir": "Build folders", "kinds_worktree-build": "Build folders in worktrees", "kinds_xcode-derived": "Xcode DerivedData", "kinds_xcode-device-support": "Xcode device support",
     "kinds_android-ndk": "Android NDKs", "kinds_playwright-browser": "Playwright browsers", "kinds_rust-toolchain": "Rust toolchains", "kinds_xcode-archive": "Xcode archives",
-    "kinds_cache": "Package caches", "kinds_ai-model": "AI models", "kinds_ai-data": "Agents' data", "kinds_agent-temp": "Agents' scratch folders", "kinds_vm": "Virtual machines",
+    "kinds_gradle-dist": "Gradle distributions", "kinds_android-sdk-part": "Android platforms and build tools", "kinds_node-version": "Node versions", "kinds_python-version": "Python versions", "kinds_claude-version": "Claude Code versions", "kinds_ios-backup": "iPhone and iPad backups",
+    "kind_gradle-dist": "Gradle distribution", "kind_android-sdk-part": "Part of the Android SDK", "kind_node-version": "Node version", "kind_python-version": "Python version", "kind_claude-version": "Claude Code version", "kind_ios-backup": "iPhone or iPad backup",
+    "kinds_cache": "Tools' caches", "kinds_ai-model": "AI models", "kinds_ai-data": "Agents' data", "kinds_agent-temp": "Agents' scratch folders", "kinds_vm": "Virtual machines",
     b_quietDesktop: "the Claude session “{s}” is open and quiet for {d} days; archive it to free this",
     b_quietCodex: "the Codex thread “{s}” is open and quiet for {d} days; archive it to free this",
     ramTitle: "Memory", ramHigh: "Memory is under pressure: {free} available.",
@@ -357,7 +363,13 @@ const T = {
     "hw_playwright-browser": ["no Playwright install asks for this version, and it was installed more than {tool} days ago", "moved to the Trash", "`sparekit restore`, or `npx playwright install`"],
     "hw_rust-toolchain": ["not the default, no project asks for it, and it was installed more than {tool} days ago", "`rustup toolchain uninstall`, at once", "`rustup toolchain install` downloads it"],
     "hw_xcode-archive": ["never: without it, a shipped build's crash reports can't be read", "sparekit doesn't remove it", "–"],
-    "hw_cache": ["never: only the tool knows what it is using. Each row gives the tool's own command", "sparekit doesn't remove it", "–"],
+    "hw_gradle-dist": ["no Gradle wrapper that was found names it, it isn't the newest, and it was installed more than {tool} days ago", "moved to the Trash", "the wrapper of a project that asks for it downloads it"],
+    "hw_android-sdk-part": ["no project that was found builds with its version, it isn't the newest, and it was installed more than {tool} days ago. When a project's version can't be told, all stay", "moved to the Trash", "the next Android build that needs it, or the SDK Manager"],
+    "hw_node-version": ["no project asks for it, it isn't the default or the newest, no npm packages were installed globally in it, and it was installed more than {tool} days ago", "moved to the Trash", "`sparekit restore`, or the install command of nvm or fnm"],
+    "hw_claude-version": ["`claude` doesn't point at it, no session runs it, it isn't the newest, and it was installed more than {tool} days ago", "moved to the Trash", "`claude install`, with the version"],
+    "hw_python-version": ["never: virtual environments anywhere on the disk may be built on it", "sparekit doesn't remove it", "–"],
+    "hw_ios-backup": ["never: it may be the only copy of what was on the device", "sparekit doesn't remove it. In Finder: the device → Manage Backups", "–"],
+    "hw_cache": ["never: only the tool knows what it is using. Each row gives the tool's own command, when it has one. Under {min} MB it isn't listed", "sparekit doesn't remove it", "–"],
     "hw_ai-model": ["not open in any process, and downloaded or last known to be read more than {model} days ago. A model in LM Studio's folder is only shown: you may have made it yourself. sparekit doesn't check whether another program's settings name it", "moved to the Trash", "`sparekit restore` until the Trash is emptied; later, a download"],
     "hw_agent-temp": ["its session isn't running and isn't open in the desktop app, no process works in it, and nothing in it changed for {recent} days. Many can't be tied to a session: those go by the last change alone. Under {min} MB it isn't listed", "moved to the Trash", "`sparekit restore`, until the Trash is emptied. Nothing makes it again"],
     "hw_ai-data": ["never: conversations, agents' data and Ollama's models are only measured", "sparekit doesn't remove it", "–"],
@@ -426,6 +438,17 @@ const T = {
     f_ai_hint_ollama: "to remove one yourself: `ollama list`, then `ollama rm <model>`",
     f_installed_recent: "installed {days} day(s) ago; anything from the last {limit} days is kept",
     f_version_used: "needed by {names}",
+    f_version_default: "the version {tool} uses",
+    f_version_unclear: "couldn't tell which version {tool} uses when nothing asks for one",
+    f_version_globals: "npm packages were installed globally in it, and go with it: {names}",
+    f_sdk_unclear: "couldn't tell which version of it these projects build with: {names}",
+    f_python_report_only: "sparekit doesn't remove Python versions: virtual environments anywhere on the disk may be built on one",
+    f_backup_report_only: "sparekit doesn't remove backups: it may be the only copy of what was on the device",
+    f_backup_data: "everything the device had when it was backed up",
+    f_cb_gradle_dist: "the Gradle wrapper of a project that asks for it (a download)",
+    f_cb_sdk_part: "the next Android build that needs it, or `sdkmanager \"{part}\"` (a download)",
+    f_cb_node: "`{tool} install {version}` (a download)",
+    f_cb_claude: "`claude install {version}` (a download)",
     f_version_newest: "the newest version you have",
     f_ndk_unclear: "these projects build native code without naming a version, so it may be theirs: {names}",
     f_playwright_used: "a Playwright install on this machine needs it",
@@ -543,7 +566,7 @@ const T = {
     mcpSetup: "The agent doesn't have sparekit yet? Add it once, then start a new session:",
     prompt_dev: "Use sparekit to remove the {n} item(s) it found safe to remove: {ids}. Before removing, show me what each one holds, what removing it costs and how it comes back, and remove only what I confirm.",
     firstScan: "No scan yet. One is starting.", stopped: "The sparekit page server stopped.",
-    nItems: "{n} item(s)",
+    nItems: "{n} item(s)", nTicked: "{n} ticked", allTicked: "all ticked",
     tab_wt: "Worktrees", tab_dev: "Simulators & emulators", tab_vm: "Virtual machines",
     tab_build: "Build output & caches",
     "kind_xcode-derived": "Xcode DerivedData", "kind_xcode-device-support": "Xcode device support",
@@ -572,7 +595,7 @@ const T = {
     f_wt_changes_stay: "the worktree's {n} uncommitted or untracked change(s) stay",
     f_wt_session_stays: "the open session “{session}” stays, and has to build or install again",
     s_wtBuild: "Build folders of {mb} MB or more inside the worktrees that stay: offered once nobody has worked there, and the session holding it has been quiet, for {d} days",
-    "kind_build-dir": "Build folder", kind_cache: "Package cache",
+    "kind_build-dir": "Build folder", kind_cache: "Tool's cache",
     f_repo_recent: "its repo was worked on {days} day(s) ago; build folders of repos worked on in the last {limit} days are kept",
     f_procs_in_repo: "{command} (pid {pid}) is working in its repo",
     f_procs_unknown_repo: "couldn't check which processes work in its repo",
@@ -628,7 +651,7 @@ const T = {
     y_build_stale_days: "A repo's build folders are kept until nobody has worked in it for {v} {unit}.",
     y_min_process_hours: "A forgotten process is kept until it has run for {v} {unit}.",
     y_save_limit_mb: "A worktree's local files are copied out before it goes, up to {v} {unit}; above that it is kept.",
-    y_min_build_mb: "Build folders, AI models and scratch folders under {v} {unit} aren't listed.",
+    y_min_build_mb: "Build folders, caches, AI models and scratch folders under {v} {unit} aren't listed.",
     y_unit_days: "days", y_unit_hours: "hours", y_unit_MB: "MB",
     y_default: "(the default)",
     y_looser: "**You changed this: the default is {d} {unit}, so more is offered.**",
@@ -642,13 +665,13 @@ const T = {
     b_releaseUnknown: "couldn't read all of its build folders, which may hold finished packages",
     f_tracked_files: "git tracks files in it, so it isn't only build output",
     f_newest_support: "the newest {platform} device support: the device you use needs it",
-    f_cache_report_only: "sparekit doesn't remove package caches: {tool}'s own command does it safely",
+    f_cache_report_only: "sparekit doesn't remove caches: only {tool} itself knows what it is using",
     f_build_output: "build output only ({name}); your files stay",
     f_derived_data: "Xcode's build products, logs and index for this project",
-    f_cache_downloads: "downloaded packages, fetched again when needed",
+    f_cache_downloads: "downloads and build results, made again when needed",
     f_cb_derived: "the next Xcode build (a full build and re-index)",
     f_cb_device_support: "Xcode copies it again from the device when you connect it (a few minutes)",
-    f_cb_cache: "the next install downloads what it needs",
+    f_cb_cache: "the next install or build brings what it needs",
     f_derived_workspace: "for `{path}`",
     f_derived_orphan: "for `{path}`, which is no longer there",
     f_derived_shared: "shared by every project",
@@ -742,7 +765,9 @@ const T = {
     "kinds_worktree": "Worktrees", "kinds_sim-device": "סימולטורים של iOS", "kinds_sim-runtime": "Runtimes של סימולטורים", "kinds_android-avd": "אמולטורים של Android", "kinds_android-image": "System images של Android",
     "kinds_build-dir": "תיקיות בנייה", "kinds_worktree-build": "תיקיות בנייה בתוך worktrees", "kinds_xcode-derived": "Xcode DerivedData", "kinds_xcode-device-support": "קבצי מכשירים של Xcode",
     "kinds_android-ndk": "גרסאות NDK של Android", "kinds_playwright-browser": "דפדפנים של Playwright", "kinds_rust-toolchain": "גרסאות Rust", "kinds_xcode-archive": "ארכיונים של Xcode",
-    "kinds_cache": "Caches של חבילות", "kinds_ai-model": "מודלים של AI", "kinds_ai-data": "נתונים של סוכנים", "kinds_agent-temp": "תיקיות זמניות של סוכנים", "kinds_vm": "מכונות וירטואליות",
+    "kinds_gradle-dist": "גרסאות Gradle", "kinds_android-sdk-part": "Platforms ו-build tools של Android", "kinds_node-version": "גרסאות Node", "kinds_python-version": "גרסאות Python", "kinds_claude-version": "גרסאות Claude Code", "kinds_ios-backup": "גיבויים של iPhone ו-iPad",
+    "kind_gradle-dist": "גרסת Gradle", "kind_android-sdk-part": "חלק מ-Android SDK", "kind_node-version": "גרסת Node", "kind_python-version": "גרסת Python", "kind_claude-version": "גרסת Claude Code", "kind_ios-backup": "גיבוי של iPhone או iPad",
+    "kinds_cache": "Caches של כלים", "kinds_ai-model": "מודלים של AI", "kinds_ai-data": "נתונים של סוכנים", "kinds_agent-temp": "תיקיות זמניות של סוכנים", "kinds_vm": "מכונות וירטואליות",
     b_quietDesktop: "הסשן ״{s}״ ב-Claude פתוח ושקט {d} ימים; ארכוב שלו ישחרר את זה",
     b_quietCodex: "השיחה ״{s}״ ב-Codex פתוחה ושקטה {d} ימים; ארכוב שלה ישחרר את זה",
     ramTitle: "זיכרון", ramHigh: "יש עומס על הזיכרון: {free} פנויים.",
@@ -796,7 +821,13 @@ const T = {
     "hw_playwright-browser": ["אף התקנה של Playwright לא מבקשת את הגרסה הזאת, והיא הותקנה לפני יותר מ-{tool} ימים", "עובר לפח", "`sparekit restore`, או `npx playwright install`"],
     "hw_rust-toolchain": ["לא ברירת המחדל, אף פרויקט לא מבקש אותה, והותקנה לפני יותר מ-{tool} ימים", "`rustup toolchain uninstall`, מייד", "`rustup toolchain install` מוריד אותה"],
     "hw_xcode-archive": ["אף פעם: בלי הארכיון אי אפשר לקרוא דוחות קריסה של גרסה שיצאה", "sparekit לא מסיר אותו", "–"],
-    "hw_cache": ["אף פעם: רק הכלי עצמו יודע במה הוא משתמש. בכל שורה מופיעה הפקודה שלו", "sparekit לא מסיר אותו", "–"],
+    "hw_gradle-dist": ["אף Gradle wrapper שנמצא לא מבקש אותה, היא לא החדשה ביותר, והותקנה לפני יותר מ-{tool} ימים", "עוברת לפח", "ה-wrapper של פרויקט שמבקש אותה מוריד אותה"],
+    "hw_android-sdk-part": ["אף פרויקט שנמצא לא נבנה עם הגרסה שלו, הוא לא החדש ביותר, והותקן לפני יותר מ-{tool} ימים. כשאי אפשר לדעת עם איזו גרסה פרויקט נבנה, הכול נשאר", "עובר לפח", "הבנייה הבאה שצריכה אותו, או ה-SDK Manager"],
+    "hw_node-version": ["אף פרויקט לא מבקש אותה, היא לא ברירת המחדל ולא החדשה ביותר, לא הותקנו בה חבילות npm גלובליות, והותקנה לפני יותר מ-{tool} ימים", "עוברת לפח", "`sparekit restore`, או פקודת ההתקנה של nvm או fnm"],
+    "hw_claude-version": ["הפקודה `claude` לא מצביעה עליה, אף סשן לא מריץ אותה, היא לא החדשה ביותר, והותקנה לפני יותר מ-{tool} ימים", "עוברת לפח", "`claude install`, עם מספר הגרסה"],
+    "hw_python-version": ["אף פעם: ייתכן שסביבות וירטואליות בכל מקום בדיסק בנויות עליה", "sparekit לא מסיר אותה", "–"],
+    "hw_ios-backup": ["אף פעם: ייתכן שזה העותק היחיד של מה שהיה במכשיר", "sparekit לא מסיר אותו. ב-Finder: המכשיר ← Manage Backups", "–"],
+    "hw_cache": ["אף פעם: רק הכלי עצמו יודע במה הוא משתמש. בכל שורה מופיעה הפקודה שלו, אם יש לו. מתחת ל-{min} MB הוא לא מוצג", "sparekit לא מסיר אותו", "–"],
     "hw_ai-model": ["לא פתוח באף תהליך, והורד או נקרא לפי הרישום לפני יותר מ-{model} ימים. מודל בתיקייה של LM Studio רק מוצג, כי ייתכן שיצרת אותו בעצמך. sparekit לא בודק אם תוכנה אחרת מוגדרת להשתמש בו", "עובר לפח", "`sparekit restore` עד שמרוקנים את הפח. אחר כך מורידים שוב"],
     "hw_agent-temp": ["הסשן שלה לא רץ ולא פתוח באפליקציה, אף תהליך לא עובד בה, ושום דבר בה לא השתנה {recent} ימים. הרבה מהן אי אפשר לקשור לסשן, ואז קובע רק השינוי האחרון. מתחת ל-{min} MB היא לא מוצגת", "עוברת לפח", "`sparekit restore`, עד שמרוקנים את הפח. שום דבר לא יוצר אותה מחדש"],
     "hw_ai-data": ["אף פעם: שיחות, נתונים של סוכנים והמודלים של Ollama רק נמדדים", "sparekit לא מסיר אותם", "–"],
@@ -865,6 +896,17 @@ const T = {
     f_ai_hint_ollama: "להסרה בעצמך: `ollama list`, ואז `ollama rm <model>`",
     f_installed_recent: "הותקן לפני {days} ימים; כל מה שמ-{limit} הימים האחרונים נשמר",
     f_version_used: "נחוץ ל: {names}",
+    f_version_default: "זו הגרסה ש-{tool} משתמש בה",
+    f_version_unclear: "אי אפשר לדעת באיזו גרסה {tool} משתמש כששום דבר לא מבקש גרסה",
+    f_version_globals: "הותקנו בה חבילות npm גלובליות, והן יורדות איתה: {names}",
+    f_sdk_unclear: "אי אפשר לדעת באיזו גרסה שלו הפרויקטים האלה משתמשים: {names}",
+    f_python_report_only: "sparekit לא מסיר גרסאות Python: ייתכן שסביבות וירטואליות בכל מקום בדיסק בנויות עליהן",
+    f_backup_report_only: "sparekit לא מסיר גיבויים: ייתכן שזה העותק היחיד של מה שהיה במכשיר",
+    f_backup_data: "כל מה שהיה במכשיר כשהוא גובה",
+    f_cb_gradle_dist: "ה-Gradle wrapper של פרויקט שמבקש אותה (הורדה)",
+    f_cb_sdk_part: "הבנייה הבאה שצריכה אותו, או `sdkmanager \"{part}\"` (הורדה)",
+    f_cb_node: "`{tool} install {version}` (הורדה)",
+    f_cb_claude: "`claude install {version}` (הורדה)",
     f_version_newest: "הגרסה החדשה ביותר שיש לך",
     f_ndk_unclear: "הפרויקטים האלה בונים קוד native בלי לציין גרסה, אז ייתכן שהיא שלהם: {names}",
     f_playwright_used: "התקנה של Playwright במחשב הזה צריכה אותו",
@@ -969,6 +1011,8 @@ const T = {
     cb_Pods: "מותקן מחדש ב-pod install (הורדה)", "cb_.gradle": "מתמלא מחדש בבנייה הבאה של Gradle",
     "cb_.cxx": "נבנה מחדש בבנייה הבאה של Android", "cb_.expo": "מתמלא מחדש על ידי Expo",
     "cb_.cache": "מתמלא מחדש על ידי הכלים שמשתמשים בו",
+    "cb_.terraform": "יורד שוב ב-terraform init", "cb_.dart_tool": "נוצר מחדש ב-dart או flutter pub get", "cb_.angular": "מתמלא מחדש בבנייה הבאה של Angular",
+    "cb_.nx": "מתמלא מחדש בהרצה הבאה של Nx", "cb_.tox": "נוצר מחדש בהרצה הבאה של tox (הורדה)", "cb_.ruff_cache": "מתמלא מחדש בהרצה הבאה של Ruff", "cb_.zig-cache": "נבנה מחדש בבנייה הבאה של Zig",
     s_roots: "ריפו git תחת {roots} (עד 6 רמות עומק; מדלג על node_modules, target, build ותיקיות מוסתרות), וה-worktrees של כל ריפו שנמצאים תחת התיקיות האלה",
     s_agentFound: "worktrees של {name} ‏({path}): נסרקו", s_agentMissing: "worktrees של {name} ‏({path}): לא קיימים במחשב הזה",
     s_desktop_read: "רישום ה-worktrees של אפליקציית Claude לדסקטופ ‏({path}): {leased} worktrees רשומים, {open} מהם אצל סשנים פתוחים",
@@ -994,7 +1038,7 @@ const T = {
     mcpSetup: "ל-sparekit עוד אין גישה לסוכן? הוסף אותו פעם אחת, ופתח סשן חדש:",
     prompt_dev: "השתמש ב-sparekit כדי להסיר את {n} הפריטים שהוא מצא שבטוח להסיר: {ids}. לפני ההסרה הראה לי מה יש בכל אחד, מה עולה להסיר אותו ואיך הוא חוזר, והסר רק מה שאאשר.",
     firstScan: "עוד אין סריקה. סריקה מתחילה עכשיו.", stopped: "שרת הדף של sparekit נעצר.",
-    nItems: "{n} פריטים",
+    nItems: "{n} פריטים", nTicked: "{n} מסומנים", allTicked: "הכול מסומן",
     tab_wt: "worktrees", tab_dev: "סימולטורים ואמולטורים", tab_vm: "מכונות וירטואליות",
     tab_build: "תוצרי בנייה ו-caches",
     "kind_xcode-derived": "DerivedData של Xcode", "kind_xcode-device-support": "device support של Xcode",
@@ -1023,7 +1067,7 @@ const T = {
     f_wt_changes_stay: "{n} השינויים שלא נשמרו ב-worktree נשארים",
     f_wt_session_stays: "הסשן הפתוח „{session}” נשאר, ויצטרך לבנות או להתקין מחדש",
     s_wtBuild: "תיקיות בנייה של {mb} MB ומעלה בתוך worktrees שנשארים: מוצעות אחרי {d} ימים שבהם לא עבדו שם והסשן שמחזיק אותן היה שקט",
-    "kind_build-dir": "תיקיית בנייה", kind_cache: "cache של חבילות",
+    "kind_build-dir": "תיקיית בנייה", kind_cache: "cache של כלי",
     f_repo_recent: "עבדו בריפו שלה לפני {days} ימים; תיקיות בנייה של ריפו שעבדו בו ב-{limit} הימים האחרונים נשמרות",
     f_procs_in_repo: "{command} ‏(pid {pid}) עובד בריפו שלה",
     f_procs_unknown_repo: "לא הצלחתי לבדוק אילו תהליכים עובדים בריפו שלה",
@@ -1079,7 +1123,7 @@ const T = {
     y_build_stale_days: "תיקיות בנייה של ריפו נשמרות עד שלא עבדו בו {v} {unit}.",
     y_min_process_hours: "תהליך שנשכח נשאר עד שהוא רץ {v} {unit}.",
     y_save_limit_mb: "קבצים מקומיים של worktree מועתקים לפני ההסרה עד {v} {unit}. מעל זה הוא נשאר.",
-    y_min_build_mb: "תיקיות בנייה, מודלים ותיקיות זמניות קטנים מ-{v} {unit} לא מוצגים.",
+    y_min_build_mb: "תיקיות בנייה, caches, מודלים ותיקיות זמניות קטנים מ-{v} {unit} לא מוצגים.",
     y_unit_days: "ימים", y_unit_hours: "שעות", y_unit_MB: "MB",
     y_default: "(ברירת המחדל)",
     y_looser: "**שינית את זה: ברירת המחדל היא {d} {unit}, ולכן מוצע יותר.**",
@@ -1093,13 +1137,13 @@ const T = {
     b_releaseUnknown: "לא הצלחנו לקרוא את כל תיקיות הבנייה שלו, וייתכן שיש בהן חבילות הפצה",
     f_tracked_files: "git עוקב אחרי קבצים בתוכה, אז היא לא רק תוצר בנייה",
     f_newest_support: "ה-device support החדש ביותר של {platform}: המכשיר שלך צריך אותו",
-    f_cache_report_only: "sparekit לא מסיר caches של חבילות: הפקודה של {tool} עצמו עושה את זה בבטחה",
+    f_cache_report_only: "sparekit לא מסיר caches: רק {tool} עצמו יודע במה הוא משתמש",
     f_build_output: "רק תוצר בנייה ({name}); הקבצים שלך נשארים",
     f_derived_data: "תוצרי הבנייה, הלוגים והאינדקס של Xcode לפרויקט הזה",
-    f_cache_downloads: "חבילות שהורדו, ויורדו שוב כשיהיה בהן צורך",
+    f_cache_downloads: "הורדות ותוצרי בנייה, שנוצרים שוב כשצריך",
     f_cb_derived: "הבנייה הבאה ב-Xcode (בנייה מלאה ואינדוקס מחדש)",
     f_cb_device_support: "Xcode מעתיק אותו שוב מהמכשיר כשמחברים אותו (כמה דקות)",
-    f_cb_cache: "ההתקנה הבאה מורידה מה שצריך",
+    f_cb_cache: "ההתקנה או הבנייה הבאה מביאה מה שצריך",
     f_derived_workspace: "של `{path}`",
     f_derived_orphan: "של `{path}`, שכבר לא קיים",
     f_derived_shared: "משותף לכל הפרויקטים",
@@ -1378,7 +1422,7 @@ function pageNotes(r) {
 
 // ---- items: simulators, emulators, runtimes, images, VMs ----
 const TABS = ["wt", "dev", "build", "ai", "vm", "procs"];
-const BUILD_KINDS = ["xcode-derived", "xcode-device-support", "build-dir", "worktree-build", "cache", "android-ndk", "playwright-browser", "rust-toolchain", "xcode-archive"];
+const BUILD_KINDS = ["xcode-derived", "xcode-device-support", "build-dir", "worktree-build", "cache", "android-ndk", "playwright-browser", "rust-toolchain", "xcode-archive", "gradle-dist", "android-sdk-part", "node-version", "python-version", "claude-version", "ios-backup"];
 function tabOf(i) { return i.kind === "vm" ? "vm" : (i.kind.startsWith("ai-") || i.kind === "agent-temp") ? "ai" : i.kind.startsWith("proc-") ? "procs" : BUILD_KINDS.includes(i.kind) ? "build" : "dev"; }
 function itemsOf(r, which) { return which === "procs" ? (r.processes || []) : (r.items || []).filter(i => tabOf(i) === which); }
 function fx(f) {
@@ -1472,17 +1516,22 @@ function rowCan(x, withKind, same) {
     nameButton(x, withKind), el("div", { class: "price" }, same ? "" : rich(price(x))), sizeBox(x));
   return open.has(x.id) ? [row, details(x)] : [row];
 }
+// Closed until the user opens it: the first thing to see is every kind, not every item.
 function groupBox(key, title, list, withKind) {
   list.sort((a, b) => bytesOf(b) - bytesOf(a));
   const on = list.filter(ticked).length;
-  const [rows, rest] = upTo("g:" + key, list, 10);
   const same = list.every(x => price(x) === price(list[0]));
-  return [el("div", { class: "grp" },
+  const k = "g:" + key, isOpen = opened.has(k);
+  const name = el("button", { "aria-expanded": String(isOpen), "data-k": "h:" + key },
+    el("bdi", {}, title), " ", el("bdi", { class: "n" }, "· " + t("nItems", { n: list.length }) + (on ? " · " + (on === list.length ? t("allTicked") : t("nTicked", { n: on })) : "")),
+    same ? el("div", { class: "sub" }, rich(price(list[0]))) : null);
+  name.onclick = () => { isOpen ? opened.delete(k) : opened.add(k); render(); };
+  const head = el("div", { class: isOpen ? "grp open" : "grp" },
       check(on === list.length, on > 0, title, "g:" + key, v => { for (const x of list) sel.set(x.id, v); }),
-      el("div", {}, el("bdi", {}, title), " ", el("bdi", { class: "n" }, "· " + t("nItems", { n: list.length }))),
-      el("div", { class: "num" }, showSize(list[0], sum(list, bytesOf))),
-      same ? el("div", { class: "cost sub" }, rich(price(list[0]))) : null),
-    ...rows.flatMap(x => rowCan(x, withKind, same)), rest];
+      name, el("div", { class: "num" }, showSize(list[0], sum(list, bytesOf))));
+  if (!isOpen) return [head];
+  const [rows, rest] = upTo(k, list, PAGE);
+  return [head, el("div", { class: "grpRows" }, rows.flatMap(x => rowCan(x, withKind, same)), rest)];
 }
 function groupsOf(list, key) {
   const m = new Map();
@@ -1513,16 +1562,28 @@ function rowStay(x, withKind) {
   const row = el("div", { class: "it noc" }, nameButton(x, withKind), el("div", { class: "price" }, whyStays(x)), sizeBox(x));
   return open.has(x.id) ? [row, details(x)] : [row];
 }
-// Archives come in dozens for one app: one line for each app.
+// A long list is closed into lines of its own: by kind, and archives, which come in dozens
+// for one app, by app.
+const appOf = x => x.name.replace(/ \S+ \(.*\)$/, "");
 function cluster(list) {
-  const out = [], apps = new Map();
-  for (const x of list) {
-    if (x.kind !== "xcode-archive") { out.push([x]); continue; }
-    const app = x.name.replace(/ \S+ \(.*\)$/, "");
-    if (!apps.has(app)) { apps.set(app, []); out.push(apps.get(app)); }
-    apps.get(app).push(x);
+  if (list.length > 10 && list.some(x => kindOf(x) !== kindOf(list[0]))) {
+    return groupsOf(list, kindOf).map(([k, l]) => ({ key: "k:" + k, title: t("kinds_" + k), l }));
   }
-  return out.sort((a, b) => sum(b, x => x.size_bytes) - sum(a, x => x.size_bytes));
+  return groupsOf(list, x => x.kind === "xcode-archive" ? "a:" + appOf(x) : x.id)
+    .map(([k, l]) => ({ key: k, title: ltr(appOf(l[0]), ""), l }));
+}
+function stayRows(key, list, withKind) {
+  const size = g => sum(g.l, x => isProc(x) ? x.mem_bytes : x.size_bytes);
+  const [rows, rest] = upTo(key, cluster(list).sort((a, b) => size(b) - size(a)), PAGE);
+  return [...rows.flatMap(g => {
+    if (g.l.length === 1) return rowStay(g.l[0], withKind);
+    const k = key + "/" + g.key, on = opened.has(k);
+    const nm = el("button", { class: "nm", "aria-expanded": String(on), "data-k": k }, el("bdi", {}, g.title), el("bdi", { class: "sub" }, " · " + t("nItems", { n: g.l.length })));
+    nm.onclick = () => { on ? opened.delete(k) : opened.add(k); render(); };
+    const why = new Set(g.l.map(x => x.blockers && x.blockers[0] ? fx(x.blockers[0]) : ""));
+    const row = el("div", { class: "it noc" }, nm, el("div", { class: "price" }, why.size === 1 ? rich([...why][0]) : ""), el("div", { class: "num" }, showSize(g.l[0], size(g))));
+    return on ? [row, el("div", { class: "list" }, stayRows(k, g.l, false))] : [row];
+  }), rest].filter(Boolean);
 }
 function stayBox(key, title, frees, list, withKind, size) {
   const on = opened.has(key);
@@ -1532,15 +1593,7 @@ function stayBox(key, title, frees, list, withKind, size) {
   b.onclick = () => { on ? opened.delete(key) : opened.add(key); render(); };
   const box = el("div", { class: "stay" }, b);
   if (!on) return box;
-  const [rows, rest] = upTo("s:" + key, cluster(list), PAGE);
-  box.append(el("div", { class: "list" }, rows.flatMap(g => {
-    if (g.length === 1) return rowStay(g[0], withKind);
-    const k = "a:" + g[0].name, app = g[0].name.replace(/ \S+ \(.*\)$/, "");
-    const nm = el("button", { class: "nm", "aria-expanded": String(opened.has(k)), "data-k": k }, ltr(app, ""), el("div", { class: "sub" }, t("kinds_xcode-archive") + " · " + g.length));
-    nm.onclick = () => { opened.has(k) ? opened.delete(k) : opened.add(k); render(); };
-    const row = el("div", { class: "it noc" }, nm, el("div", { class: "price" }, rich(fx(g[0].blockers[0]))), el("div", { class: "num" }, human(sum(g, x => x.size_bytes))));
-    return opened.has(k) ? [row, ...g.flatMap(x => rowStay(x, withKind))] : [row];
-  }), rest));
+  box.append(el("div", { class: "list" }, stayRows("s:" + key, list, withKind)));
   return box;
 }
 // A worktree's size holds its build folders, which are listed on their own too: counted once.
@@ -1723,7 +1776,7 @@ function render() {
 const KINDS_OF = {
   wt: ["worktree"],
   dev: ["sim-device", "sim-runtime", "android-avd", "android-image"],
-  build: ["build-dir", "worktree-build", "xcode-derived", "xcode-device-support", "android-ndk", "playwright-browser", "rust-toolchain", "xcode-archive", "cache"],
+  build: ["build-dir", "worktree-build", "xcode-derived", "xcode-device-support", "android-ndk", "playwright-browser", "rust-toolchain", "gradle-dist", "android-sdk-part", "node-version", "claude-version", "python-version", "xcode-archive", "ios-backup", "cache"],
   ai: ["ai-model", "agent-temp", "ai-data"],
   vm: ["vm"],
   procs: ["proc-dev", "proc-mcp", "proc-shell", "proc-emulator", "proc-simulator"],

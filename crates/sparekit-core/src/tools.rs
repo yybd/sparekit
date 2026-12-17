@@ -15,11 +15,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn f(code: &str) -> Fact {
+pub(crate) fn f(code: &str) -> Fact {
     Fact::new(code, &[])
 }
 
-fn item(kind: &str, path: &Path, name: String) -> Item {
+pub(crate) fn item(kind: &str, path: &Path, name: String) -> Item {
     Item {
         id: id_for(Path::new(&format!("{kind}:{}", path.display()))),
         kind: kind.into(),
@@ -52,10 +52,11 @@ pub fn discover(ctx: &Ctx, repos: &[PathBuf], scope: &mut CacheScope) -> Vec<(It
     if let Some(d) = look("Xcode archives", cfg.xcode_dir.as_ref().map(|x| x.join("Archives"))) {
         out.extend(archives(&d));
     }
+    out.extend(crate::versions::discover(ctx, repos, look));
     out.into_iter().map(|i| { let p = i.path.clone(); (i, p) }).collect()
 }
 
-fn subdirs(dir: &Path) -> Vec<(String, PathBuf)> {
+pub(crate) fn subdirs(dir: &Path) -> Vec<(String, PathBuf)> {
     let mut v: Vec<_> = fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -68,7 +69,7 @@ fn subdirs(dir: &Path) -> Vec<(String, PathBuf)> {
     v
 }
 
-fn aged(ctx: &Ctx, it: &mut Item, p: &Path) {
+pub(crate) fn aged(ctx: &Ctx, it: &mut Item, p: &Path) {
     it.last_used = newest_mtime([p]);
     it.fingerprint = format!("{:?}", it.last_used);
     it.blockers.extend(ctx.in_use(p));
@@ -125,7 +126,7 @@ fn ndks(ctx: &Ctx, dir: &Path, repos: &[PathBuf]) -> Vec<Item> {
         .collect()
 }
 
-fn version(s: &str) -> Vec<u64> {
+pub(crate) fn version(s: &str) -> Vec<u64> {
     s.split('.').map(|p| p.parse().unwrap_or(0)).collect()
 }
 

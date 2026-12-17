@@ -205,7 +205,8 @@ In use wins over unknown, and unknown over review, so an answer never understate
 It opens on the question people come with: what can go.
 
 - **What can go**: every candidate of every kind in one list, grouped by kind or by project,
-  each with a tick. Ticked to begin with: only what goes to the Trash or downloads again and
+  each with a tick. A group is one line until it is opened: its name, how many, how many of
+  them are ticked, what removing costs and what it gives back. Ticked to begin with: only what goes to the Trash or downloads again and
   holds nothing of the user's. A worktree, a simulator, an emulator with its apps or an
   agent's scratch folder waits for the user's own tick. The one button names how many are
   ticked and what they give back, and sends exactly those ids; the question and its answer
@@ -537,7 +538,7 @@ Windows is not part of this; what it needs is in [windows.md](windows.md).
 | Build folder (`node_modules`, `target`, `.build`, `.venv`, `Pods`…) in a repo under the scan roots | the repo was worked on in the last 30 days (its index, HEAD, HEAD reflog or the folder's upper levels), a process works in the repo or has a file in the folder open, git doesn't ignore the folder, git tracks a file in it, or it holds a git repo, a file no build makes, or a finished package (below) | Trash | the next install or build |
 | Xcode DerivedData, per project | in use, or built or opened in the last 7 days | Trash | the next Xcode build |
 | Xcode device support, per OS version | it is the newest of its platform, or copied in the last 7 days | Trash | Xcode copies it from the device |
-| Package caches (Homebrew, npm, pnpm, Yarn, CocoaPods, pip, uv, Go, Gradle, Cargo) | always | never: each row gives the tool's own command | the next install |
+| Tools' caches (Homebrew, npm, pnpm, Yarn, CocoaPods, pip, uv, Go modules and builds, Gradle, Cargo, Maven, Bun, SwiftPM, JetBrains, Cypress, Puppeteer, Bazel, Hugging Face datasets, and the simulators Xcode keeps for previews and tests) | always; listed from the size floor up | never: each row gives the tool's own command, when it has one | the next install or build |
 
 - Only main checkouts are walked (a folder with a `.git` directory), up to 4 folders deep,
   never into a nested repo or worktree; agent worktrees are the worktree module's.
@@ -569,6 +570,13 @@ Windows is not part of this; what it needs is in [windows.md](windows.md).
 | Android NDK (`<sdk>/ndk/<version>`) | a Gradle file of a repo under the scan roots names the version; a repo builds native code without naming one; it is the newest; installed in the last 7 days | Trash | SDK Manager |
 | Playwright browser | an install listed in Playwright's own `.links` folder asks for that build in its `browsers.json`; there are no links, or one can't be read; recent | Trash | `npx playwright install` |
 | Rust toolchain | it is rustup's default, a folder override, or named by a repo's `rust-toolchain` file; no default is set; recent | `rustup toolchain uninstall` | `rustup toolchain install` |
+| Gradle distribution (`~/.gradle/wrapper/dists`) | a repo's `gradle-wrapper.properties` names it; newest; recent | Trash | the wrapper downloads it |
+| Android `platforms` | a repo's Gradle files name its API level; an Android project's level can't be read; newest; recent | Trash | SDK Manager |
+| Android `build-tools` | a repo names the version or builds with its API level; an Android project names no version, so its Gradle plugin picks one; newest; recent | Trash | SDK Manager |
+| Node version (nvm, fnm) | `.nvmrc`, `.node-version`, `.tool-versions`, `mise.toml` or Volta's pin in a repo matches it; the manager's default, or the default can't be read; a repo asks for an alias such as `lts/*`; npm packages are installed globally in it; newest; recent | Trash | the manager's install command |
+| Claude Code version | the `claude` link points at it, or there is no link; a process has it open; newest; recent | Trash | `claude install <version>` |
+| Python version (pyenv) | always: a virtual environment anywhere may be built on it | never | – |
+| iPhone and iPad backup | always: it may be the only copy | never | nothing |
 | Xcode archive | always: shown only | never | nothing: its dSYMs are the only way to read a shipped build's crash reports |
 
 The recheck reads the repos again, so a project that started to need a version after the

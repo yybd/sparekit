@@ -143,7 +143,7 @@ pub fn find(ctx: &Ctx, old: &Item) -> Option<Item> {
             device_support(ctx, x).into_iter().map(|(i, _)| i).find(|i| i.id == old.id)
         }
         // Whether a project needs a version is read again from every repo.
-        "android-ndk" | "playwright-browser" | "rust-toolchain" => {
+        "android-ndk" | "playwright-browser" | "rust-toolchain" | "gradle-dist" | "android-sdk-part" | "node-version" | "claude-version" => {
             let mut scope = CacheScope::default();
             crate::tools::discover(ctx, &repos(ctx.cfg), &mut scope).into_iter().map(|(i, _)| i).find(|i| i.id == old.id)
         }

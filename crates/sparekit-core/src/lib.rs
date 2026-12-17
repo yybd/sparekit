@@ -32,6 +32,7 @@ pub mod settings;
 mod size;
 mod state;
 mod tools;
+mod versions;
 pub mod util;
 pub mod web;
 pub mod words;

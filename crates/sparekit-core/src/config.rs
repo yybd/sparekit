@@ -64,6 +64,16 @@ pub struct Config {
     pub playwright_dir: Option<PathBuf>,
     /// `RUSTUP_HOME`, else `~/.rustup`.
     pub rustup_home: Option<PathBuf>,
+    /// `~/.gradle/wrapper/dists`.
+    pub gradle_dists: Option<PathBuf>,
+    /// Where Node managers keep versions: (tool, folder). The tool's name picks the layout.
+    pub node_dirs: Vec<(String, PathBuf)>,
+    /// Claude Code's versions, and the link in the user's bin folder that names the one used.
+    pub claude_versions: Option<PathBuf>,
+    pub claude_bin: Option<PathBuf>,
+    /// Shown only.
+    pub pyenv_versions: Option<PathBuf>,
+    pub ios_backups: Option<PathBuf>,
     /// The command that runs rustup; None where there is none.
     pub rustup: Option<Vec<String>>,
     /// Look for forgotten processes.
@@ -173,12 +183,34 @@ impl Config {
                 ("Go modules", "go/pkg/mod", "go clean -modcache"),
                 ("Gradle", ".gradle/caches", ""),
                 ("Cargo registry", ".cargo/registry", ""),
+                ("Go build", "Library/Caches/go-build", "go clean -cache"),
+                ("Maven", ".m2/repository", ""),
+                ("Bun", ".bun/install/cache", "bun pm cache rm"),
+                ("SwiftPM", "Library/Caches/org.swift.swiftpm", "swift package purge-cache"),
+                ("JetBrains", "Library/Caches/JetBrains", ""),
+                ("Cypress", "Library/Caches/Cypress", "npx cypress cache prune"),
+                ("Puppeteer", ".cache/puppeteer", "npx @puppeteer/browsers clear"),
+                ("Bazel", "Library/Caches/bazel", ""),
+                ("Hugging Face datasets", ".cache/huggingface/datasets", ""),
+                ("Hugging Face chunks", ".cache/huggingface/xet", ""),
+                ("Xcode Previews simulators", "Library/Developer/Xcode/UserData/Previews", "xcrun simctl --set previews delete all"),
+                ("Xcode test simulators", "Library/Developer/XCTestDevices", "xcrun simctl --set testing delete all"),
             ]
             .iter()
             .map(|(t, p, c)| (t.to_string(), home.join(p), c.to_string()))
             .collect(),
             playwright_dir: Some(env_dir("PLAYWRIGHT_BROWSERS_PATH").unwrap_or_else(|| home.join("Library/Caches/ms-playwright"))),
             rustup_home: Some(env_dir("RUSTUP_HOME").unwrap_or_else(|| home.join(".rustup"))),
+            gradle_dists: Some(env_dir("GRADLE_USER_HOME").unwrap_or_else(|| home.join(".gradle")).join("wrapper/dists")),
+            node_dirs: vec![
+                ("nvm".into(), env_dir("NVM_DIR").unwrap_or_else(|| home.join(".nvm")).join("versions/node")),
+                ("fnm".into(), env_dir("FNM_DIR").unwrap_or_else(|| home.join(".local/share/fnm")).join("node-versions")),
+                ("fnm".into(), home.join("Library/Application Support/fnm/node-versions")),
+            ],
+            claude_versions: Some(home.join(".local/share/claude/versions")),
+            claude_bin: Some(home.join(".local/bin/claude")),
+            pyenv_versions: Some(env_dir("PYENV_ROOT").unwrap_or_else(|| home.join(".pyenv")).join("versions")),
+            ios_backups: Some(home.join("Library/Application Support/MobileSync/Backup")),
             rustup: [home.join(".cargo/bin/rustup"), "/opt/homebrew/bin/rustup".into(), "/usr/local/bin/rustup".into()]
                 .into_iter()
                 .find(|p| p.is_file())
@@ -253,6 +285,12 @@ impl Config {
             cache_dirs: vec![],
             playwright_dir: None,
             rustup_home: None,
+            gradle_dists: None,
+            node_dirs: vec![],
+            claude_versions: None,
+            claude_bin: None,
+            pyenv_versions: None,
+            ios_backups: None,
             rustup: None,
             processes: false,
             min_process_hours: 24,

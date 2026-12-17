@@ -71,10 +71,12 @@ with their tool's own clean command; general cleaners such as
     worked there, and the session has been quiet, for 7 days. The worktree itself isn't touched;
   - **Xcode DerivedData** per project, kept for 7 days after it was last built, and **device
     support** files, the newest of each platform kept;
-  - **package caches** (Homebrew, npm, pnpm, Yarn, CocoaPods, pip, uv, Go, Gradle, Cargo),
-    shown with the tool's own clean command, never removed;
-  - **old tool versions**: Android NDKs, Rust toolchains and Playwright browsers that no
-    project found needs; and **Xcode archives**, shown and never removed;
+  - **tools' caches** (Homebrew, npm, pnpm, pip, uv, Go, Gradle, Cargo, Maven, SwiftPM,
+    JetBrains and more), shown with the tool's own clean command, never removed;
+  - **old tool versions** that no project found needs: Android NDKs, platforms and build
+    tools, Gradle distributions, Rust toolchains, Node versions (nvm, fnm), Playwright
+    browsers and Claude Code itself;
+  - **Xcode archives, Python versions and iPhone backups**, shown and never removed;
   - **AI models** (Hugging Face, LM Studio, Whisper), kept while a program has them open or
     for 7 days after their last use; **agents' conversations and data** are shown, never removed;
   - **forgotten processes**: emulators, simulators, and dev or MCP servers still running

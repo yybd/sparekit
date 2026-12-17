@@ -33,6 +33,13 @@ pub const BUILD_DIRS: &[(&str, &str)] = &[
     (".cxx", "rebuilt by the next Android build"),
     (".expo", "refilled by Expo"),
     (".cache", "refilled by the tools that use it"),
+    (".terraform", "downloaded again by terraform init"),
+    (".dart_tool", "recreated by dart or flutter pub get"),
+    (".angular", "refilled by the next Angular build"),
+    (".nx", "refilled by the next Nx run"),
+    (".tox", "recreated by the next tox run (a download)"),
+    (".ruff_cache", "refilled by the next Ruff run"),
+    (".zig-cache", "rebuilt by the next Zig build"),
 ];
 
 pub const OTHER: &str = "other files";
