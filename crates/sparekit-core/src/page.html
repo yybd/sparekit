@@ -1412,19 +1412,29 @@ function removeBox(list, textKey, promptKey) {
   $("cmd").textContent = (stop ? "sparekit stop " : "sparekit remove ") + ids.join(" ");
 }
 
-// In the desktop app the page can ask for a removal. It only names ids: the app checks them
-// again and asks in a window of its own, which this page can't answer.
-const inApp = window.sparekitApp === true;
-document.body.classList.toggle("inapp", inApp);
+// The page can ask for a removal, a stop or a restore. It only names ids: the program that
+// serves it checks them again and asks in a dialog of the system, which this page can't
+// answer. Without a key (no screen to ask on, say over SSH) there are only the commands.
+const KEY = "__SPAREKIT_KEY__";
+let inApp = false, heard = null;
+async function ask(verb, ids) {
+  goTab = place();
+  says = { state: "checking" };
+  render();
+  let why = "";
+  try {
+    const res = await fetch("/api/act", { method: "POST", headers: { "Content-Type": "application/json", "X-Sparekit-Key": KEY }, body: JSON.stringify({ verb, ids, lang }) });
+    if (!res.ok) why = await res.text();
+  } catch (e) { why = String(e); }
+  if (why) { says = { state: "error", why }; render(); }
+  load();
+}
 const MOVING = ["checking", "asking", "working"];
 let says = null, goTab = "";
 const moving = () => !!says && MOVING.includes(says.state);
 function bringBack(id) {
   if (moving()) return;
-  goTab = place();
-  says = { state: "checking" };
-  render();
-  location.href = "sparekit:restore?ids=" + id + "&lang=" + lang;
+  ask("restore", [id]);
 }
 function checkLine(c) {
   const key = "c_" + c.code + (c.ok ? "" : "_no");
@@ -1474,18 +1484,13 @@ function renderHistory() {
 }
 function act(ids, stop) {
   if (moving() || !ids.length) return;
-  goTab = place();
-  says = { state: "checking" };
-  render();
-  location.href = "sparekit:" + (stop ? "stop" : "remove") + "?ids=" + ids.join(",") + "&lang=" + lang;
+  ask(stop ? "stop" : "remove", ids);
 }
-window.sparekitSays = v => {
+// Where the request stands, as the server tells it with every state.
+function hear(v) {
   says = v;
   if (v.state === "done" && v.verb !== "restore") for (const id of v.done) gone.add(id);
-  // The receipt of what was just done is in the history: fetch it now, not at the next poll.
-  if (v.state === "done") load();
-  if (data) { dropGone(data.report); render(); }
-};
+}
 // What went stays out of the list until a scan made after it.
 const gone = new Set();
 function dropGone(r) {
@@ -1681,7 +1686,12 @@ async function load() {
     const res = await fetch("/api/state", { cache: "no-store" });
     const next = await res.json();
     const key = d => JSON.stringify([d.report && d.report.scanned_at, d.scanning, d.last_error, d.next_scan_at, (d.history || []).map(h => [h.time, h.restored_at, h.restorable])]);
-    const changed = !data || key(data) !== key(next);
+    let changed = !data || key(data) !== key(next);
+    if (inApp !== !!next.can_act) { inApp = !!next.can_act; document.body.classList.toggle("inapp", inApp); changed = true; }
+    // A request made before this page opened is not this page's news.
+    const stamp = next.act_stamp || 0;
+    if (heard !== null && stamp !== heard && next.act) { hear(next.act); changed = true; }
+    heard = stamp;
     if (data && data.report && next.report && next.report.scanned_at !== data.report.scanned_at) gone.clear();
     data = next;
     dropGone(data.report);
@@ -1691,7 +1701,7 @@ async function load() {
     $("status").textContent = t("stopped");
   }
   clearTimeout(timer);
-  timer = setTimeout(load, data && data.scanning ? 2000 : 10000);
+  timer = setTimeout(load, moving() ? 700 : data && data.scanning ? 2000 : 10000);
 }
 
 $("lang").addEventListener("change", e => {

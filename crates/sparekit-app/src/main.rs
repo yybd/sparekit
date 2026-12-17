@@ -7,7 +7,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod act;
-mod words;
 
 use sparekit_core::util::{human, now_secs};
 use sparekit_core::{web, Config, State};
@@ -17,7 +16,7 @@ use std::time::{Duration, SystemTime};
 use tauri::menu::{MenuBuilder, MenuItem, MenuItemBuilder};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry};
-use words::Words;
+use sparekit_core::words::{self, Words};
 
 /// Between scans while someone is looking at the page, and while only the menu bar item is
 /// there: a scan takes a minute or more of work on a full disk.
@@ -29,7 +28,7 @@ const WINDOW: &str = "main";
 fn main() {
     use_shell_tools();
     let cfg = Config::from_env();
-    let page = match web::start(&cfg, web::DEFAULT_PORT, OPEN) {
+    let page = match web::start(&cfg, web::DEFAULT_PORT, OPEN, Some(std::sync::Arc::new(act::ask)), "app") {
         Ok(p) => p,
         Err(e) => {
             eprintln!("sparekit: {e}");
@@ -43,6 +42,7 @@ fn main() {
     let app = tauri::Builder::default()
         .manage(page)
         .setup(move |app| {
+            act::ready(app.handle());
             let menu_bar = MenuBar::build(app.handle())?;
             let state = State::new(&cfg.state_dir);
             let handle = app.handle().clone();
@@ -58,7 +58,7 @@ fn main() {
         // The last window closed: stay in the menu bar. Quit sends a code, and goes through.
         RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
         RunEvent::Exit => {
-            act::finish();
+            sparekit_core::ask::finish();
             app.state::<web::Page>().withdraw();
         }
         #[cfg(target_os = "macos")]
@@ -98,22 +98,13 @@ fn show(app: &AppHandle) {
         Err(_) => return,
     };
     let home = url.origin();
-    let handle = app.clone();
     let built = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::External(url))
         .title("sparekit")
         .inner_size(1180.0, 800.0)
         .min_inner_size(560.0, 420.0)
-        // Only here does the page offer a button: a browser has nobody to ask.
-        .initialization_script("window.sparekitApp = true;")
         .on_navigation(move |to| {
             if to.origin() == home {
                 return true;
-            }
-            if to.scheme() == act::SCHEME {
-                if let Some(req) = act::parse(to) {
-                    act::start(&handle, req);
-                }
-                return false;
             }
             // Anything else belongs in the browser, not in this window.
             if matches!(to.scheme(), "http" | "https") {

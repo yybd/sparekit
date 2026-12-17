@@ -159,7 +159,7 @@ impl Server {
         // The desktop app's page when it is open, looked up on every call; else our own.
         let app = web::announced(&self.cfg.state_dir);
         if name == "scan" && app.is_none() && self.page.is_none() {
-            self.page = web::start(&self.cfg, web::DEFAULT_PORT, std::time::Duration::from_secs(300)).ok();
+            self.page = web::start(&self.cfg, web::DEFAULT_PORT, std::time::Duration::from_secs(300), web::system_asker(), "page").ok();
         }
         if let Some(url) = app.or_else(|| self.page.as_ref().map(|p| p.url().to_string())) {
             let line = format!(

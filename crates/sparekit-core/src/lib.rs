@@ -6,6 +6,7 @@
 //! [`remove`], so the safety rules in `docs/design.md` live here and only here.
 
 mod ai;
+pub mod ask;
 mod caches;
 mod classify;
 mod config;
@@ -32,6 +33,7 @@ mod state;
 mod tools;
 pub mod util;
 pub mod web;
+pub mod words;
 mod worktree_builds;
 
 pub use config::Config;

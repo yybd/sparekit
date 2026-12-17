@@ -1,8 +1,9 @@
-//! A live, read-only page of the latest scan, served on 127.0.0.1.
+//! A live page of the latest scan, served on 127.0.0.1.
 //!
 //! It shows `last-scan.json`, whichever surface wrote it (CLI, MCP, the page itself),
-//! and rescans every few minutes. It cannot remove anything: removal stays in the
-//! CLI, the MCP server and the desktop app, where the user confirms it.
+//! and rescans every few minutes. The page can ask for a removal, a stop or a restore by
+//! naming ids (`POST /api/act`); the answer that counts is given in a dialog of the system
+//! that this process opens (`crate::ask`), never by the page.
 
 use crate::config::{home, Config};
 use crate::memory::memory_now;
@@ -20,12 +21,33 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_PORT: u16 = 7311;
 const PAGE: &str = include_str!("page.html");
+/// Where the page's key goes when it is served.
+const KEY_MARK: &str = "__SPAREKIT_KEY__";
 
 /// Where the desktop app says its page is, in the state folder: `{"url", "id"}`.
 const ANNOUNCED: &str = "page.json";
 
+/// How the program that runs the page puts a question to the user.
+pub type Asker = Arc<dyn Fn(crate::ask::Question) -> bool + Send + Sync>;
+
+/// The alert `sparekit serve` and the MCP server use, when there is a screen to show it on.
+pub fn system_asker() -> Option<Asker> {
+    crate::ask::can_ask_system().then(|| Arc::new(|q| crate::ask::system_dialog(&q)) as Asker)
+}
+
+/// What only a page served by this process knows. Read from the system's random source;
+/// without one the page can't ask for anything.
+fn new_key() -> Option<String> {
+    let mut b = [0u8; 16];
+    std::fs::File::open("/dev/urandom").ok()?.read_exact(&mut b).ok()?;
+    Some(b.iter().map(|x| format!("{x:02x}")).collect())
+}
+
 #[derive(Default)]
 struct Status {
+    /// Where the page's last request stands, and a count that grows with every change.
+    act: Option<Value>,
+    act_stamp: u64,
     scanning: bool,
     last_error: Option<String>,
     next_scan_at: u64,
@@ -131,8 +153,9 @@ fn shell_word(s: &str) -> String {
     }
 }
 
-/// Start the page in background threads. Tries `port`, then any free port.
-pub fn start(cfg: &Config, port: u16, every: Duration) -> Result<Page, String> {
+/// Start the page in background threads. Tries `port`, then any free port. With an `asker`
+/// the page can ask for removals; `via` names this program in the log.
+pub fn start(cfg: &Config, port: u16, every: Duration, asker: Option<Asker>, via: &'static str) -> Result<Page, String> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .or_else(|_| TcpListener::bind(("127.0.0.1", 0)))
         .map_err(|e| format!("can't open a local port: {e}"))?;
@@ -159,11 +182,12 @@ pub fn start(cfg: &Config, port: u16, every: Duration) -> Result<Page, String> {
     let my_id = page.id.clone();
     thread::spawn(move || scan_loop(&scan_cfg, &my_id, &st, &rx));
 
-    let state_dir = cfg.state_dir.clone();
     let id = page.id.clone();
+    let doer = Arc::new(Doer { cfg: cfg.clone(), key: new_key().filter(|_| asker.is_some()), asker, via });
     thread::spawn(move || {
+        let state = State::new(&doer.cfg.state_dir);
         for stream in listener.incoming().flatten() {
-            let _ = handle(stream, port, &id, &status, &tx, &State::new(&state_dir));
+            let _ = handle(stream, port, &id, &status, &tx, &state, &doer);
         }
     });
     Ok(page)
@@ -221,24 +245,57 @@ fn scan_loop(cfg: &Config, my_id: &str, st: &Mutex<Status>, rx: &Receiver<Wake>)
     }
 }
 
+/// What a request to act needs.
+struct Doer {
+    cfg: Config,
+    /// None: this page can't ask for anything.
+    key: Option<String>,
+    asker: Option<Asker>,
+    via: &'static str,
+}
+
+/// Check, ask and act in the background; the page follows through `/api/state`.
+fn act(doer: &Arc<Doer>, req: crate::ask::Request, status: &Arc<Mutex<Status>>, tx: &Sender<Wake>) {
+    let (doer, status, tx) = (doer.clone(), status.clone(), tx.clone());
+    thread::spawn(move || {
+        let tell = |v: Value| {
+            let mut s = status.lock().unwrap();
+            s.act_stamp += 1;
+            s.act = Some(v);
+        };
+        let ask = |q| doer.asker.as_ref().is_some_and(|a| a(q));
+        let end = crate::ask::run(&doer.cfg.current(), &req, ask, tell).unwrap_or_else(|e| json!({"state": "error", "why": e}));
+        let changed = end["done"].as_array().is_some_and(|d| !d.is_empty());
+        crate::ask::end();
+        tell(end);
+        if changed {
+            ask_scan(&status, &tx);
+        }
+    });
+}
+
 fn handle(
     mut s: TcpStream,
     port: u16,
     id: &str,
-    status: &Mutex<Status>,
+    status: &Arc<Mutex<Status>>,
     tx: &Sender<Wake>,
     state: &State,
+    doer: &Arc<Doer>,
 ) -> std::io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(2)))?;
     let mut buf = Vec::new();
     let mut chunk = [0u8; 2048];
-    while !buf.windows(4).any(|w| w == b"\r\n\r\n") && buf.len() < 16 * 1024 {
+    let ends = |b: &[u8]| b.windows(4).position(|w| w == b"\r\n\r\n");
+    while ends(&buf).is_none() && buf.len() < 16 * 1024 {
         let n = s.read(&mut chunk)?;
         if n == 0 {
             break;
         }
         buf.extend_from_slice(&chunk[..n]);
     }
+    let head_len = ends(&buf).map(|i| i + 4).unwrap_or(buf.len());
+    let mut body = buf.split_off(head_len);
     let req = String::from_utf8_lossy(&buf);
     let mut lines = req.split("\r\n");
     let first = lines.next().unwrap_or("");
@@ -246,11 +303,15 @@ fn handle(
     let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let mut host = "";
     let mut marked = false;
+    let (mut key, mut origin, mut length) = ("", None, 0usize);
     for l in lines {
         if let Some((k, v)) = l.split_once(':') {
             match k.trim().to_ascii_lowercase().as_str() {
                 "host" => host = v.trim(),
                 "x-sparekit" => marked = v.trim() == "1",
+                "x-sparekit-key" => key = v.trim(),
+                "origin" => origin = Some(v.trim()),
+                "content-length" => length = v.trim().parse().unwrap_or(0),
                 _ => {}
             }
         }
@@ -261,7 +322,42 @@ fn handle(
         return respond(&mut s, "403 Forbidden", "text/plain", "forbidden");
     }
     match (method, path) {
-        ("GET", "/") => respond(&mut s, "200 OK", "text/html; charset=utf-8", PAGE),
+        // The key is in the page itself: another site can load this page but never read it.
+        ("GET", "/") => respond(&mut s, "200 OK", "text/html; charset=utf-8", &PAGE.replace(KEY_MARK, doer.key.as_deref().unwrap_or(""))),
+        // The page asks for a removal, a stop or a restore. It must be this process's own
+        // page (the key, and no foreign origin), and even then nothing happens before the
+        // user answers the dialog this process opens.
+        ("POST", "/api/act") => {
+            let ours = doer.key.as_deref().is_some_and(|k| !key.is_empty() && k == key)
+                && origin.is_none_or(|o| allowed.iter().any(|a| o == format!("http://{a}")));
+            if !ours {
+                return respond(&mut s, "403 Forbidden", "text/plain", "forbidden");
+            }
+            if length > 64 * 1024 {
+                return respond(&mut s, "413 Payload Too Large", "text/plain", "too large");
+            }
+            while body.len() < length {
+                let n = s.read(&mut chunk)?;
+                if n == 0 {
+                    break;
+                }
+                body.extend_from_slice(&chunk[..n]);
+            }
+            body.truncate(length);
+            let Some(req) = crate::ask::Request::parse(&String::from_utf8_lossy(&body), doer.via) else {
+                return respond(&mut s, "400 Bad Request", "text/plain", "not a request");
+            };
+            if !crate::ask::begin() {
+                return respond(&mut s, "409 Conflict", "text/plain", "another request is open");
+            }
+            {
+                let mut st = status.lock().unwrap();
+                st.act_stamp += 1;
+                st.act = Some(json!({"state": "checking"}));
+            }
+            act(doer, req, status, tx);
+            respond(&mut s, "202 Accepted", "application/json", "{}")
+        }
         ("GET", "/api/id") => respond(&mut s, "200 OK", "text/plain", id),
         ("GET", "/api/state") => {
             let report: Value = state
@@ -282,6 +378,10 @@ fn handle(
                 "disk_bytes": disk.map(|d| d.1),
                 "memory": memory_now(),
                 "mcp_command": mcp_command(),
+                // Whether this page can ask for removals, and where its last request stands.
+                "can_act": doer.key.is_some(),
+                "act": st.act,
+                "act_stamp": st.act_stamp,
                 "report": report,
                 // What was removed, what was checked then, and what came back.
                 "history": crate::proof::history(&Config::isolated(state.dir().to_path_buf())).unwrap_or_default(),
@@ -319,7 +419,7 @@ mod tests {
         let cfg = Config::isolated(dir.to_path_buf());
         let r = crate::ScanReport { scanned_at: now_secs(), ..Default::default() };
         State::new(dir).save_scan(&r).unwrap();
-        start(&cfg, 0, Duration::from_secs(3600)).unwrap()
+        start(&cfg, 0, Duration::from_secs(3600), None, "page").unwrap()
     }
 
     #[test]
@@ -363,7 +463,7 @@ mod tests {
         };
         let state = State::new(dir.path());
         state.save_scan(&r).unwrap();
-        let p = start(&cfg, 0, Duration::from_secs(3600)).unwrap();
+        let p = start(&cfg, 0, Duration::from_secs(3600), None, "page").unwrap();
         thread::sleep(Duration::from_millis(300));
         assert_eq!(state.load_scan().unwrap().scanned_at, old);
         p.set_every(Duration::from_secs(300));
@@ -388,10 +488,10 @@ mod tests {
         };
         state.save_scan(&r).unwrap();
         let cfg = Config::isolated(dir.path().to_path_buf());
-        let app = start(&cfg, 0, Duration::from_secs(3600)).unwrap();
+        let app = start(&cfg, 0, Duration::from_secs(3600), None, "page").unwrap();
         app.announce().unwrap();
         // Overdue by its own clock, but the app's page answers.
-        let other = start(&cfg, 0, Duration::from_secs(60)).unwrap();
+        let other = start(&cfg, 0, Duration::from_secs(60), None, "page").unwrap();
         thread::sleep(Duration::from_secs(2));
         assert_eq!(state.load_scan().unwrap().scanned_at, old);
         // Asked for, it scans all the same.
@@ -403,6 +503,90 @@ mod tests {
             thread::sleep(Duration::from_millis(100));
         }
         panic!("no scan when asked");
+    }
+
+    /// One request to the page's server: the status line's code, and the body.
+    fn http(p: &Page, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> (u16, String) {
+        let port = p.url().trim_end_matches('/').rsplit(':').next().unwrap().to_string();
+        let mut s = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+        let mut req = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: {}\r\n", body.len());
+        for (k, v) in headers {
+            req.push_str(&format!("{k}: {v}\r\n"));
+        }
+        write!(s, "{req}\r\n{body}").unwrap();
+        let mut reply = String::new();
+        s.read_to_string(&mut reply).unwrap();
+        let (head, body) = reply.split_once("\r\n\r\n").unwrap();
+        (head.split(' ').nth(1).unwrap().parse().unwrap(), body.to_string())
+    }
+
+    fn key_of(p: &Page) -> String {
+        let (_, html) = http(p, "GET", "/", &[], "");
+        let at = html.find("const KEY = \"").expect("the page carries its key") + 13;
+        html[at..].split('"').next().unwrap().to_string()
+    }
+
+    fn wait_for(p: &Page, state: &str) -> Value {
+        for _ in 0..200 {
+            let v: Value = serde_json::from_str(&http(p, "GET", "/api/state", &[], "").1).unwrap();
+            if v["act"]["state"] == state {
+                return v["act"].clone();
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        panic!("the request never reached {state}");
+    }
+
+    #[test]
+    fn a_page_with_nobody_to_ask_can_ask_for_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = page(dir.path());
+        assert_eq!(key_of(&p), "");
+        let v: Value = serde_json::from_str(&http(&p, "GET", "/api/state", &[], "").1).unwrap();
+        assert_eq!(v["can_act"], false);
+        let body = r#"{"verb":"remove","ids":["1a2b3c4"]}"#;
+        assert_eq!(http(&p, "POST", "/api/act", &[("X-Sparekit-Key", "")], body).0, 403);
+    }
+
+    #[test]
+    fn the_page_asks_and_only_the_users_answer_removes() {
+        let f = crate::ask::tests::fx();
+        let answer = Arc::new(Mutex::new(false));
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (a, s) = (answer.clone(), seen.clone());
+        let asker: Asker = Arc::new(move |q| {
+            s.lock().unwrap().push(q.details);
+            *a.lock().unwrap()
+        });
+        let p = start(&f.cfg, 0, Duration::from_secs(3600), Some(asker), "page").unwrap();
+        let key = key_of(&p);
+        assert_eq!(key.len(), 32);
+        let body = json!({"verb": "remove", "ids": [f.ids[0]]}).to_string();
+        let origin = p.url().trim_end_matches('/').to_string();
+
+        // Not this page: no key, a wrong key, or another site with the right key.
+        for headers in [vec![], vec![("X-Sparekit-Key", "0".repeat(32))], vec![("X-Sparekit-Key", key.clone()), ("Origin", "http://example.com".to_string())]] {
+            let h: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            assert_eq!(http(&p, "POST", "/api/act", &h, &body).0, 403, "{h:?}");
+        }
+        // This page, but not a request.
+        let ours = [("X-Sparekit-Key", key.as_str()), ("Origin", origin.as_str())];
+        assert_eq!(http(&p, "POST", "/api/act", &ours, r#"{"verb":"remove","ids":["../x"]}"#).0, 400);
+        assert!(seen.lock().unwrap().is_empty() && f.a.exists());
+
+        // The user says no.
+        assert_eq!(http(&p, "POST", "/api/act", &ours, &body).0, 202);
+        wait_for(&p, "declined");
+        assert!(seen.lock().unwrap()[0].contains("wt-a") && f.a.exists());
+
+        // The user says yes.
+        *answer.lock().unwrap() = true;
+        assert_eq!(http(&p, "POST", "/api/act", &ours, &body).0, 202);
+        let end = wait_for(&p, "done");
+        assert_eq!(end["done"], json!([f.ids[0]]));
+        assert!(!f.a.exists() && f.b.exists());
+        let log = std::fs::read_to_string(f.cfg.state_dir.join("log.jsonl")).unwrap();
+        assert!(log.contains("\"via\":\"page\""), "{log}");
     }
 
     #[test]

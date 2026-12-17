@@ -86,9 +86,10 @@ it would delete, and what that costs, before anything is deleted.
 - **One summary of the cost** (deletes / keeps / loses) is shown by `explain`, by the CLI's
   question, by the MCP confirmation and on the page.
 - The **live page** (`sparekit serve`, and started by the MCP server's first scan) shows the
-  latest scan and rescans every 5 minutes. It is read-only, listens on 127.0.0.1 only,
-  answers only `Host: 127.0.0.1` or `localhost` (no DNS rebinding), and a rescan needs a
-  custom header that no other web page can send.
+  latest scan and rescans every 5 minutes. It listens on 127.0.0.1 only, answers only
+  `Host: 127.0.0.1` or `localhost` (no DNS rebinding), and a rescan needs a custom header
+  that no other web page can send. Its buttons only ask: the answer is given in a dialog of
+  the system (see "Removing from the page").
 - **The disk and the memory on top of the page are live**, read at every refresh (10 seconds),
   not at the scan. Memory is split as Activity Monitor does: in use (wired, programs' own and
   compressed), and available (free, and cached files, which macOS gives up when asked). Swap
@@ -375,19 +376,33 @@ The app crate stays out of the workspace's `default-members`, so `cargo build` a
 
 - The app calls the core's `web::start`, as `sparekit serve` does, and opens the window on
   that `http://127.0.0.1:<port>/`. The page, its API and its protections (loopback only,
-  the `Host` check, the rescan header) stay exactly the same.
+  the `Host` check, the rescan header, the key) are the same ones.
 - The page gets **no access to the app's native side**: Tauri gives a page loaded from a
   URL no commands unless they are granted, and none are. The window doesn't leave its own
   address; any other link opens in the browser.
-- **Removing from the window** (asked for by the owner on 2026-12-16; `src/act.rs`). The page
-  only asks: it navigates to `sparekit:remove?ids=…` (or `stop`), which the app catches and
-  never loads. The app runs a fresh dry run, shows a *native* dialog with what is left of
-  the ids, what each one holds and what it costs, and only the user's answer there calls
-  `remove`, which checks each item once more. Return does nothing in the dialog and Escape
-  cancels. The page can't answer it, the same page in a browser has no button, and the HTTP
-  API has no route that removes. Items go one at a time, so quitting waits for the one being
-  removed and starts no other. A dialog in Hebrew is written in the app, per kind of loss; a
-  kind it doesn't know is shown in the core's English.
+- **Removing from the page** (asked for by the owner: in the window on 2026-12-16, in any
+  browser on 2026-12-17; the core's `ask.rs` and `web.rs`). The page is the one interface,
+  in the app's window and in a browser alike. It only asks: `POST /api/act` with a verb
+  (`remove`, `stop`, `restore`) and ids. The process that serves the page runs a fresh dry
+  run, opens a dialog *of the system* with what is left of the ids, what each one holds and
+  what it costs, and only the user's answer there calls `remove`, which checks each item
+  once more. The page can't answer the dialog. Items go one at a time, so quitting the app
+  waits for the one being removed and starts no other.
+  - **Who may ask.** Each run of the server makes a random key and writes it into the page
+    it serves; a request must carry it in a header. Another web site can't read the page
+    (no CORS), can't send the header (a preflight this server never grants), and can't reach
+    the server under another name (the `Host` check); a request that names a foreign
+    `Origin` is refused. Another program of the same user could read the key, and gets
+    what the page gets: a dialog.
+  - **Who answers.** The app shows its own alert: Return does nothing and Escape cancels.
+    `sparekit serve` and the MCP server's page show an alert through `osascript`, with the
+    words passed as arguments, never as script: Cancel is the default button, and an alert
+    nobody answers in ten minutes is a no. It holds the first ten items in full and counts
+    the rest, which the page lists.
+  - **Nobody to ask.** Over SSH, or off a Mac, the page gets no key and shows the commands
+    for the terminal and the agent instead of buttons, as it did before.
+  - A dialog in Hebrew is written per kind of loss; a kind it doesn't know is shown in
+    English.
 
 ### Scans on a timer
 

@@ -99,7 +99,9 @@ with their tool's own clean command; general cleaners such as
 - `sparekit serve` opens a live page of the latest scan on 127.0.0.1, rescanned every
   5 minutes, with a tab for worktrees, simulators and emulators, build output and caches, AI models, VMs, and forgotten processes, in
   English or Hebrew (switch on the page). Above them it shows the disk and the Mac's memory
-  right now: RAM in use, swap and memory pressure. It only shows; it never deletes.
+  right now: RAM in use, swap and memory pressure. Its buttons remove, stop and bring back,
+  each after a dialog of the system shows what was checked again and you say yes there. Over
+  SSH, where no dialog can be shown, the page gives you the commands instead.
 - `sparekit-mcp` offers the same `scan`, `explain`, `remove`, `stop` and `restore` to coding agents over MCP.
   Its first scan starts the live page, and the agent is told to give you the link.
 

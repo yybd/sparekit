@@ -90,7 +90,7 @@ enum Cmd {
     },
     /// The rules sparekit decides by: each value, its default, and what you changed.
     Rules,
-    /// Open a live page with the latest scan, rescanned every few minutes. Read-only.
+    /// Open a live page with the latest scan, rescanned every few minutes. It asks before it removes.
     Serve {
         /// Port on 127.0.0.1. Taken: any free port.
         #[arg(long, default_value_t = sparekit_core::web::DEFAULT_PORT)]
@@ -188,7 +188,7 @@ fn main() -> ExitCode {
             }
         }
         Cmd::Serve { port, every, no_open } => {
-            let page = match sparekit_core::web::start(&cfg, port, Duration::from_secs(every.max(1) * 60)) {
+            let page = match sparekit_core::web::start(&cfg, port, Duration::from_secs(every.max(1) * 60), sparekit_core::web::system_asker(), "page") {
                 Ok(p) => p,
                 Err(e) => return fail(&e),
             };
