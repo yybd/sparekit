@@ -15,8 +15,13 @@
     "ask_remove": ["Remove 1 item ({size})?", "Remove {n} items ({size})?"],
     "ask_stop": ["Stop 1 process ({size} of memory)?", "Stop {n} processes ({size} of memory)?"],
     "ask_stop_session": ["Stop 1 session ({size} of memory)?", "Stop {n} sessions ({size} of memory)?"],
-    "checked": "Checked again just now. This is what goes and what it costs:",
-    "checked_trash": "Checked again just now. What goes to the Trash frees its space when you empty it. This is what goes and what it costs:",
+    "g_now": "Deleted right away, not through the Trash",
+    "g_trash": "Goes to the Trash",
+    "g_trash_note": "Can be restored until you empty it. Only then is the space free.",
+    "g_worktrees": "Worktrees",
+    "lost": "Lost: {what}",
+    "back": "To get it back: {how}",
+    "checked": "Checked again just now.",
     "kept": ["1 more changed since the scan, and stays.", "{n} more changed since the scan, and stay."],
     "restore": "Bring Back",
     "ask_restore": ["Bring back 1 item?", "Bring back {n} items?"],
@@ -35,9 +40,7 @@
     "more": "and {n} more",
     "branch_stays": "The branch {branch} stays with every commit. Build folders have to be built again.",
     "commits_stay": "Every commit stays. Build folders have to be built again.",
-    "to_trash": "Goes to the Trash, and can be restored until you empty it",
-    "asked_to_close": "Is asked to close, not forced",
-    "deleted_now": "Deleted right away. To get it back: {how}"
+    "asked_to_close": "Is asked to close, not forced"
   },
   "page": {
     "view_space": "Free up space",

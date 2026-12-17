@@ -15,8 +15,13 @@
     "ask_remove": ["Supprimer 1 élément ({size}) ?", "Supprimer {n} éléments ({size}) ?"],
     "ask_stop": ["Arrêter 1 processus ({size} de mémoire) ?", "Arrêter {n} processus ({size} de mémoire) ?"],
     "ask_stop_session": ["Arrêter 1 session ({size} de mémoire) ?", "Arrêter {n} sessions ({size} de mémoire) ?"],
-    "checked": "Vérifié à nouveau à l’instant. Voici ce qui part et ce que cela coûte :",
-    "checked_trash": "Vérifié à nouveau à l’instant. Ce qui va dans la Corbeille libère son espace quand vous la videz. Voici ce qui part et ce que cela coûte :",
+    "g_now": "Supprimé immédiatement, sans passer par la Corbeille",
+    "g_trash": "Va dans la Corbeille",
+    "g_trash_note": "Peut être restauré tant que vous ne la videz pas. L’espace n’est libéré qu’à ce moment-là.",
+    "g_worktrees": "Worktrees",
+    "lost": "Perdu : {what}",
+    "back": "Pour le récupérer : {how}",
+    "checked": "Vérifié à nouveau à l’instant.",
     "kept": ["1 autre a changé depuis l’analyse, et reste.", "{n} autres ont changé depuis l’analyse, et restent."],
     "restore": "Restaurer",
     "ask_restore": ["Restaurer 1 élément ?", "Restaurer {n} éléments ?"],
@@ -35,9 +40,7 @@
     "more": "et {n} de plus",
     "branch_stays": "La branche {branch} reste avec tous ses commits. Les dossiers de build doivent être reconstruits.",
     "commits_stay": "Tous les commits restent. Les dossiers de build doivent être reconstruits.",
-    "to_trash": "Va dans la Corbeille, et peut être restauré tant que vous ne la videz pas",
-    "asked_to_close": "On lui demande de se fermer, sans l’y forcer",
-    "deleted_now": "Supprimé immédiatement. Pour le récupérer : {how}"
+    "asked_to_close": "On lui demande de se fermer, sans l’y forcer"
   },
   "page": {
     "view_space": "Libérer de l’espace",

@@ -15,8 +15,13 @@
     "ask_remove": ["¿Eliminar 1 elemento ({size})?", "¿Eliminar {n} elementos ({size})?"],
     "ask_stop": ["¿Detener 1 proceso ({size} de memoria)?", "¿Detener {n} procesos ({size} de memoria)?"],
     "ask_stop_session": ["¿Detener 1 sesión ({size} de memoria)?", "¿Detener {n} sesiones ({size} de memoria)?"],
-    "checked": "Comprobado de nuevo ahora mismo. Esto es lo que se elimina y lo que cuesta:",
-    "checked_trash": "Comprobado de nuevo ahora mismo. Lo que va a la Papelera libera su espacio cuando la vacías. Esto es lo que se elimina y lo que cuesta:",
+    "g_now": "Se elimina de inmediato, sin pasar por la Papelera",
+    "g_trash": "Va a la Papelera",
+    "g_trash_note": "Se puede restaurar hasta que la vacíes. Solo entonces se libera el espacio.",
+    "g_worktrees": "Worktrees",
+    "lost": "Se pierde: {what}",
+    "back": "Para recuperarlo: {how}",
+    "checked": "Comprobado de nuevo ahora mismo.",
     "kept": ["1 más cambió desde el análisis y se conserva.", "{n} más cambiaron desde el análisis y se conservan."],
     "restore": "Restaurar",
     "ask_restore": ["¿Restaurar 1 elemento?", "¿Restaurar {n} elementos?"],
@@ -35,9 +40,7 @@
     "more": "y {n} más",
     "branch_stays": "La rama {branch} se conserva con todos sus commits. Las carpetas de build hay que generarlas de nuevo.",
     "commits_stay": "Todos los commits se conservan. Las carpetas de build hay que generarlas de nuevo.",
-    "to_trash": "Va a la Papelera y se puede restaurar hasta que la vacíes",
-    "asked_to_close": "Se le pide que se cierre, no se fuerza",
-    "deleted_now": "Se elimina de inmediato. Para recuperarlo: {how}"
+    "asked_to_close": "Se le pide que se cierre, no se fuerza"
   },
   "page": {
     "view_space": "Liberar espacio",

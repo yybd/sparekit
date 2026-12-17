@@ -53,8 +53,13 @@ pub struct App {
     pub ask_remove: [String; 2],
     pub ask_stop: [String; 2],
     pub ask_stop_session: [String; 2],
+    pub g_now: String,
+    pub g_trash: String,
+    pub g_trash_note: String,
+    pub g_worktrees: String,
+    pub lost: String,
+    pub back: String,
     pub checked: String,
-    pub checked_trash: String,
     pub kept: [String; 2],
     pub restore: String,
     pub ask_restore: [String; 2],
@@ -73,9 +78,7 @@ pub struct App {
     pub more: String,
     pub branch_stays: String,
     pub commits_stay: String,
-    pub to_trash: String,
     pub asked_to_close: String,
-    pub deleted_now: String,
 }
 
 /// The words of one language are the same words.
@@ -179,11 +182,11 @@ impl Words {
         self.app.ask_restore[(count > 1) as usize].replace("{n}", &count.to_string())
     }
 
-    pub fn checked(&self, trash: bool, kept: usize) -> String {
-        let s = if trash { &self.app.checked_trash } else { &self.app.checked };
+    pub fn checked(&self, kept: usize) -> String {
+        let s = &self.app.checked;
         match kept {
             0 => s.to_string(),
-            n => format!("{} {s}", self.app.kept[(n > 1) as usize].replace("{n}", &n.to_string())),
+            n => format!("{s} {}", self.app.kept[(n > 1) as usize].replace("{n}", &n.to_string())),
         }
     }
 

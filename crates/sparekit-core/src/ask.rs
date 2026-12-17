@@ -103,16 +103,19 @@ pub fn change_rules(
     let list = crate::settings::changes(&cfg.state_dir, &req.rules)?;
     if list.iter().any(|c| c.looser) {
         tell(json!({"verb": "rules", "state": "asking"}));
-        let line = |c: &crate::settings::Change| {
+        let row = |c: &crate::settings::Change| {
             let moved = w.app.from_to.replace("{a}", &c.from.to_string()).replace("{b}", &c.to.to_string()).replace("{unit}", &w.unit(&c.unit));
-            let more = if c.looser { format!("\n{}", w.app.rule_looser) } else { String::new() };
-            format!("{}\n{moved}{more}", w.rule(&c.key))
+            let mut lines = vec![Line::new(moved)];
+            if c.looser {
+                lines.push(Line::new(w.app.rule_looser.clone()));
+            }
+            Row { name: w.rule(&c.key), size: None, lines }
         };
-        let details: Vec<String> = list.iter().map(line).collect();
         let q = Question {
             title: w.app.ask_rules.to_string(),
             note: w.app.rules_note.to_string(),
-            details: details.join("\n\n"),
+            groups: vec![Group { rows: list.iter().map(row).collect(), ..Default::default() }],
+            danger: false,
             yes: &w.app.change,
             no: &w.app.cancel,
             rtl: w.rtl,
@@ -133,11 +136,83 @@ pub fn change_rules(
 pub struct Question {
     pub title: String,
     pub note: String,
-    /// What each item holds and what it costs; long, so it scrolls.
-    pub details: String,
+    /// What each item holds and what it costs, by what happens to it.
+    pub groups: Vec<Group>,
+    /// Something goes or ends, as against coming back.
+    pub danger: bool,
     pub yes: &'static str,
     pub no: &'static str,
     pub rtl: bool,
+}
+
+/// Things that go the same way. What is true of them all is said once, at the top.
+#[derive(Debug, Default, PartialEq)]
+pub struct Group {
+    pub title: String,
+    pub lines: Vec<Line>,
+    pub rows: Vec<Row>,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Row {
+    pub name: String,
+    pub size: Option<String>,
+    pub lines: Vec<Line>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Line {
+    pub text: String,
+    /// Something of the user's goes with it.
+    pub loss: bool,
+}
+
+impl Line {
+    fn new(text: String) -> Self {
+        Line { text, loss: false }
+    }
+}
+
+impl Group {
+    fn new(title: &str, lines: Vec<Line>, rows: Vec<Row>) -> Self {
+        let mut g = Group { title: title.into(), lines, rows };
+        if g.rows.len() > 1 {
+            let common: Vec<Line> =
+                g.rows[0].lines.iter().filter(|l| g.rows.iter().all(|r| r.lines.contains(l))).cloned().collect();
+            for r in &mut g.rows {
+                r.lines.retain(|l| !common.contains(l));
+            }
+            g.lines.extend(common);
+        }
+        g
+    }
+}
+
+impl Question {
+    /// All of it as plain text, for a dialog that has only that.
+    pub fn details(&self) -> String {
+        let mut out = Vec::new();
+        for g in &self.groups {
+            let mut top: Vec<&str> = g.lines.iter().map(|l| l.text.as_str()).collect();
+            if !g.title.is_empty() {
+                top.insert(0, &g.title);
+            }
+            if !top.is_empty() {
+                out.push(top.join("\n"));
+            }
+            for r in &g.rows {
+                let mut t = r.name.clone();
+                if let Some(s) = &r.size {
+                    t += &format!(" · {s}");
+                }
+                for l in &r.lines {
+                    t += &format!("\n{}", l.text);
+                }
+                out.push(t);
+            }
+        }
+        out.join("\n\n")
+    }
 }
 
 /// Check again, ask, and do it one item at a time. `ask` is the user; `tell` is the page.
@@ -199,20 +274,23 @@ fn bring_back(
     let waiting = crate::removed(cfg)?;
     let mut ok = Vec::new();
     let mut kept = Vec::new();
-    let mut details = Vec::new();
+    let mut rows = Vec::new();
     for id in &req.ids {
         match waiting.iter().find(|r| &r.id == id) {
             None => kept.push(json!({"id": id, "why": "nothing with this id is waiting to come back"})),
             Some(r) if !r.restorable => kept.push(json!({"id": id, "why": r.why_not.clone().unwrap_or_default()})),
             Some(r) => {
-                let mut d = format!("{}\n{} {}", r.path.as_deref().map(tilde).map(|p| ltr(&p)).unwrap_or(r.name.clone()), w.app.removed_on, ltr(&r.time));
+                let mut when = format!("{} {}", w.app.removed_on, ltr(r.time.get(..10).unwrap_or(&r.time)));
                 if let Some(b) = &r.branch {
-                    d.push_str(&format!(", {} {}", w.app.branch, ltr(b)));
+                    when.push_str(&format!(", {} {}", w.app.branch, ltr(b)));
                 }
+                let mut lines = vec![Line::new(when)];
                 if let Some(p) = &r.partly {
-                    d.push_str(&format!("\n{} {p}", w.app.in_part));
+                    lines.push(Line { text: format!("{} {p}", w.app.in_part), loss: true });
                 }
-                details.push(d);
+                let (name, place) = name_of(r.path.as_deref(), &r.name);
+                lines.splice(0..0, place.map(Line::new));
+                rows.push(Row { name, size: None, lines });
                 ok.push((id.clone(), r.time.clone()));
             }
         }
@@ -224,7 +302,8 @@ fn bring_back(
     let q = Question {
         title: w.ask_restore(ok.len()),
         note: w.app.restore_note.to_string(),
-        details: details.join("\n\n"),
+        groups: vec![Group::new("", vec![], rows)],
+        danger: false,
         yes: &w.app.restore,
         no: &w.app.cancel,
         rtl: w.rtl,
@@ -311,68 +390,90 @@ fn act(cfg: &Config, req: &Request, id: &str, token: Option<&str>) -> Result<Don
 fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], kept: usize) -> Question {
     let stop = req.verb == Verb::Stop;
     let mut total = 0;
-    let mut trash = false;
-    let mut details = Vec::new();
     let sessions: Vec<Item> = scan.sessions.iter().map(|s| s.as_item()).collect();
+    // What can't be taken back comes first.
+    let (mut now, mut wts, mut trash, mut ends) = (vec![], vec![], vec![], vec![]);
     for id in ok {
         if let Some(t) = scan.worktrees.iter().find(|t| &t.id == id) {
             total += t.frees_bytes.or(t.size_bytes).unwrap_or(0);
-            details.push(if w.lang == "en" {
-                format!("{}\n{}", tilde(&t.path), scan.summary_id(id).unwrap_or_default())
-            } else {
-                worktree_text(w, t)
-            });
+            wts.push(worktree_row(w, t));
         } else if let Some(i) = scan.items.iter().chain(&scan.processes).chain(&sessions).find(|i| &i.id == id) {
             total += if stop { i.mem_bytes } else { i.frees_bytes.or(i.size_bytes) }.unwrap_or(0);
-            trash |= i.method == "trash";
-            details.push(if w.lang == "en" { scan.summary_id(id).unwrap_or_default() } else { item_text(w, i) });
+            match i.method.as_str() {
+                "trash" => trash.push(item_row(w, i)),
+                "terminate" | "simctl-shutdown" => ends.push(item_row(w, i)),
+                _ => now.push(item_row(w, i)),
+            }
         }
     }
+    let groups = [
+        Group::new(&w.app.g_now, vec![], now),
+        Group::new(&w.app.g_worktrees, vec![], wts),
+        Group::new(&w.app.g_trash, vec![Line::new(w.app.g_trash_note.clone())], trash),
+        Group::new("", vec![Line::new(w.app.asked_to_close.clone())], ends),
+    ];
     let size = if stop { human_mem(total) } else { human(total) };
     Question {
         title: w.ask(stop, ok.iter().all(|id| sessions.iter().any(|s| &s.id == id)), ok.len(), &size),
-        note: w.checked(trash, kept),
-        details: details.join("\n\n"),
+        note: w.checked(kept),
+        groups: groups.into_iter().filter(|g| !g.rows.is_empty()).collect(),
+        danger: true,
         yes: if stop { &w.app.stop } else { &w.app.remove },
         no: &w.app.cancel,
         rtl: w.rtl,
     }
 }
 
-fn worktree_text(w: &Words, t: &Worktree) -> String {
-    let mut out = vec![format!("{} · {}", ltr(&tilde(&t.path)), ltr(&t.size_bytes.map(human).unwrap_or("?".into())))];
+/// A path by its last part, with the whole of it under.
+fn name_of(path: Option<&std::path::Path>, name: &str) -> (String, Option<String>) {
+    match path {
+        Some(p) => (ltr(&p.file_name().unwrap_or(p.as_os_str()).to_string_lossy()), Some(ltr(&tilde(p)))),
+        None => (name.into(), None),
+    }
+}
+
+fn worktree_row(w: &Words, t: &Worktree) -> Row {
+    let (name, place) = name_of(Some(&t.path), "");
+    let mut lines: Vec<Line> = place.into_iter().map(Line::new).collect();
     if !t.ignored_other.is_empty() {
         let mut list = ltr(&t.ignored_other.iter().take(8).map(String::as_str).collect::<Vec<_>>().join(", "));
         let more = t.ignored_other.len().saturating_sub(8);
         if more > 0 {
             list = format!("{list} {}", w.app.more.replace("{n}", &more.to_string()));
         }
-        out.push(w.app.copied_first.replace("{list}", &list));
+        lines.push(Line::new(w.app.copied_first.replace("{list}", &list)));
     }
-    out.push(match &t.branch {
+    lines.push(Line::new(match &t.branch {
         Some(b) => w.app.branch_stays.replace("{branch}", &ltr(b)),
         None => w.app.commits_stay.clone(),
-    });
-    out.join("\n")
+    }));
+    Row { name, size: Some(ltr(&t.size_bytes.map(human).unwrap_or("?".into()))), lines }
 }
 
-fn item_text(w: &Words, i: &Item) -> String {
+/// Nothing of the user's is in these: a build's output, a download, or what only memory
+/// holds. The same list as the page's NOTHING_LOST.
+const NOTHING_LOST: &[&str] = &[
+    "downloaded_only", "model_setup", "build_output", "derived_data", "cache_downloads", "proc_state", "proc_device_state",
+    "session_loses", "device_empty",
+];
+
+fn item_row(w: &Words, i: &Item) -> Row {
     let size = i.mem_bytes.map(human_mem).or(i.size_bytes.map(human)).unwrap_or("?".into());
-    let place = i.path.as_deref().map(tilde).unwrap_or_default();
-    let mut out = vec![format!("{} · {}", ltr(&i.name), ltr(&size))];
-    if !place.is_empty() && place != i.name {
-        out.push(ltr(&place));
+    let mut lines = vec![];
+    if let Some(p) = i.path.as_deref().map(tilde).filter(|p| *p != i.name) {
+        lines.push(Line::new(ltr(&p)));
     }
     if i.kind == "proc-session" {
-        out.extend(i.facts.iter().map(|f| w.fact(f)));
+        lines.extend(i.facts.iter().map(|f| Line::new(w.fact(f))));
     }
-    out.extend(i.loses.iter().map(|l| w.fact(l)));
-    out.push(match i.method.as_str() {
-        "trash" => w.app.to_trash.clone(),
-        "terminate" | "simctl-shutdown" => w.app.asked_to_close.clone(),
-        _ => w.app.deleted_now.replace("{how}", &w.fact(&i.comes_back)),
-    });
-    out.join("\n")
+    lines.extend(i.loses.iter().map(|l| Line {
+        text: w.app.lost.replace("{what}", &w.fact(l)),
+        loss: !NOTHING_LOST.contains(&l.code.as_str()),
+    }));
+    if !matches!(i.method.as_str(), "trash" | "terminate" | "simctl-shutdown") {
+        lines.push(Line::new(w.app.back.replace("{how}", &w.fact(&i.comes_back))));
+    }
+    Row { name: i.name.clone(), size: Some(ltr(&size)), lines }
 }
 
 /// Can this process put a question on the user's screen? Not over SSH, and not off a Mac.
@@ -390,7 +491,8 @@ pub fn system_dialog(q: &Question) -> bool {
     if !can_ask_system() {
         return false;
     }
-    let all: Vec<&str> = q.details.split("\n\n").collect();
+    let details = q.details();
+    let all: Vec<&str> = details.split("\n\n").collect();
     let mut text = format!("{}\n\n{}", q.note, all.iter().take(ALERT_ITEMS).copied().collect::<Vec<_>>().join("\n\n"));
     if all.len() > ALERT_ITEMS {
         text.push_str(&format!("\n\n+ {}", all.len() - ALERT_ITEMS));
@@ -460,6 +562,32 @@ pub(crate) mod tests {
         Request { verb: Verb::Remove, ids: ids.to_vec(), words: words::for_locale(Some("he")), via: "app" }
     }
 
+    /// What is gone for good comes first, what all of a group share is said once, and a loss of
+    /// the user's own is marked.
+    #[test]
+    fn the_question_is_grouped_by_what_happens() {
+        let item = |id: &str, method: &str, loses: &str| Item {
+            id: id.into(),
+            name: format!("thing {id}"),
+            method: method.into(),
+            size_bytes: Some(1 << 30),
+            loses: vec![crate::Fact::new(loses, &[])],
+            comes_back: crate::Fact::new("cb_device", &[]),
+            ..Default::default()
+        };
+        let items = vec![item("a", "trash", "derived_data"), item("b", "trash", "derived_data"), item("c", "simctl-delete", "device_data")];
+        let scan = ScanReport { items, ..Default::default() };
+        let ids: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        let w = words::for_locale(None);
+        let q = question(w, &req(&ids), &scan, &ids, 0);
+        assert_eq!(q.groups.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), [w.app.g_now.as_str(), w.app.g_trash.as_str()]);
+        assert!(q.groups[0].rows[0].lines[0].loss && q.danger);
+        assert_eq!(q.groups[1].lines.len(), 2, "{:?}", q.groups[1]);
+        assert!(q.groups[1].rows.iter().all(|r| r.lines.is_empty()));
+        let text = q.details();
+        assert!(ids.iter().all(|i| text.contains(&format!("thing {i}"))) && text.matches("Lost:").count() == 2, "{text}");
+    }
+
     #[test]
     fn a_session_is_asked_about_as_a_session() {
         let s = crate::AgentSession {
@@ -478,11 +606,11 @@ pub(crate) mod tests {
         let q = question(req.words, &req, &scan, &req.ids, 0);
         assert!(q.title.contains("סשן אחד"), "{}", q.title);
         for part in ["Parser work", "/w/atlas", "שקט", "5", "השיחה והקבצים נשארים"] {
-            assert!(q.details.contains(part), "{part}: {}", q.details);
+            assert!(q.details().contains(part), "{part}: {}", q.details());
         }
-        assert!(!q.details.contains('{'), "{}", q.details);
+        assert!(!q.details().contains('{'), "{}", q.details());
         let en = question(words::for_locale(None), &req, &scan, &req.ids, 0);
-        assert!(en.title.starts_with("Stop 1 session") && en.details.contains("quiet for 5 days"), "{en:?}");
+        assert!(en.title.starts_with("Stop 1 session") && en.details().contains("quiet for 5 days"), "{en:?}");
     }
 
     #[test]
@@ -513,7 +641,7 @@ pub(crate) mod tests {
         let mixed = want(r#"{"rules":{"recent_days":3,"model_idle_days":90},"lang":"he"}"#);
         let mut asked = None;
         assert_eq!(change_rules(&cfg, &mixed, |q| { asked = Some(q); false }, |_| {}).unwrap()["state"], "declined");
-        assert!(asked.unwrap().details.contains('3'));
+        assert!(asked.unwrap().details().contains('3'));
         assert_eq!((value("recent_days"), value("model_idle_days")), (14, 30));
         change_rules(&cfg, &mixed, |_| true, |_| {}).unwrap();
         assert_eq!((value("recent_days"), value("model_idle_days")), (3, 90));
@@ -545,7 +673,7 @@ pub(crate) mod tests {
         let mut asked = None;
         let end = run(&f.cfg, &req(&f.ids), |q| { asked = Some(q); true }, |_| {}).unwrap();
         let q = asked.unwrap();
-        assert!(q.details.contains("wt-a") && !q.details.contains("wt-b"), "{q:?}");
+        assert!(q.details().contains("wt-a") && !q.details().contains("wt-b"), "{q:?}");
         assert_eq!(end["done"], json!([f.ids[0]]));
         assert_eq!(end["kept"][0]["id"], json!(f.ids[1]));
         assert!(!f.a.exists() && f.b.join("new").exists());
@@ -565,7 +693,7 @@ pub(crate) mod tests {
         assert!(!f.a.exists());
         let mut asked = None;
         let end = run(&f.cfg, &back, |q| { asked = Some(q); true }, |_| {}).unwrap();
-        assert!(asked.unwrap().details.contains("wt-a"));
+        assert!(asked.unwrap().details().contains("wt-a"));
         assert_eq!((end["verb"].as_str(), &end["done"]), (Some("restore"), &json!([f.ids[0]])));
         assert!(f.a.join(".git").exists());
         // Nothing waits any more: a second request has nothing to ask about.

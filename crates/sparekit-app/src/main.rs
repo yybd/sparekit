@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod act;
+mod dialog;
 
 use sparekit_core::util::{human, now_secs};
 use sparekit_core::{contact, web, Config, State};

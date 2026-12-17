@@ -606,7 +606,7 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::<String>::new()));
         let (a, s) = (answer.clone(), seen.clone());
         let asker: Asker = Arc::new(move |q| {
-            s.lock().unwrap().push(q.details);
+            s.lock().unwrap().push(q.details());
             *a.lock().unwrap()
         });
         let p = start(&f.cfg, 0, Duration::from_secs(3600), Some(asker), "page").unwrap();

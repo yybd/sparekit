@@ -489,6 +489,10 @@ The app crate stays out of the workspace's `default-members`, so `cargo build` a
   - **Nobody to ask.** Over SSH, or off a Mac, the page gets no key and shows the commands
     for the terminal and the agent instead of buttons, as it did before.
   - A dialog says each loss in the page's own words for it, in the page's language.
+  - The app's dialog is a window of its own (`sparekit-app/src/dialog.rs`), native and out of the
+    page's reach. What happens comes first: deleted right away, worktrees, the Trash. What all
+    of a group share is said once, a loss of the user's own is red, Return does nothing and
+    Escape cancels. A page outside the app asks with the system's alert, with the same words.
 
 ### Scans on a timer
 

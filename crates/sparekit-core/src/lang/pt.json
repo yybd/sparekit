@@ -15,8 +15,13 @@
     "ask_remove": ["Remover 1 item ({size})?", "Remover {n} itens ({size})?"],
     "ask_stop": ["Parar 1 processo ({size} de memória)?", "Parar {n} processos ({size} de memória)?"],
     "ask_stop_session": ["Parar 1 sessão ({size} de memória)?", "Parar {n} sessões ({size} de memória)?"],
-    "checked": "Verificado de novo agora há pouco. Isto é o que sai e o que custa:",
-    "checked_trash": "Verificado de novo agora há pouco. O que vai para o Lixo libera o espaço quando você esvazia o Lixo. Isto é o que sai e o que custa:",
+    "g_now": "Apagado na hora, sem passar pelo Lixo",
+    "g_trash": "Vai para o Lixo",
+    "g_trash_note": "Pode ser restaurado até você esvaziá-lo. Só então o espaço é liberado.",
+    "g_worktrees": "Worktrees",
+    "lost": "Perde-se: {what}",
+    "back": "Para recuperar: {how}",
+    "checked": "Verificado de novo agora há pouco.",
     "kept": ["Mais 1 mudou desde a análise e fica.", "Mais {n} mudaram desde a análise e ficam."],
     "restore": "Restaurar",
     "ask_restore": ["Restaurar 1 item?", "Restaurar {n} itens?"],
@@ -35,9 +40,7 @@
     "more": "e mais {n}",
     "branch_stays": "O branch {branch} fica com todos os commits. As pastas de build precisam ser geradas de novo.",
     "commits_stay": "Todos os commits ficam. As pastas de build precisam ser geradas de novo.",
-    "to_trash": "Vai para o Lixo e pode ser restaurado até você esvaziá-lo",
-    "asked_to_close": "É solicitado a fechar, não forçado",
-    "deleted_now": "Apagado na hora. Para recuperar: {how}"
+    "asked_to_close": "É solicitado a fechar, não forçado"
   },
   "page": {
     "view_space": "Liberar espaço",

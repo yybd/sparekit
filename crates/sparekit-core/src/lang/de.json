@@ -15,8 +15,13 @@
     "ask_remove": ["1 Objekt ({size}) entfernen?", "{n} Objekte ({size}) entfernen?"],
     "ask_stop": ["1 Prozess ({size} Arbeitsspeicher) stoppen?", "{n} Prozesse ({size} Arbeitsspeicher) stoppen?"],
     "ask_stop_session": ["1 Sitzung ({size} Arbeitsspeicher) stoppen?", "{n} Sitzungen ({size} Arbeitsspeicher) stoppen?"],
-    "checked": "Gerade erneut geprüft. Das wird entfernt und das kostet es:",
-    "checked_trash": "Gerade erneut geprüft. Was in den Papierkorb kommt, gibt seinen Platz erst frei, wenn der Papierkorb geleert wird. Das wird entfernt und das kostet es:",
+    "g_now": "Sofort gelöscht, nicht über den Papierkorb",
+    "g_trash": "Kommt in den Papierkorb",
+    "g_trash_note": "Lässt sich wiederherstellen, bis er geleert wird. Erst dann wird der Platz frei.",
+    "g_worktrees": "Worktrees",
+    "lost": "Geht verloren: {what}",
+    "back": "So kommt es zurück: {how}",
+    "checked": "Gerade erneut geprüft.",
     "kept": ["1 weiteres hat sich seit dem Scan geändert und bleibt.", "{n} weitere haben sich seit dem Scan geändert und bleiben."],
     "restore": "Wiederherstellen",
     "ask_restore": ["1 Objekt wiederherstellen?", "{n} Objekte wiederherstellen?"],
@@ -35,9 +40,7 @@
     "more": "und {n} weitere",
     "branch_stays": "Der Branch {branch} bleibt mit allen Commits erhalten. Build-Ordner müssen neu gebaut werden.",
     "commits_stay": "Alle Commits bleiben erhalten. Build-Ordner müssen neu gebaut werden.",
-    "to_trash": "Kommt in den Papierkorb und lässt sich wiederherstellen, bis er geleert wird",
-    "asked_to_close": "Wird zum Beenden aufgefordert, nicht erzwungen",
-    "deleted_now": "Sofort gelöscht. So kommt es zurück: {how}"
+    "asked_to_close": "Wird zum Beenden aufgefordert, nicht erzwungen"
   },
   "page": {
     "view_space": "Speicherplatz freigeben",
