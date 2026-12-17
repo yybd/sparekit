@@ -176,15 +176,9 @@ pub struct Receipt {
 
 /// Everything sparekit removed, newest first, with its checks and whether it came back.
 pub fn history(cfg: &Config) -> Result<Vec<Receipt>, String> {
-    let f = State::new(&cfg.state_dir).dir().join("log.jsonl");
-    let text = match std::fs::read_to_string(&f) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
-        Err(e) => return Err(format!("couldn't read the log: {e}")),
-    };
+    let entries: Vec<Value> = State::new(&cfg.state_dir).read_log()?;
     let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
     let checks = |v: &Value, k: &str| -> Vec<Check> { v.get(k).and_then(|c| serde_json::from_value(c.clone()).ok()).unwrap_or_default() };
-    let entries: Vec<Value> = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
     let waiting = crate::restore::removed(cfg)?;
     let mut out = Vec::new();
     // Newest first: a name in the Trash can have been used by an older removal too.

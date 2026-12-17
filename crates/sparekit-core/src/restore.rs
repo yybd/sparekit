@@ -76,12 +76,7 @@ fn went(from: &std::path::Path, to: &std::path::Path) -> bool {
 
 /// Removals in the log that weren't restored since, newest first.
 pub fn removed(cfg: &Config) -> Result<Vec<Removed>, String> {
-    let f = State::new(&cfg.state_dir).dir().join("log.jsonl");
-    let text = match fs::read_to_string(&f) {
-        Ok(t) => t,
-        Err(_) => return Ok(vec![]),
-    };
-    let entries: Vec<Value> = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    let entries: Vec<Value> = State::new(&cfg.state_dir).read_log()?;
     let restored: Vec<(String, String)> = entries
         .iter()
         .filter(|e| s(e, "outcome").as_deref() == Some("restored"))

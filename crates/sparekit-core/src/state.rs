@@ -6,6 +6,11 @@ use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+/// The version of a line of `log.jsonl`. A line without one is from before lines had it, and
+/// reads as this version does. `restore` reads lines of any age, so the number goes up only
+/// when an older reader would get a newer line wrong.
+pub const LOG_VERSION: u64 = 1;
+
 pub struct State {
     dir: PathBuf,
 }
@@ -87,8 +92,29 @@ impl State {
         }
     }
 
+    /// Every line of the log. A log that is there and can't be read is an error, not an
+    /// empty log: what was removed is in it. So is one with lines of a newer sparekit, whose
+    /// meaning this one doesn't know.
+    pub fn read_log(&self) -> Result<Vec<serde_json::Value>, String> {
+        let f = self.dir.join("log.jsonl");
+        let text = match fs::read_to_string(&f) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(e) => return Err(format!("couldn't read the log of what was removed ({}): {e}", f.display())),
+        };
+        let lines: Vec<serde_json::Value> = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+        if lines.iter().any(|l| l.get("v").and_then(|v| v.as_u64()).is_some_and(|v| v > LOG_VERSION)) {
+            return Err("The log of what was removed has lines written by a newer sparekit. Use that version to restore.".into());
+        }
+        Ok(lines)
+    }
+
     pub fn append_log(&self, entry: &serde_json::Value) -> Result<(), String> {
         self.ensure()?;
+        let mut entry = entry.clone();
+        if let Some(o) = entry.as_object_mut() {
+            o.insert("v".into(), LOG_VERSION.into());
+        }
         let f = self.dir.join("log.jsonl");
         let mut file = OpenOptions::new()
             .create(true)
@@ -155,6 +181,11 @@ mod tests {
         for f in ["last-scan.json", "log.jsonl", "settings.json", "lock"] {
             assert_eq!(mode(&dir.join(f)), 0o600, "{f}");
         }
-        assert_eq!(fs::read_to_string(dir.join("log.jsonl")).unwrap(), "{}\n{\"a\":1}\n");
+        assert_eq!(fs::read_to_string(dir.join("log.jsonl")).unwrap(), "{}\n{\"a\":1,\"v\":1}\n");
+        assert_eq!(s.read_log().unwrap().len(), 2);
+        s.append_log(&serde_json::json!({"a": 2})).unwrap();
+        let newer = fs::read_to_string(dir.join("log.jsonl")).unwrap().replace("{\"a\":2,\"v\":1}", "{\"a\":2,\"v\":99}");
+        fs::write(dir.join("log.jsonl"), newer).unwrap();
+        assert!(s.read_log().unwrap_err().contains("newer sparekit"));
     }
 }
