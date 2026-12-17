@@ -54,6 +54,11 @@ mod mac {
         let window = window(q, &answer, mtm);
         let app = NSApplication::sharedApplication(mtm);
         app.activate();
+        // The button may have been pressed in a browser, and macOS lets an app in the back take
+        // the front only sometimes. The question stands above every window, in this space.
+        window.setLevel(NSModalPanelWindowLevel);
+        window.setCollectionBehavior(NSWindowCollectionBehavior::MoveToActiveSpace | NSWindowCollectionBehavior::FullScreenAuxiliary);
+        window.orderFrontRegardless();
         let said = app.runModalForWindow(&window);
         window.orderOut(None);
         said == YES
