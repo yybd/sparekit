@@ -811,13 +811,14 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
         let why = |i: &Item| i.blockers.iter().map(fact_en).collect::<Vec<_>>().join("; ");
         r.reason = match old {
             _ if !seen.insert(id.clone()) => Some("listed twice".into()),
+            _ if scan.shared_id(&id) => Some("more than one thing in the last scan has this id: scan again".into()),
             None => Some("not a process from the last scan".into()),
             // An agent could otherwise end another agent's session, or its own.
             Some(_) if session.is_some() && !matches!(via, "app" | "page") => {
                 Some("only a person can stop a session, in the sparekit app or on its page".into())
             }
             Some(o) if !o.removable => Some(format!("the scan kept it: {}", why(o))),
-            Some(o) => match fresh().into_iter().find(|i| i.id == id) {
+            Some(o) => match fresh().into_iter().find(|i| i.same(o)) {
                 None => Some("changed since the scan: it isn't running any more".into()),
                 Some(n) if n.fingerprint != o.fingerprint => Some("changed since the scan".into()),
                 Some(n) if !n.removable => {

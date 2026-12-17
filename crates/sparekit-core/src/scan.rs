@@ -385,6 +385,12 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
 }
 
 impl ScanReport {
+    /// More than one thing in this scan has the id: asking for it doesn't say which.
+    pub fn shared_id(&self, id: &str) -> bool {
+        let ids = self.worktrees.iter().map(|w| &w.id).chain(self.items.iter().chain(&self.processes).map(|i| &i.id));
+        ids.chain(self.sessions.iter().map(|s| &s.id)).filter(|i| i.as_str() == id).count() > 1
+    }
+
     /// The account `explain` gives for an id of this scan, worktree or other item.
     pub fn explain_id(&self, id: &str) -> Option<String> {
         if let Some(w) = self.worktrees.iter().find(|w| w.id == id) {

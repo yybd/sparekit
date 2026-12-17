@@ -212,14 +212,15 @@ pub fn canon(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
-/// A short, stable id from the worktree's canonical path (FNV-1a, 7 hex digits).
+/// A short, stable id from the worktree's canonical path (FNV-1a, 12 hex digits). Two things
+/// may still get the same one: `ScanReport::shared_id` and `Item::same` are there for that.
 pub fn id_for(p: &Path) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in p.as_os_str().as_encoded_bytes() {
         h ^= *b as u64;
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
-    format!("{:07x}", h & 0x0fff_ffff)
+    format!("{:012x}", h & 0xffff_ffff_ffff)
 }
 
 #[cfg(test)]

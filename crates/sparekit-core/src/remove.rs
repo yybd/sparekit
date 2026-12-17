@@ -150,6 +150,12 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
             results.push(r);
             continue;
         }
+        if scan.shared_id(&id) {
+            r.reason = Some("more than one thing in the last scan has this id: scan again".into());
+            log(&state, dry_run, &r, via, None);
+            results.push(r);
+            continue;
+        }
         if let Some(old) = scan.items.iter().find(|i| i.id == id) {
             remove_item(&recheck_cfg, &state, dry_run, via, old, want, &mut r);
             results.push(r);

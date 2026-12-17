@@ -199,6 +199,10 @@ fn finish(
 
 /// The item with this id as it is now, without measuring sizes. For the recheck.
 pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
+    find_by_id(cfg, old).filter(|now| now.same(old))
+}
+
+fn find_by_id(cfg: &Config, old: &Item) -> Option<Item> {
     let _look = crate::hosts::one_look();
     let cfg = Config {
         measure_size: false,

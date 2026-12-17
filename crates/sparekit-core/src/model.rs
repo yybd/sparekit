@@ -507,3 +507,10 @@ pub struct CacheScope {
     #[serde(default)]
     pub processes_checked: Option<usize>,
 }
+
+impl Item {
+    /// The thing the scan showed, not only something with its id.
+    pub fn same(&self, old: &Item) -> bool {
+        self.id == old.id && self.kind == old.kind && self.key == old.key && self.path == old.path
+    }
+}

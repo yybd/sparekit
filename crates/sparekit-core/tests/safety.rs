@@ -62,6 +62,25 @@ impl Fx {
     }
 }
 
+/// An id is short, and two things can share one. Asking for it then removes neither.
+#[test]
+fn an_id_two_things_share_removes_neither() {
+    let f = fx("node_modules/\n");
+    let (a, b) = (f.add("one"), f.add("two"));
+    let id = f.id(&a);
+    let file = f.cfg.state_dir.join("last-scan.json");
+    let mut scan: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    for w in scan["worktrees"].as_array_mut().unwrap() {
+        w["id"] = id.clone().into();
+    }
+    fs::write(&file, scan.to_string()).unwrap();
+    let r = remove(&f.cfg, std::slice::from_ref(&id), false, "test").unwrap();
+    assert_eq!(r.results[0].outcome, "refused");
+    assert!(r.results[0].reason.as_deref().unwrap().contains("more than one"), "{:?}", r.results[0].reason);
+    assert!(a.exists() && b.exists());
+    assert_eq!(id.len(), 12);
+}
+
 // Finding 3: a scan between the preview and the answer must not move the approval.
 
 #[test]
