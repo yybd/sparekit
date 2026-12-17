@@ -71,6 +71,9 @@
   .sect { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 24px; flex-wrap: wrap; margin-bottom: 4px; }
   section > p.sub { margin-bottom: 14px; max-width: 640px; }
   section { margin-bottom: 52px; }
+  .find { font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--bar); border-radius: 0; width: 100%; max-width: 360px; padding: 6px 0; margin-bottom: 12px; text-align: start; appearance: none; -webkit-appearance: none; }
+  .find::placeholder { color: var(--muted); opacity: 1; }
+  .find:focus { outline: 0; border-bottom-color: var(--ink); box-shadow: 0 1px 0 var(--ink); }
 
   /* A group of things that can go: its heading carries the same columns as its rows. */
   .grp, .it { display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(0, 220px) 92px; gap: 0 14px; align-items: baseline; }
@@ -222,6 +225,7 @@
     <section>
       <div class="sect"><h2 data-t="canGo"></h2><div class="by" id="by"></div></div>
       <p class="sub" data-t="canGoText"></p>
+      <input type="search" class="find" id="find_space" dir="auto" autocomplete="off" spellcheck="false">
       <div id="said_space"></div>
       <div id="groups"></div>
       <div class="bar" id="bar_space" hidden></div>
@@ -247,6 +251,7 @@
     <section>
       <h2 data-t="canStop"></h2>
       <p class="sub" data-t="canStopText"></p>
+      <input type="search" class="find" id="find_mem" dir="auto" autocomplete="off" spellcheck="false">
       <div id="said_mem"></div>
       <div id="procs"></div>
       <div class="bar" id="bar_mem" hidden></div>
@@ -576,6 +581,21 @@ const losesMine = x => !isWt(x) && x.loses.some(f => !NOTHING_LOST.includes(f.co
 // nothing of the user's in it. Everything else waits for the user's own tick.
 const DOWNLOADS = ["sim-runtime", "rust-toolchain"];
 const ticked = x => sel.has(x.id) ? sel.get(x.id) : !isWt(x) && !isProc(x) && !losesMine(x) && (x.method === "trash" || DOWNLOADS.includes(x.kind));
+// What is typed in the search of each list: every word of it has to be somewhere in the item.
+const find = { space: "", mem: "" };
+const findFor = x => isProc(x) ? find.mem : find.space;
+function found(x) {
+  const q = findFor(x).toLowerCase().split(/\s+/).filter(Boolean);
+  if (!q.length) return true;
+  const hay = [nameOf(x), x.path && tilde(x.path), x.path, x.cwd && tilde(x.cwd), projectOf(x), x.branch, x.agent, t("kind_" + kindOf(x)),
+    ...(x.facts || []).filter(f => f.code === "proc_cwd").map(f => f.args.path)].filter(Boolean).join("\n").toLowerCase();
+  return q.every(w => hay.includes(w));
+}
+// Groups start closed, and open while searching: what was found is what to look at.
+const foldKey = (k, x) => findFor(x) ? "q:" + k : k;
+const isOpened = (k, x) => opened.has(foldKey(k, x)) !== !!findFor(x);
+function fold(k, x) { const f = foldKey(k, x); opened.has(f) ? opened.delete(f) : opened.add(f); render(); }
+for (const v of ["space", "mem"]) $("find_" + v).oninput = e => { find[v] = e.target.value.trim(); if (data) render(); };
 // Sessions as things that can be stopped, with the same rows and details as the rest.
 function sessionsOf(r) {
   return (r.sessions || []).filter(s => s.id).map(s => ({ ...s, name: s.name || s.agent, blockers: s.blockers || [], method: "terminate",
@@ -585,7 +605,9 @@ function sessionsOf(r) {
 }
 // A session is stopped from here only: no command does it, so without the dialog it is only shown.
 const stoppable = r => [...(r.processes || []), ...(inApp ? sessionsOf(r) : [])];
-const chosen = proc => (proc ? stoppable(data.report) : things(data.report)).filter(x => x.removable && ticked(x));
+// A search narrows what goes as well as what is shown.
+const chosen = proc => tickedAll(proc).filter(found);
+const tickedAll = proc => (proc ? stoppable(data.report) : things(data.report)).filter(x => x.removable && ticked(x));
 function price(x) {
   if (isWt(x)) return t(x.ignored_other.length ? "price_wtCopies" : "price_wt", { n: x.ignored_other.length });
   if (isProc(x)) return t("price_proc");
@@ -644,11 +666,11 @@ function groupBox(key, title, list, withKind) {
   list.sort((a, b) => bytesOf(b) - bytesOf(a));
   const on = list.filter(ticked).length;
   const same = list.every(x => price(x) === price(list[0]));
-  const k = "g:" + key, isOpen = opened.has(k);
+  const k = "g:" + key, isOpen = isOpened(k, list[0]);
   const name = el("button", { "aria-expanded": String(isOpen), "data-k": "h:" + key },
     head(title, withKind), " ", el("bdi", { class: "n" }, "· " + t("nItems", { n: list.length }) + (on ? " · " + (on === list.length ? t("allTicked") : t("nTicked", { n: on })) : "")),
     same ? el("div", { class: "sub" }, rich(price(list[0]))) : null);
-  name.onclick = () => { isOpen ? opened.delete(k) : opened.add(k); render(); };
+  name.onclick = () => fold(k, list[0]);
   const top = el("div", { class: isOpen ? "grp open" : "grp" },
       // Sessions are chosen one by one.
       isSess(list[0]) ? el("span") : check(on === list.length, on > 0, title, "g:" + key, v => { for (const x of list) sel.set(x.id, v); }),
@@ -664,12 +686,12 @@ function groupsOf(list, key) {
 }
 const projTitle = p => p ? base(p) : t("projNone");
 function renderCan(r) {
-  const list = things(r).filter(x => x.removable);
+  const list = things(r).filter(x => x.removable && found(x));
   const groups = groupsOf(list, by === "project" ? projectOf : kindOf)
     .sort((a, b) => (a[0] === "") - (b[0] === "") || sum(b[1], bytesOf) - sum(a[1], bytesOf));
   $("groups").replaceChildren(...(list.length
     ? groups.flatMap(([k, l]) => groupBox(k, by === "project" ? projTitle(k) : t("kinds_" + k), l, by === "project")).filter(Boolean)
-    : [el("p", { class: "empty" }, t("nothingCan"))]));
+    : [el("p", { class: "empty" }, t(find.space ? "findNone" : "nothingCan"))]));
 }
 
 // ---- what stays, and why ----
@@ -688,12 +710,14 @@ function rowStay(x, withKind) {
 }
 // A long list is closed into lines of its own: by kind, and archives, which come in dozens
 // for one app, by app.
-const appOf = x => x.name.replace(/ \S+ \(.*\)$/, "");
+const appOf = x => nameOf(x).replace(/ \S+ \(.*\)$/, "");
 function cluster(list) {
   if (list.length > 10 && list.some(x => kindOf(x) !== kindOf(list[0]))) {
     return groupsOf(list, kindOf).map(([k, l]) => ({ key: "k:" + k, title: t("kinds_" + k), l }));
   }
-  return groupsOf(list, x => x.kind === "xcode-archive" ? "a:" + appOf(x) : x.id)
+  // One app's archives, already in a line of their own, are listed one by one.
+  const apps = list.some(x => x.kind !== "xcode-archive" || appOf(x) !== appOf(list[0]));
+  return groupsOf(list, x => apps && x.kind === "xcode-archive" ? "a:" + appOf(x) : x.id)
     .map(([k, l]) => ({ key: k, title: ltr(appOf(l[0]), ""), l }));
 }
 function stayRows(key, list, withKind) {
@@ -701,20 +725,20 @@ function stayRows(key, list, withKind) {
   const [rows, rest] = upTo(key, cluster(list).sort((a, b) => size(b) - size(a)), PAGE);
   return [...rows.flatMap(g => {
     if (g.l.length === 1) return rowStay(g.l[0], withKind);
-    const k = key + "/" + g.key, on = opened.has(k);
+    const k = key + "/" + g.key, on = isOpened(k, g.l[0]);
     const nm = el("button", { class: "nm", "aria-expanded": String(on), "data-k": k }, typeof g.title === "string" ? head(g.title) : g.title, el("bdi", { class: "sub" }, " · " + t("nItems", { n: g.l.length })));
-    nm.onclick = () => { on ? opened.delete(k) : opened.add(k); render(); };
-    const why = new Set(g.l.map(x => x.blockers && x.blockers[0] ? fx(x.blockers[0]) : ""));
+    nm.onclick = () => fold(k, g.l[0]);
+    const why = new Set(g.l.map(x => isWt(x) ? blockers(x)[0] || "" : x.blockers && x.blockers[0] ? fx(x.blockers[0]) : ""));
     const row = el("div", { class: "it noc" }, nm, el("div", { class: "price" }, why.size === 1 ? rich([...why][0]) : ""), el("div", { class: "num" }, showSize(g.l[0], size(g))));
     return on ? [row, el("div", { class: "list" }, stayRows(k, g.l, false))] : [row];
   }), rest].filter(Boolean);
 }
 function stayBox(key, title, frees, list, withKind, size) {
-  const on = opened.has(key);
+  const on = isOpened(key, list[0]);
   const b = el("button", { "aria-expanded": String(on), "data-k": "s:" + key },
     el("span", { class: "tt" }, by === "project" && key.startsWith("p:") ? head(title, true) : title), el("span", { class: "sub free" }, frees),
     el("span", { class: "num sub cnt" }, t("nItems", { n: list.length })), el("span", { class: "num" }, showSize(list[0], size)));
-  b.onclick = () => { on ? opened.delete(key) : opened.add(key); render(); };
+  b.onclick = () => fold(key, list[0]);
   const box = el("div", { class: "stay" }, b);
   if (!on) return box;
   box.append(el("div", { class: "list" }, stayRows("s:" + key, list, withKind)));
@@ -746,18 +770,18 @@ function stayLines(box, r, list, own) {
   box.replaceChildren(...lines);
 }
 function renderStays(r) {
-  const list = things(r).filter(x => !x.removable);
+  const list = things(r).filter(x => !x.removable && found(x));
   $("staysBox").hidden = !list.length;
   if (list.length) stayLines($("stays"), r, list, ownSizes(r));
 }
 
 function renderProcs(r) {
   const procs = r.processes || [], sess = sessionsOf(r);
-  const can = groupsOf([...sess, ...procs].filter(x => x.removable), kindOf).sort((a, b) => sum(b[1], bytesOf) - sum(a[1], bytesOf));
+  const can = groupsOf([...sess, ...procs].filter(x => x.removable && found(x)), kindOf).sort((a, b) => sum(b[1], bytesOf) - sum(a[1], bytesOf));
   $("procs").replaceChildren(...(can.length ? can.flatMap(([k, l]) => groupBox(k, k === "proc-session" ? t("sessCan") : t("kind_" + k), l, false)).filter(Boolean)
-    : [el("p", { class: "empty" }, t("nothingStop"))]));
+    : [el("p", { class: "empty" }, t(find.mem ? "findNone" : "nothingStop"))]));
   const runs = [["runsSess", "sessStay", sess], ["runsProc", "procStay", procs]].map(([box, at, all]) => {
-    const list = all.filter(x => !x.removable);
+    const list = all.filter(x => !x.removable && found(x));
     $(box).hidden = !list.length;
     if (list.length) stayLines($(at), r, list, x => x.mem_bytes);
     return list.length;
@@ -775,13 +799,15 @@ function renderBar(proc) {
   if (box.hidden) return;
   const size = (proc ? mem : human)(sum(list, bytesOf));
   const trash = sum(list.filter(x => x.method === "trash"), bytesOf);
+  const unseen = tickedAll(proc).length - list.length;
   const note = busy ? t("go_" + says.state, says) : !list.length ? t(proc ? "pickSomeProc" : "pickSome") : trash ? t("trashNote", { size: human(trash) }) : "";
+  const more = !busy && unseen ? t("findHidden", { n: unseen }) : "";
   const b = el("button", { class: "now", "data-k": "act" }, inApp
     ? t(!list.length ? (proc ? "go_stopNone" : "go_removeNone") : (proc ? (list.every(isSess) ? "go_stopSess" : "go_stop") : "go_remove") + (list.length === 1 ? "One" : ""), { n: list.length, size })
     : t("goCommands", { n: list.length, size }));
   b.disabled = !list.length || moving();
   b.onclick = () => inApp ? act(list.map(x => x.id), proc) : go("agent");
-  box.replaceChildren(b, el("p", { class: "sub", role: "status" }, note));
+  box.replaceChildren(b, el("p", { class: "sub", role: "status" }, [note, more].filter(Boolean).join(" ")));
 }
 // How the last request ended, with the way back for what can come back.
 function renderSaid() {
@@ -1231,6 +1257,7 @@ function applyStatic() {
   document.documentElement.dir = RTL.includes(lang) ? "rtl" : "ltr";
   $("lang").value = lang;
   for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
+  for (const v of ["space", "mem"]) { $("find_" + v).placeholder = t("find"); $("find_" + v).setAttribute("aria-label", t("find")); }
 }
 
 async function load() {
