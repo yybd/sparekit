@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>sparekit</title>
+<link rel="icon" type="image/png" href="/icon.png">
 <style>
   /* Plain on purpose: no cards, pills, rounded boxes or accent stripes. Type, space and
      hairlines carry the structure; colour only says what can go and what is at risk. */
@@ -41,6 +42,7 @@
   header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; padding: 20px 0 14px; }
   .brand { display: flex; align-items: baseline; gap: 12px; }
   .brand b { font-size: 16px; }
+  .brand img { align-self: flex-start; flex: none; margin-inline-end: -3px; }
   .brand span, .status { color: var(--muted); }
   .status { display: flex; gap: 18px; align-items: baseline; flex-wrap: wrap; }
   .status button { color: var(--ink); }
@@ -190,7 +192,7 @@
 <body>
 <main>
   <header class="top">
-    <div class="brand"><b>sparekit</b><span data-t="tagline"></span></div>
+    <div class="brand"><img src="/icon.png" alt="" width="24" height="24"><b>sparekit</b><span data-t="tagline"></span></div>
     <div class="status">
       <span id="status"></span>
       <button id="rescan" class="link" data-t="scanNow"></button>

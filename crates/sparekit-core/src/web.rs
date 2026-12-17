@@ -21,6 +21,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_PORT: u16 = 7311;
 const PAGE: &str = include_str!("page.html");
+/// The app's icon, for the page and the browser's tab.
+const ICON: &[u8] = include_bytes!("icon.png");
 /// Where the page's texts go.
 const LANGS_MARK: &str = "/*LANGS*/{}";
 /// Where the page's key goes when it is served.
@@ -336,6 +338,7 @@ fn handle(
     match (method, path) {
         // The key is in the page itself: another site can load this page but never read it.
         ("GET", "/") => respond(&mut s, "200 OK", "text/html; charset=utf-8", &PAGE.replace(LANGS_MARK, crate::words::for_page()).replace(KEY_MARK, doer.key.as_deref().unwrap_or(""))),
+        ("GET", "/icon.png") => respond(&mut s, "200 OK", "image/png", ICON),
         // The page asks for a removal, a stop, a restore or a change of a rule. It must be this process's own
         // page (the key, and no foreign origin), and even then nothing happens before the
         // user answers the dialog this process opens.
@@ -441,15 +444,17 @@ fn refuse(s: &mut TcpStream, code: &str, ctype: &str, body: &str) -> std::io::Re
     Ok(())
 }
 
-fn respond(s: &mut TcpStream, code: &str, ctype: &str, body: &str) -> std::io::Result<()> {
+fn respond(s: &mut TcpStream, code: &str, ctype: &str, body: impl AsRef<[u8]>) -> std::io::Result<()> {
+    let body = body.as_ref();
     write!(
         s,
         "HTTP/1.1 {code}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\n\
          Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\
-         Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; \
-         script-src 'unsafe-inline'; connect-src 'self'\r\nConnection: close\r\n\r\n{body}",
+         Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; \
+         script-src 'unsafe-inline'; connect-src 'self'\r\nConnection: close\r\n\r\n",
         body.len()
-    )
+    )?;
+    s.write_all(body)
 }
 
 /// The links that open a mail to sparekit's makers, per language and topic.
