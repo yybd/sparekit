@@ -454,7 +454,9 @@ fn parse_lsof(text: &str) -> Vec<CwdProc> {
 }
 
 /// A query's rows. Opened read-only, and if that fails (the folder can't take a lock file)
-/// as the file stands, without its write-ahead log.
+/// as the file stands, without its write-ahead log: only when that log holds nothing. What
+/// is in it and not yet in the file may be the one open conversation, so a file read without
+/// it is not a list that was read.
 fn rows(db: &Path, sql: &str) -> Option<Vec<serde_json::Value>> {
     let run = |uri: String| -> Option<Vec<serde_json::Value>> {
         let out = Command::new("sqlite3").args(["-readonly", "-json", &uri, sql]).output().ok()?;
@@ -468,7 +470,13 @@ fn rows(db: &Path, sql: &str) -> Option<Vec<serde_json::Value>> {
         serde_json::from_str(&text).ok()
     };
     let p = db.to_string_lossy();
-    run(format!("file:{p}?mode=ro")).or_else(|| run(format!("file:{p}?immutable=1")))
+    run(format!("file:{p}?mode=ro")).or_else(|| {
+        let waiting = match fs::metadata(format!("{p}-wal")) {
+            Ok(m) => m.len() > 0,
+            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        };
+        if waiting { None } else { run(format!("file:{p}?immutable=1")) }
+    })
 }
 
 /// The folder a `file://` address names.
@@ -557,7 +565,8 @@ fn load_antigravity(dir: &Path, h: &mut HostData) {
 
 /// Cursor (called Grok Build since 2026-11-30) lists its chats in `composerHeaders`, and each
 /// chat's own data names the worktree it works in, or keeps after its changes were applied.
-/// The same rule again. A version that kept no such table goes by the recency rule.
+/// The same rule again. A version that kept its chats another way has chats sparekit can't
+/// place, which is a list that couldn't be read.
 fn load_cursor(dir: &Path, h: &mut HostData) {
     let db = dir.join("User/globalStorage/state.vscdb");
     if matches!(fs::symlink_metadata(&db), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
@@ -567,8 +576,24 @@ fn load_cursor(dir: &Path, h: &mut HostData) {
     h.cursor.path = Some(db.clone());
     let table = rows(&db, "select name from sqlite_master where name = 'composerHeaders'");
     if table.as_ref().is_some_and(|t| t.is_empty()) {
-        h.cursor.state = "off".into();
-        h.sources.push(format!("Cursor's chats ({}): a format sparekit doesn't read, not used", crate::util::tilde(&db)));
+        let kv = rows(&db, "select name from sqlite_master where name = 'cursorDiskKV'");
+        let chats = match kv {
+            Some(t) if t.is_empty() => Some(vec![]),
+            Some(_) => rows(&db, "select 1 n from cursorDiskKV where key like 'composerData:%' limit 1"),
+            None => None,
+        };
+        if chats.is_some_and(|c| c.is_empty()) {
+            h.cursor.state = "read".into();
+            h.sources.push(format!("Cursor's chat list ({}): no chats", crate::util::tilde(&db)));
+            return;
+        }
+        h.cursor.state = "unreadable".into();
+        h.notes.push(format!(
+            "Cursor keeps its chats ({}) in a format sparekit doesn't read, so it can't tell which \
+             worktrees its open chats use: none is offered for removal.",
+            crate::util::tilde(&db)
+        ));
+        h.unread.push(unread("cursor", "version", ""));
         return;
     }
     // The data of a chat may be large: it is only taken apart when it names a worktree.

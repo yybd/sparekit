@@ -711,6 +711,31 @@ fn an_open_cursor_chat_holds_its_worktree_and_an_archived_one_does_not() {
     assert!(r.scope.chat("cursor").unwrap().state == "unreadable" && !find(&r, &archived).removable);
 }
 
+/// An older Cursor kept its chats without the list sparekit reads. Chats it can't place may
+/// work anywhere; a Cursor with no chat at all says nothing.
+#[test]
+fn chats_of_a_cursor_sparekit_does_not_read_keep_every_worktree() {
+    let mut f = fx();
+    let wt = f.add("cu-old");
+    let home = f.tmp.path().join("cursor");
+    let dir = home.join("User/globalStorage");
+    fs::create_dir_all(&dir).unwrap();
+    let sql = |s: &str| {
+        let out = Command::new("sqlite3").arg(dir.join("state.vscdb")).arg(s).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    };
+    sql("create table cursorDiskKV (key text unique on conflict replace, value blob);");
+    f.cfg.cursor_dir = Some(home);
+    let r = f.scan();
+    assert_eq!(r.scope.chat("cursor").unwrap().state, "read");
+    assert!(find(&r, &wt).removable, "{:?}", find(&r, &wt).blockers);
+
+    sql("insert into cursorDiskKV values ('composerData:a', cast('{}' as blob));");
+    let r = f.scan();
+    assert_eq!(r.scope.chat("cursor").unwrap().state, "unreadable");
+    assert!(!find(&r, &wt).removable);
+}
+
 #[test]
 fn everyone_who_depends_on_a_worktree_is_named_and_done_is_told_from_working() {
     let mut f = fx();
