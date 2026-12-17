@@ -66,6 +66,27 @@ pub fn processes() -> Result<Vec<(i32, String)>, String> {
         .collect())
 }
 
+/// What a command prints, or None when it can't run, fails, or takes longer than `limit`
+/// (it is then ended).
+pub fn output_within(cmd: &mut std::process::Command, limit: std::time::Duration) -> Option<String> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = tx.send(out.read_to_end(&mut b).ok().map(|_| b));
+    });
+    let Ok(b) = rx.recv_timeout(limit) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    };
+    let ok = child.wait().ok()?.success();
+    b.filter(|_| ok).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
 /// The program alone, out of `ps`'s `comm`. A process can name itself anything, and some put
 /// their whole command line there, secrets included. So a path counts whole only when such
 /// a file exists (paths hold spaces); otherwise only the first word does.
@@ -173,6 +194,17 @@ pub fn id_for(p: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_command_that_never_ends_is_given_up_on() {
+        use std::process::Command;
+        use std::time::{Duration, Instant};
+        assert_eq!(super::output_within(Command::new("echo").arg("hi"), Duration::from_secs(10)).as_deref(), Some("hi\n"));
+        assert_eq!(super::output_within(&mut Command::new("false"), Duration::from_secs(10)), None);
+        let t = Instant::now();
+        assert_eq!(super::output_within(Command::new("sleep").arg("60"), Duration::from_millis(200)), None);
+        assert!(t.elapsed() < Duration::from_secs(20));
+    }
+
     #[test]
     fn iso_known_dates() {
         assert_eq!(super::iso(0), "1970-01-01T00:00:00Z");

@@ -21,12 +21,13 @@ pub fn frees_en(size: Option<u64>, frees: Option<u64>) -> String {
 }
 
 /// How many local snapshots Time Machine keeps on the data volume; 0 when it can't say.
+/// `tmutil` waits for a system service and has been seen waiting for good, so it gets a
+/// limit: this is a remark under the total, and no scan should stop for it.
 fn local_snapshots() -> usize {
-    std::process::Command::new("tmutil")
-        .args(["listlocalsnapshots", "/System/Volumes/Data"])
-        .output()
-        .map(|o| {
-            let s = String::from_utf8_lossy(&o.stdout);
+    let mut c = std::process::Command::new("tmutil");
+    c.args(["listlocalsnapshots", "/System/Volumes/Data"]);
+    crate::util::output_within(&mut c, std::time::Duration::from_secs(10))
+        .map(|s| {
             s.lines().filter(|l| l.trim_start().starts_with("com.apple.TimeMachine.")).count()
         })
         .unwrap_or(0)
