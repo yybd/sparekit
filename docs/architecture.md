@@ -38,7 +38,8 @@ It holds four things, and nothing else:
    `ENGINE_ANSWERS`): is a program using it now (a file open in it), is it on the user's
    "always keep" list, does a claim hold it, and how much does removing it really free.
    They are asked whatever the provider, in one place (`evidence::ask_use`, the passes in
-   `scan`).
+   `scan`). Which apply depends only on the action (`Action::engine_asks`): of a process,
+   which has no files to be open, claimed or freed, the core asks only "always keep".
 3. **The verdict** (`evidence`): one function gathers the answers by the provider's
    declaration and decides. A resource may go only when every question was read and found
    nothing. It knows no resource. A test build stops when the verdict and the evidence
@@ -51,7 +52,9 @@ It holds four things, and nothing else:
 
 ### Providers
 
-A provider finds resources and is the authority on them (`provider::ALL`, one file each).
+A provider finds resources and is the authority on them (`provider::ALL`, one file each):
+caches and build output, AI models and agents' data, agents' scratch folders, simulators,
+emulators and VMs, the build folders of worktrees, and running processes.
 For each kind it finds, it declares:
 
 - its **name** and its **action**;
@@ -179,9 +182,12 @@ One word for each thing, in code, documents and the page.
 
 So that this page says what is, not what will be:
 
-- **Processes and worktrees are not providers yet.** `procs.rs` and `classify.rs` judge
-  them; their kinds are declared in `provider::BUILT_IN`. A worktree's questions and the
-  facts answering them are in `evidence::question`, not in a declaration.
+- **The worktree is declared, not yet found, as a provider.** `worktrees.rs` declares its
+  kind, its questions and the facts that answer each, in the format of every provider, and
+  its evidence set reads that declaration. But the engine's own pass (`discover`,
+  `classify`) still finds and judges worktrees, into a structure of their own, so that
+  provider runs nothing and isn't in `provider::ALL`. Its facts are still worded with the
+  core's.
 - The worktree transaction is not a `Method` yet.
 - **Three structures, not one**: `Item`, `Worktree` and `AgentSession`.
 - **A contract test kit**: every provider run on fixtures of its own, every declared
