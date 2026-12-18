@@ -45,6 +45,8 @@ pub mod web;
 pub mod words;
 mod worktree_builds;
 mod worktrees;
+#[cfg(test)]
+mod contract;
 
 pub use config::Config;
 pub use items::{fact_en, kind_en, method_en};

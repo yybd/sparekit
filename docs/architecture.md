@@ -157,6 +157,7 @@ this machine, whether sparekit is connected to it, and how to connect it; a line
 | What a provider looked at | the `Source`s it adds | shown the same way on the page and in the CLI |
 | How a holder is told and asked | its file in `holders/` | `a_list_that_is_not_there_is_absent_and_one_that_is_broken_is_unreadable` |
 | MCP clients | `interfaces/mcp.rs`, `CLIENTS` | |
+| Every declared fact, kind, question and source in all ten languages; no retired word | | `contract.rs` |
 
 ## Words
 
@@ -190,8 +191,9 @@ So that this page says what is, not what will be:
   core's.
 - The worktree transaction is not a `Method` yet.
 - **Three structures, not one**: `Item`, `Worktree` and `AgentSession`.
-- **A contract test kit**: every provider run on fixtures of its own, every declared
-  question answered, every declared fact said somewhere.
-- **A words check**: a test that fails when a word retired above comes back.
+- **The contract is checked from the declarations** (`contract.rs`): every declared fact,
+  kind, question and source in all ten languages, and the retired words kept out of the
+  code and the documents. Running every provider on fixtures is still each provider's own
+  tests, not one kit.
 - Names that still say "agent" where the word is holder (the `agent-temp` kind,
   `AgentDir`), and the report's `Item`, which is a resource.

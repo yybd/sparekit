@@ -1,104 +1,92 @@
-# Providers, agents and claims
+# Providers, holders and claims: the formats
 
-> The shape of the whole and the words are in [architecture.md](architecture.md), which is
-> current. This page predates holders, interfaces, actions and declared answers, and is
-> rewritten as stage 3 ends.
+The formats in detail. How the parts fit, and the words, are in
+[architecture.md](architecture.md); the safety rules are in
+[design.md](design.md#safety-rules--every-module-keeps-them).
 
-How sparekit is extended, and what an extension can't do. The code is
-`crates/sparekit-core/src/provider.rs`, `agents/` and `claims.rs`.
+## A provider
 
-```
-   CLI      MCP      app
-      \      |      /
-       the scan report (version 3)
-             |
-   engine: safety rules · verdict · asking · removing · log and restore
-             |
-   +---------+-------------+---------------+------------+
- providers      agents         claims          platform
- a file a       a file an      a file a tool   every question
- family         agent          writes          asked of macOS
-```
-
-## The rule under all of it
-
-**What is added outside the engine can make sparekit know more. Only the engine
-decides, and only the engine removes.** A provider hands back items with facts. An
-agent's file hands back what its records say. A claim says "keep". None of them carries
-out a removal, and none can say "this is free".
-
-## Resource providers
-
-One for each family of things that take disk space, listed in `provider::ALL`.
+A file with one `Provider` (`provider.rs`), and a line in `provider::ALL`, in the order
+they run.
 
 | Field | What it says |
 |---|---|
 | `id` | Its name |
-| `kinds` | Every kind of item it may find. Each is explained in `items::KINDS` |
-| `needs` | Whose results it reads: `worktrees`, or another provider. It runs after them, and not at all when one of them is off |
+| `kinds` | Every kind it may find: each a `Kind` (below) |
+| `words` | Its facts in English, by code. `{name}` is the fact's value of that name |
+| `answers` | For each question its kinds ask, every fact that may answer it |
+| `needs` | Whose results it reads: `worktrees`, or another provider's id. It runs after them, and not at all when one of them is off |
 | `on` | The part of the scan the user can turn off |
-| `removes` | False: everything it finds is shown and nothing is removed |
-| `discover` | What it finds, with the folder to measure |
-| `find` | One item as it is now, for the recheck before a removal |
+| `discover` | What it finds, each with the folder to measure, and the `Source`s it looked at |
+| `find` | One resource as it is now, for the look again before it is removed. None when it is gone |
 
-What the engine holds every provider to, whatever its code says:
+### A kind
 
-- **A kind it didn't declare is shown, never removed.**
-- **A new provider starts with `removes: false`.** Moving it to removing is a change
-  of its own, with the owner's word.
-- How something is removed is one of the engine's closed list (`Method`). A provider
-  names one. It never runs it.
-- After every provider come the engine's passes: the user's "always keep", claims
-  from outside, sizes, what removing really frees, and the recheck before removing.
-
-### Against the two hard cases
-
-The interface was written against the two families that are hardest to fit, not the
-easiest.
-
-**Worktrees** are not a provider yet. A worktree is a structure of its own (branch,
-commits, sessions, copies of ignored files), and its removal is a transaction: copy out,
-write the intent, `git worktree remove`, check what happened. That stays the engine's.
-Making worktrees a provider means `Item` and `Worktree` become one structure, which waits
-until the interface has held through other families (see "What waits").
-
-**Build folders of worktrees** are the case that needs another's result. They read
-what the engine concluded about each worktree (who holds it, since when, what couldn't
-be read) and nothing of how it got there. So the provider says `needs: ["worktrees"]`,
-and the engine gives it the judged worktrees. It doesn't run when worktrees aren't
-judged.
-
-What the interface doesn't express yet, and what was done instead:
-
-| Need | Today |
+| Field | What it says |
 |---|---|
-| Cheap facts first, costly checks only for what would otherwise go | Inside each provider (`classify` reads build folders only when nothing else keeps the worktree) |
-| A recheck that compares old and new | The engine compares fingerprints. A provider's `find` gets the old item |
-| A list of required checks for each kind, each with its own read state | Not yet. That is the evidence set (below) |
+| `id` | In codes and in the report: `build-dir` |
+| `name` | What one is called, in English. The page's words are `kind_` and the id |
+| `action` | One of the core's: `show`, `trash`, `vendor`, `stop`, `worktree` |
+| `asks` | The questions it asks of each, beyond the core's own |
 
-## Agents
+A kind is made with `show`, `trash`, `vendor` or `stop`. A kind that is shown asks nothing
+and hands out nothing removable, whatever its items say. **A new kind starts as show**;
+moving it to removing is a change of its own, with the owner's word.
 
-What sparekit knows about a coding agent is one file in `agents/` and a line in
-`agents::ALL`. Every part is optional: the programs it runs as, its app's names, where
-it makes worktrees, how its list of conversations is read, and how sparekit's MCP server
-is connected to it.
+### The questions
 
-**An agent's file says what it found, never what it means:**
+| Action | The core asks | A kind may ask |
+|---|---|---|
+| show | nothing | nothing |
+| trash, vendor | `use` (a file open in it), `keep`, `claims`, `worth` | `use`, `made_by`, `recent`, `needed`, `work`, `other` |
+| stop | `keep` | `use`, `recent`, `made_by` |
+| worktree | `processes`, `claims`, `keep` | `changes`, `sessions`, `desktop`, `chat`, `recent`, `git`, `files` |
 
-- `Absent`: it keeps no list on this machine.
-- `Unreadable`: a list is there and wasn't read. Every worktree stays.
-- `Read`: how many conversations, how many open, and the folder each open one works in.
+Every question a kind asks has its facts declared in `answers`. A fact the provider
+didn't declare stops a test build; in a release it is a question of its own (`other`),
+which keeps the resource. Why a shown kind is only shown is answered under `action`.
 
-That an open conversation holds its folder, and that an unread list keeps everything,
-are the engine's rules, the same for every agent. Texts in the ten languages take the
-agent's name (`{agent}`), so another agent adds no text. A test every agent with a list
-must pass: a list that isn't there is absent, and a broken one is unreadable, never an
-empty list that was read.
+### Words
 
-**Where knowing an agent frees something** is the engine's, by name, in `design.md`.
-Another such place needs the owner's word.
+Its facts and kinds in English are in its own file. The ten languages are in
+`lang/*.json`: `f_` and the code for a fact, `kind_` and the id for a kind, `s_` for a
+source. A test fails when any language lacks one.
 
-## Claims from outside
+### What it may not do
+
+- Remove anything, or say anything is free. It names a method; the core carries it out,
+  and only one its kind's action allows.
+- Find a kind it didn't declare: that is shown, never removed.
+- Ask less than the core's questions: they are asked of every resource whatever the
+  provider says.
+
+## A holder
+
+A file in `holders/` with one `Holder`, and a line in `holders::ALL`. Every part but the
+names is optional.
+
+| Field | What it says |
+|---|---|
+| `id`, `name` | `codex`, `Codex` |
+| `programs`, `packages`, `apps`, `is` | How to tell it among running processes |
+| `worktrees` | Where it makes worktrees, under the home folder |
+| `chats` | Its data folder, and how its list of conversations is read |
+| `data` | What it keeps on disk, for the list of agents' data |
+| `registry` | A registry of the worktrees its sessions hold |
+| `running` | Its sessions running now |
+| `scratch` | The folder its sessions make scratch folders in |
+| `idle` | Its sessions that aren't archived, running or not |
+
+**A holder's file says what it found, never what it means.** A list of conversations is
+`Absent` (it keeps none here), `Unreadable` (one is there and wasn't read: every worktree
+stays) or `Read` (how many, how many open, and the folder each open one works in). That an
+open conversation holds its folder, and that an unread list keeps everything, are the
+core's rules, the same for every holder. Texts in the ten languages take the holder's name
+(`{agent}`), so another holder adds no text. A test every holder with a list passes: a list
+that isn't there is absent, and a broken one is unreadable, never an empty list that was
+read.
+
+## A claim
 
 A tool sparekit doesn't know (a private agent, a nightly script, a company's own tool)
 says it is using a folder by writing a file into `claims/` in sparekit's state folder
@@ -117,8 +105,13 @@ says it is using a folder by writing a file into `claims/` in sparekit's state f
 - A claim that can't be read (not JSON, another version, no `by`, a path that isn't
   whole) may name anything: while it is there nothing with a place on disk is offered,
   and the scan names the file.
-- A claim written after the scan stops the removal at the recheck.
+- A claim written after the scan stops the removal at the look again.
 - Only `*.json` files are read: a note beside them is not a claim.
+
+## An MCP client
+
+A function in `interfaces/mcp.rs`, and a line in `CLIENTS`: whether the client is on this
+machine, whether sparekit's MCP server is connected to it, and how to connect it.
 
 ## The platform
 
@@ -127,34 +120,17 @@ space, the machine's id, a process's memory) is in `platform.rs`. Three more fil
 to the system directly, each a whole task that is the system's own: `list` and `size`
 (what a folder takes on disk), `memory`, and `trash`. A test fails when another file runs
 one of the system's programs. A tool that belongs to someone else (`git`, `xcrun simctl`,
-`rustup`) is run by the code that knows it. Nothing is generalised: a second system is a
-second file of the same questions, written when there is one.
+`rustup`) is run by the code that knows it. A second system is a second file of the same
+questions, written when there is one.
 
-## The evidence set of a worktree
+## The evidence set
 
-Before a worktree may go, a fixed list of questions is asked (`evidence.rs`): uncommitted
-changes, programs working in it, running Claude Code sessions, the desktop app's sessions,
-each agent's open conversations, claims, your "always keep", recent work, git (commits on
-no branch, a lock), and the files removing it would lose. Each one records where its answer
-came from and whether that source was read: `read`, `absent`, `off` (not looked at here,
-by settings), `skipped` (not needed: something else already keeps it) or `unread`.
+Every resource the core may remove or stop carries one: every question of its kind, where
+its answer came from, whether that was read (`read`, `absent`, `off` by settings, `skipped`
+because something else already keeps it, or `unread`), and what it found.
 
 - **It may go only when every question was read and found nothing.** The verdict and the
   set have to agree; a test build stops when they don't.
-- Every session that holds it is in the set, not only the one that worked last.
-- Every reason it stays belongs to one question. One that belongs to none is a question
-  of its own (`other`) and keeps it.
+- Of a worktree, every session that holds it is in the set, not only the one that worked
+  last, and `chat` is asked once for each holder whose list is read.
 - The page shows the whole set under "What was checked", and `sparekit explain` lists it.
-
-## What waits
-
-| What | Waits for |
-|---|---|
-| **An action and an evidence set for every kind.** A provider declares for each kind what it offers: show only, remove (to the Trash, by the vendor's tool, or the worktree transaction) or stop. The engine sets a floor of questions for each action, and the provider may add to it, never take from it. Show only has no questions and nothing of it can be removed. Moving a kind from showing to removing is one line in a declaration, and needs the owner's word. The support matrix is built from the declarations | The owner's word |
-| **What a provider looked at, in one shape.** Today `DeviceScope` has fields for each provider, read by code of its own in `scan` and the page: a new provider adds fields there. Each provider will return its sources (name, path, state, counts) and the page will show them all the same way | Stage 3 |
-| **A provider's words with the provider.** The English of every reason is in one central function and every kind in one central list; the ten languages' keys will be prefixed by provider | Stage 3 |
-| **Claude in the agent format.** It has three things the format has no place for: a registry of the worktrees its sessions hold, the sessions running now, and scratch folders. They will be optional parts of every agent's file, so another agent with any of them is a file too | Stage 3 |
-| **A contract test kit** every provider and every agent has to pass, like the one every conversation list passes today | Stage 3 |
-| Worktrees as a provider, and one structure for items and worktrees | The interface holding through the families above |
-| Docs for contributors and a support matrix built from the code | A first contributor |
-| A second platform | A machine that needs it |

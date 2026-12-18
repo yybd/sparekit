@@ -413,7 +413,7 @@ open but idle has no running process, and removing its worktree breaks it.
   that keeps chats without that list has chats sparekit can't place, which is a list that
   couldn't be read; one with no chat at all says nothing. The fields were read from the code
   of version 3.35.4 and its database, not yet from a chat that ran in a worktree.
-- **Since 2026-12-18 each agent is a file** in `agents/`, which says only whether its list
+- **Since 2026-12-18 each holder is a file** in `holders/`, which says only whether its list
   is absent, unreadable or read, and where its open conversations work. The rules above
   are the engine's, the same for every agent.
 - **More than one session on a worktree:** every open session that names it counts. The one
