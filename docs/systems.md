@@ -1,0 +1,91 @@
+# Other systems: the plan
+
+sparekit runs on macOS only. This is the plan for Linux and Windows: what is shared, what
+each needs, in what order, and what has to be true before anything is removed there.
+[linux.md](linux.md) and [windows.md](windows.md) hold each system's table.
+
+**Nothing here is built except step 0.** Rows marked *check* are assumptions to verify on a
+real machine first; rows marked *seen* were looked at on one (an Ubuntu 24.04 arm64
+container, and a Windows 11 ARM64 virtual machine).
+
+## What carries over, and what doesn't
+
+The core's four parts carry over as they are: the closed lists, the four questions, the
+verdict, and removing by method. So do the git logic, the page, the MCP protocol, the scan
+file and the log.
+
+What doesn't is in three places, and only these:
+
+1. **The platform** (`platform/`): every question asked of the system: 26 answers.
+2. **Places**: where each provider and holder looks (a cache's folder, the Trash, an
+   agent's folder). Today they are written where they are used.
+3. **Words**: texts that name the Trash, the Finder or Xcode.
+
+## Step 0: the system is asked from one folder (done)
+
+No file outside `platform/` names a system, calls one or runs one of its programs; a test
+fails when one does. So the compiler lists what a system hasn't answered:
+
+```bash
+cargo check -p sparekit-core --target aarch64-pc-windows-msvc
+```
+
+Before this step that printed 50 errors in 11 files. Now every error is a missing answer in
+`platform`, and the list is the work.
+
+## The shared steps, in order
+
+Each is done on macOS first, with no change in what a scan says, and is needed by both
+systems.
+
+| # | Step | Why it comes first |
+|---|---|---|
+| S1 | **Answers as values, not as a program's text.** `ps(columns)` and `open_files` return what `ps` and `lsof` print, and five callers parse it. They become `processes() -> Vec<Process>` (pid, parent, user, start time, CPU time, terminal, the program's path, its arguments) and `open() -> Vec<Open>` (pid, program, working folder or file). The same for `listening` and `services`. macOS keeps parsing `ps` and `lsof`, inside `platform`. | Linux has no `lsof` by default (*seen*) and its `ps` cuts a program's name to 15 characters; Windows has neither. A second system can't print another system's text. |
+| S2 | **One form for a path.** `platform::same(a, b)` and `platform::inside(child, parent)` replace `starts_with` on paths and text searches such as `"/.claude/worktrees/"`. On macOS and Linux they are what they are today. | On Windows `canonicalize` gives `\\?\C:\…`, git prints `C:/…`, and case doesn't count. **A missed match means a folder in use looks free.** |
+| S3 | **Places in one table.** `platform::places(home)` gives the Trash, the state folder, each cache's folder, each agent's folder, the Android SDK. Providers and holders ask it. | 43 lines name a folder under the home folder today. |
+| S4 | **SQLite linked in** (`rusqlite`, bundled), in place of the `sqlite3` program. | Neither Linux (*seen*) nor Windows has the program by default. One way to read on all three is one way to test. Adds a dependency: the owner's decision. |
+| S5 | **Words by system.** The scan says which system it ran on; the page picks "Trash" or "Recycle Bin", and hides what a system doesn't have rather than saying it couldn't be read. | |
+| S6 | **A second made-up machine.** `tests/providers.rs` builds one machine laid out as a Mac. It gets a second layout for each system, built from the places table. | The only way to try every provider on a system no one has scanned yet. |
+| S7 | **CI on three systems.** The repo is public, so GitHub's Linux, Windows and macOS runners are free. Every workflow still has `concurrency` and a time limit. | |
+
+## The gate: scan first, remove last
+
+On a new system the order is fixed, and each step waits for the one before on a real
+machine, not only in tests:
+
+1. **`scan` only.** `remove`, `stop`, `restore` and `run-policy` refuse, and say why.
+2. **Who works inside a folder** passes its tests there, and a scan on a real machine is
+   compared by hand with what the system's own tools say (sizes, processes, open folders).
+3. **Kinds that come back by themselves** (build output, caches), to the system's trash.
+4. **Worktrees**, last.
+
+The rule that already holds on macOS decides the rest: when a check can't run, nothing is
+removable.
+
+## Order between the systems
+
+Linux first. It shares `unix.rs` with macOS (a file's numbers, links, modes, signals), its
+answers are files under `/proc`, and its first user is a machine no one sits at, which is
+what `run-policy` was built for. Windows needs everything Linux needs, and then the three
+hard parts of its own: who works inside a folder, paths, and the Recycle Bin.
+
+| Stage | What | Ends when |
+|---|---|---|
+| 1 | S1, S2, S3 on macOS | the suite passes and a real scan says what it said before |
+| 2 | Linux answers ([linux.md](linux.md)), scan only | a real scan on a Linux machine, compared by hand |
+| 3 | S4, S5, S6, S7 | CI green on macOS and Linux |
+| 4 | Linux removes: build output and caches, then worktrees; `run-policy` | removals and restores on a real machine, on throwaway repos |
+| 5 | Windows answers ([windows.md](windows.md)), scan only | as stage 2 |
+| 6 | Windows removes | as stage 4 |
+| 7 | The app on each system | |
+
+## Decisions that are the owner's
+
+- **Two dependencies**: `rusqlite` (bundled SQLite; all systems) and `windows-sys` (Windows
+  only). The core has three today (`serde`, `serde_json`, `libc`).
+- **A machine with no trash** (a Linux server): keep everything that would go to the Trash
+  (what the existing rule does), or give sparekit a holding folder of its own that it
+  empties after some days. The second is a new way to delete, and needs its own design.
+- **Stopping a process on Windows.** There is no way to ask a program without a window to
+  end: the only call ends it at once, which sparekit never does. Proposed: `stop` stays off
+  on Windows.

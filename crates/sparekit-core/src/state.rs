@@ -3,7 +3,7 @@
 use crate::model::ScanReport;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use crate::platform::only_mine;
 use std::path::{Path, PathBuf};
 
 /// The version of a line of `log.jsonl`. A line without one is from before lines had it, and
@@ -60,10 +60,9 @@ impl State {
         let dst = self.dir.join(name);
         // Made closed, rather than closed after it was written.
         let _ = fs::remove_file(&tmp);
-        OpenOptions::new()
+        mine()
             .create_new(true)
             .write(true)
-            .mode(0o600)
             .open(&tmp)
             .and_then(|mut f| f.write_all(text.as_bytes()))
             .map_err(|e| format!("can't write {}: {e}", tmp.display()))?;
@@ -116,10 +115,9 @@ impl State {
             o.insert("v".into(), LOG_VERSION.into());
         }
         let f = self.dir.join("log.jsonl");
-        let mut file = OpenOptions::new()
+        let mut file = mine()
             .create(true)
             .append(true)
-            .mode(0o600)
             .open(&f)
             .map_err(|e| format!("can't open {}: {e}", f.display()))?;
         writeln!(file, "{entry}").map_err(|e| format!("can't write {}: {e}", f.display()))?;
@@ -131,11 +129,10 @@ impl State {
     pub fn try_lock(&self) -> Result<Lock, String> {
         self.ensure()?;
         let f = self.dir.join("lock");
-        let file = OpenOptions::new()
+        let file = mine()
             .create(true)
             .truncate(false)
             .write(true)
-            .mode(0o600)
             .open(&f)
             .map_err(|e| format!("can't open {}: {e}", f.display()))?;
         match file.try_lock() {
@@ -148,18 +145,17 @@ impl State {
     }
 }
 
-/// Take away everyone else's access, and never add any. Links aren't followed.
-fn only_mine(p: &Path, mode: u32) {
-    let Ok(m) = fs::symlink_metadata(p) else { return };
-    let now = m.permissions().mode() & 0o777;
-    if !m.is_symlink() && now & !mode != 0 {
-        let _ = fs::set_permissions(p, fs::Permissions::from_mode(now & mode));
-    }
+/// A file made closed to everyone else, rather than closed after it was written.
+fn mine() -> OpenOptions {
+    let mut o = OpenOptions::new();
+    crate::platform::private(&mut o);
+    o
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn nobody_else_can_read_the_state_folder() {

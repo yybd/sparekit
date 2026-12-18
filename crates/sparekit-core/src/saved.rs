@@ -2,7 +2,7 @@
 //! folder before the worktree is removed, so `restore` can put them back.
 
 use std::fs;
-use std::os::unix::fs::symlink;
+use crate::platform::symlink;
 use std::path::{Path, PathBuf};
 
 /// Copy `paths` (relative to `root`) into a new folder under `<state>/saved/`.

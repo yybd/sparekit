@@ -167,7 +167,7 @@ fn main() -> ExitCode {
         Cmd::Rules => print_rules(&cfg),
         Cmd::RunPolicy { dry_run, json } => {
             let path = sparekit_core::policy::path(&cfg);
-            let run = match sparekit_core::policy::run(&cfg, &path, 0, dry_run) {
+            let run = match sparekit_core::policy::run(&cfg, &path, sparekit_core::policy::ADMIN, dry_run) {
                 Ok(r) => r,
                 Err(e) => return fail(&format!("nothing removed by policy: {e}")),
             };

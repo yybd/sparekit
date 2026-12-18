@@ -1,8 +1,9 @@
 # What Windows needs
 
-sparekit is macOS only today. This is the list of what would have to change, from reading
-the code; **nothing here was built or tried on a Windows machine.** Rows marked *check* are
-assumptions to verify there first.
+The plan and its order, and the steps shared with Linux, are in [systems.md](systems.md).
+This is Windows's table. **Nothing here was built**; rows marked *check* are assumptions to
+verify on a Windows machine first, and *seen* was looked at on a Windows 11 ARM64 virtual
+machine.
 
 The git logic, the classification rules, the page, the MCP protocol, the scan file and the
 log carry over. What doesn't is everything that asks the operating system something.
@@ -80,17 +81,56 @@ The tests use `sleep`, `touch`, `/bin/sh` and Unix file modes to build their cas
 needs a Windows form, and the suite has to run on a Windows machine: on this public repo,
 GitHub's Windows runners are free.
 
+## What the compiler lists
+
+`cargo check -p sparekit-core --target aarch64-pc-windows-msvc` fails on these, and only
+these: the answers `platform` has for macOS and not for Windows.
+
+| Answer | On Windows |
+|---|---|
+| `meta` | `GetFileInformationByHandle`: volume serial number, file index, number of links; allocated bytes from `GetCompressedFileSizeW`. `owner` and `others_write` become one question, "is this the administrators' file, that no one else may write", answered from the owner and the access list |
+| `list_in_full` | `FindFirstFileExW` with `FindExInfoBasic` gives names, sizes and times in one pass; file index and links still need a handle each, so: none at first |
+| `private_bytes` | none: NTFS shares no blocks between files. ReFS (Dev Drive) clones do (*check*) |
+| `disk_bytes` | `GetDiskFreeSpaceExW` |
+| `processes`, `open` (after S1) | see "who works inside a folder" above; the list itself from `CreateToolhelp32Snapshot` |
+| `listening` | `GetExtendedTcpTable` |
+| `services` | a process the service manager started: `EnumServicesStatusExW` gives their pids |
+| `pid_alive` | `OpenProcess` and `GetExitCodeProcess`; "access denied" means alive |
+| `ask_to_end` | none: see the decision in [systems.md](systems.md) |
+| `memory(pid)` | `GetProcessMemoryInfo`: working set, and private bytes less it |
+| `memory_now` | `GlobalMemoryStatusEx` and `GetPerformanceInfo` |
+| `uid`, `ADMIN` | the user's SID, and the Administrators group's |
+| `computer` | `MachineGuid` in the registry |
+| `os_version` | `RtlGetVersion` |
+| `symlink` | `symlink_file` / `symlink_dir`; Developer Mode is off by default (*seen*), and then it fails: the worktree is kept |
+| `private`, `only_mine` | nothing to do when the state folder is under `%LOCALAPPDATA%`, which only the user reads (*check*) |
+| `path_of` | a `file:///C:/…` address, as UTF-8 |
+| `state_dir` | `%LOCALAPPDATA%\sparekit` |
+| `sqlite_rows` | not part of Windows (*seen*): S4 |
+| `plist`, `local_snapshots` | not asked |
+| `alert`, `show` | `TaskDialogIndirect`; `explorer` |
+
+## Seen on the test machine
+
+- Long paths are off (`LongPathsEnabled` is 0): `\\?\` paths are needed from the start.
+- No C++ build tools: Rust's Windows target needs Visual Studio's Build Tools to link.
+  Checking that the code compiles works from a Mac, with the target added; running the
+  tests doesn't.
+- `winget` is there; `sqlite3` and Git are not.
+- Claude Code's folder is `%USERPROFILE%\.claude`, as on macOS.
+
 ## Order
 
-1. Put the calls above behind one `platform` module with a macOS implementation, and no
-   change in behaviour. Worth doing even if Windows never comes.
-2. Paths to one form, with tests.
+Step 1 of the first version of this page, one `platform` module, is done. The rest:
+
+1. The shared steps S1 to S3 in [systems.md](systems.md).
+2. Paths to one form (S2), with tests on Windows.
 3. Who works inside a folder, with tests. **Until it passes, `remove` refuses on Windows**
    and only `scan` ships.
-4. Sizes, free space, processes, SQLite.
+4. The answers in the table above.
 5. Agent worktrees first, then build folders and the Recycle Bin, then Android, caches and
    WSL disks.
 6. The app's installer and its notification-area icon.
 
 WSL is a separate question: agents that run inside it keep their worktrees in the Linux
-disk, where the Linux build of the core would have to run.
+disk, where the Linux build of the core runs ([linux.md](linux.md)).

@@ -1,0 +1,124 @@
+//! Everything sparekit asks of the system it runs on, and nothing else: no file outside
+//! this folder names a system, calls one, or runs one of its programs. Nothing here decides
+//! anything.
+//!
+//! - `unix`: what macOS and Linux answer the same way.
+//! - `macos`, `macos_files`: the rest, as macOS answers it. All of sparekit runs there.
+//! - `linux`: only what was already written for it. What it doesn't answer yet, the
+//!   compiler lists: `cargo check --target <a Linux target>`.
+//!
+//! A system with no file here doesn't build, and that is the list of what it needs. A tool
+//! that belongs to someone else (`git`, `xcrun simctl`, `rustup`) is not the system: it is
+//! run by the code that knows it. A test below holds the line.
+//!
+//! The questions, each answered once per system:
+//!
+//! | Question | Answer |
+//! |---|---|
+//! | A file's numbers | `meta` |
+//! | Everything in a folder, in one call | `list_in_full` (None: read one by one) |
+//! | The bytes of a file no other file shares | `private_bytes` |
+//! | Free and full size of a volume | `disk_bytes` |
+//! | Every process; the files and folders they hold; who listens; the system's services | `ps`, `open_files`, `listening`, `services` |
+//! | Is a process there; ask it to end; its memory | `pid_alive`, `ask_to_end`, `memory` |
+//! | The machine's memory | `memory_now` |
+//! | This user, this computer, this system's version | `uid`, `ADMIN`, `computer`, `os_version` |
+//! | A link; a file only its owner reads; a path from bytes | `symlink`, `private`, `only_mine`, `path_of` |
+//! | Where sparekit keeps its files | `state_dir` |
+//! | Ask the person; show a folder | `alert`, `show` |
+//! | Rows of a database file; a value of a property list; local snapshots | `sqlite_rows`, `plist`, `local_snapshots` |
+
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+pub use unix::*;
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+mod macos_files;
+#[cfg(target_os = "macos")]
+pub use {macos::*, macos_files::*};
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::*;
+
+/// What the system keeps about a file.
+pub struct Meta {
+    /// The volume, and the file on it: together, which file this is.
+    pub dev: u64,
+    pub ino: u64,
+    /// How many names it has.
+    pub links: u64,
+    /// Allocated bytes.
+    pub bytes: u64,
+    /// Seconds since 1970; None before it.
+    pub modified: Option<u64>,
+    pub read: Option<u64>,
+    /// When its name, its place or what the system keeps about it last changed.
+    pub changed: i64,
+    pub owner: u32,
+    /// Someone other than its owner may write it.
+    pub others_write: bool,
+}
+
+/// A process's memory: what it holds in RAM now, and the rest of its footprint, which macOS
+/// has compressed or put in swap. Ending it gives back the first as RAM; the second only
+/// shrinks the compressor and the swap. Zero when the process can't be read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mem {
+    pub ram: u64,
+    pub swapped: u64,
+}
+
+impl std::ops::Add for Mem {
+    type Output = Mem;
+    fn add(self, o: Mem) -> Mem {
+        Mem { ram: self.ram + o.ram, swapped: self.swapped + o.swapped }
+    }
+}
+
+impl std::iter::Sum for Mem {
+    fn sum<I: Iterator<Item = Mem>>(it: I) -> Mem {
+        it.fold(Mem::default(), |a, b| a + b)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The system is asked from this folder only: its programs, its calls, and anything that
+    /// differs between systems. A second system has one place to be written in, and the
+    /// compiler lists what it hasn't answered.
+    #[test]
+    fn the_system_is_asked_from_one_place() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let programs = ["ps", "lsof", "plutil", "tmutil", "sw_vers", "launchctl", "sqlite3", "osascript", "open", "/usr/bin/osascript", "/usr/bin/open"];
+        let calls = ["libc::", "std::os::unix", "std::os::windows", "cfg(target_os", "cfg(unix", "cfg(windows", "cfg(not(target_os"];
+        let mut files = vec![];
+        let mut dirs = vec![src.clone()];
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() { dirs.push(p) } else if p.extension().is_some_and(|x| x == "rs") { files.push(p) }
+            }
+        }
+        assert!(files.len() > 30);
+        for f in files {
+            let name = f.strip_prefix(&src).unwrap().to_string_lossy().into_owned();
+            let text = std::fs::read_to_string(&f).unwrap();
+            // What a file's own tests do to set a scene is not the engine asking the system.
+            let code = text.split("#[cfg(test)]").next().unwrap().split("#[cfg(all(test").next().unwrap();
+            if name.starts_with("platform/") {
+                continue;
+            }
+            for p in programs {
+                assert!(!code.contains(&format!("Command::new(\"{p}\")")), "{name} runs `{p}`: ask through `platform`");
+            }
+            for c in calls {
+                assert!(!code.contains(c), "{name} has `{c}`: what differs between systems goes in `platform`");
+            }
+        }
+    }
+}

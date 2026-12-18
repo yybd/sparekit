@@ -237,7 +237,6 @@ pub(crate) fn missing(p: &Path) -> bool {
 
 /// The folder a `file://` address names.
 pub(crate) fn file_uri(s: &str) -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStringExt;
     let b = s.strip_prefix("file://")?.as_bytes();
     let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
     while i < b.len() {
@@ -245,7 +244,7 @@ pub(crate) fn file_uri(s: &str) -> Option<PathBuf> {
         out.push(hex.unwrap_or(b[i]));
         i += if hex.is_some() { 3 } else { 1 };
     }
-    (out.first() == Some(&b'/')).then(|| PathBuf::from(std::ffi::OsString::from_vec(out)))
+    (out.first() == Some(&b'/')).then(|| crate::platform::path_of(out))
 }
 
 #[cfg(test)]

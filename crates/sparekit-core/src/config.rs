@@ -120,7 +120,7 @@ impl Config {
         let home = home();
         let state_dir = std::env::var_os("SPAREKIT_STATE_DIR")
             .map(PathBuf::from)
-            .unwrap_or_else(|| default_state_dir(&home));
+            .unwrap_or_else(|| crate::platform::state_dir(&home));
         let mut cfg = Self {
             state_dir,
             claude_desktop_dir: Some(home.join("Library/Application Support/Claude")),
@@ -357,15 +357,3 @@ pub(crate) fn home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
-#[cfg(target_os = "macos")]
-fn default_state_dir(home: &std::path::Path) -> PathBuf {
-    home.join("Library/Application Support/sparekit")
-}
-
-#[cfg(not(target_os = "macos"))]
-fn default_state_dir(home: &std::path::Path) -> PathBuf {
-    std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".local/state"))
-        .join("sparekit")
-}

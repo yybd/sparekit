@@ -105,7 +105,9 @@ crate), and the MCP server (the `sparekit-mcp` crate). Which MCP clients there a
 each is connected, is in `interfaces/mcp.rs`. That a program is an MCP client says nothing
 about whether it is a holder, and the other way round.
 
-Beside the four parts, **the platform** (`platform.rs`) is every question asked of macOS.
+Beside the four parts, **the platform** (`platform/`) is every question asked of the system:
+no file outside it names a system, calls one or runs one of its programs. Today it answers
+for macOS. The plan for Linux and Windows is in [systems.md](systems.md).
 
 ## One structure for every resource
 

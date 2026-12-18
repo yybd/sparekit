@@ -6,7 +6,6 @@ use crate::config::Config;
 use crate::list::{list, Entry};
 use crate::state::State;
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -71,47 +70,6 @@ pub struct Tree {
     pub frees: bool,
 }
 
-/// The bytes of one file that no other file shares: what deleting only this file gives
-/// back. APFS clones share blocks until one of them changes.
-#[cfg(target_os = "macos")]
-fn private_bytes(p: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-    #[repr(C, packed(4))]
-    struct Reply {
-        len: u32,
-        bytes: i64,
-    }
-    let path = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
-    let mut want = libc::attrlist {
-        bitmapcount: libc::ATTR_BIT_MAP_COUNT,
-        reserved: 0,
-        commonattr: 0,
-        volattr: 0,
-        dirattr: 0,
-        fileattr: 0,
-        forkattr: libc::ATTR_CMNEXT_PRIVATESIZE,
-    };
-    let mut got = Reply { len: 0, bytes: 0 };
-    let size = std::mem::size_of::<Reply>();
-    // SAFETY: both structs outlive the call, and the kernel writes at most `size` bytes.
-    let r = unsafe {
-        libc::getattrlist(
-            path.as_ptr(),
-            (&raw mut want).cast(),
-            (&raw mut got).cast(),
-            size,
-            libc::FSOPT_NOFOLLOW | libc::FSOPT_ATTR_CMN_EXTENDED,
-        )
-    };
-    let (len, bytes) = (got.len, got.bytes);
-    if r != 0 || len as usize != size { None } else { u64::try_from(bytes).ok() }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn private_bytes(_: &Path) -> Option<u64> {
-    None
-}
-
 /// Adds up what deleting a tree is sure to free. It is a lower bound: blocks that only
 /// files inside the tree share would be freed too, but can't be told apart from blocks
 /// shared with files elsewhere.
@@ -139,7 +97,7 @@ impl Frees {
             }
             return;
         }
-        let private = match m.private.or_else(|| private_bytes(&path())) {
+        let private = match m.private.or_else(|| crate::platform::private_bytes(&path())) {
             Some(n) => {
                 self.answered = true;
                 n.min(blocks)
@@ -167,7 +125,8 @@ impl Frees {
 pub fn measure(root: &Path, want_frees: bool) -> Measured {
     let Ok(meta) = fs::symlink_metadata(root) else { return Measured::default() };
     let mut frees = want_frees.then(Frees::default);
-    let dev = meta.dev();
+    let at = crate::platform::meta(&meta);
+    let dev = at.dev;
     if let Some(f) = &mut frees {
         let file = Entry {
             name: Default::default(),
@@ -175,9 +134,9 @@ pub fn measure(root: &Path, want_frees: bool) -> Measured {
             is_file: meta.is_file(),
             mount: false,
             dev,
-            ino: meta.ino(),
-            links: meta.nlink(),
-            bytes: meta.blocks() * 512,
+            ino: at.ino,
+            links: at.links,
+            bytes: at.bytes,
             modified: None,
             private: None,
         };
@@ -185,7 +144,7 @@ pub fn measure(root: &Path, want_frees: bool) -> Measured {
     }
     let mut seen = std::collections::HashSet::new();
     let mut buckets: HashMap<&'static str, u64> = HashMap::new();
-    let mut total = meta.blocks() * 512;
+    let mut total = at.bytes;
     *buckets.entry(OTHER).or_default() += total;
     let mut stack: Vec<(PathBuf, &'static str)> = if meta.is_dir() { vec![(root.to_path_buf(), OTHER)] } else { vec![] };
     while let Some((dir, bucket)) = stack.pop() {
@@ -308,7 +267,7 @@ pub fn allocated_capped(root: &Path, paths: &[String], limit: u64) -> Option<u64
     let mut stack: Vec<PathBuf> = paths.iter().map(|p| root.join(p)).collect();
     while let Some(p) = stack.pop() {
         let m = fs::symlink_metadata(&p).ok()?;
-        total += m.blocks() * 512;
+        total += crate::platform::meta(&m).bytes;
         if total > limit {
             return None;
         }

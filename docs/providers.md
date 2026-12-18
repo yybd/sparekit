@@ -116,12 +116,13 @@ machine, whether sparekit's MCP server is connected to it, and how to connect it
 ## The platform
 
 Every question asked of the system (`ps`, `lsof`, `plutil`, `tmutil`, the alert, free
-space, the machine's id, a process's memory) is in `platform.rs`. Three more files speak
-to the system directly, each a whole task that is the system's own: `list` and `size`
-(what a folder takes on disk), `memory`, and `trash`. A test fails when another file runs
-one of the system's programs. A tool that belongs to someone else (`git`, `xcrun simctl`,
-`rustup`) is run by the code that knows it. A second system is a second file of the same
-questions, written when there is one.
+space, the machine's id, a process's memory, a file's numbers, what a folder holds) is in
+`platform/`: `unix.rs` for what macOS and Linux answer the same way, `macos.rs` and
+`macos_files.rs` for the rest. No other file names a system, calls one or runs one of its
+programs, and a test fails when one does. A tool that belongs to someone else (`git`,
+`xcrun simctl`, `rustup`) is run by the code that knows it. A second system answers the
+same questions in its own file, and the compiler lists what it hasn't answered:
+[systems.md](systems.md).
 
 ## The evidence set
 

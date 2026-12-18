@@ -14,7 +14,6 @@ use crate::model::{Fact, Resource};
 use crate::util::id_for;
 use std::collections::HashSet;
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 pub const KIND: &str = "agent-temp";
@@ -41,7 +40,7 @@ fn newest(p: &Path) -> Option<u64> {
     let mut stack = vec![p.to_path_buf()];
     while let Some(d) = stack.pop() {
         let m = fs::symlink_metadata(&d).ok()?;
-        newest = newest.max(u64::try_from(m.mtime()).unwrap_or(0));
+        newest = newest.max(crate::platform::meta(&m).modified.unwrap_or(0));
         if !m.is_dir() {
             continue;
         }
@@ -60,7 +59,7 @@ fn newest(p: &Path) -> Option<u64> {
                 stack.push(e.path());
             } else {
                 let m = fs::symlink_metadata(e.path()).ok()?;
-                newest = newest.max(u64::try_from(m.mtime()).unwrap_or(0));
+                newest = newest.max(crate::platform::meta(&m).modified.unwrap_or(0));
             }
         }
     }

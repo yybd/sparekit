@@ -5,7 +5,6 @@ use crate::size::{measure_all, Tree};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io::ErrorKind;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -39,7 +38,7 @@ fn items(dir: &Path) -> std::io::Result<Vec<Key>> {
     Ok(all
         .flatten()
         .filter(|e| e.file_name() != ".DS_Store")
-        .filter_map(|e| e.metadata().ok().map(|m| (e.path(), m.ino(), m.ctime())))
+        .filter_map(|e| e.metadata().ok().map(|m| crate::platform::meta(&m)).map(|m| (e.path(), m.ino, m.changed)))
         .collect())
 }
 

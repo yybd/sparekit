@@ -1,12 +1,8 @@
-//! Everything sparekit asks of the system it runs on, in one place: today that is macOS.
-//! Nothing here decides anything. A second system is a second file of the same questions,
-//! and what the questions have in common is settled then, not before.
-//!
-//! Three more files speak to the system directly, each one whole task that is the system's
-//! own: `list` and `size` (what a folder takes on disk), `memory` (what is in use), and
-//! `trash`. A tool that belongs to someone else (`git`, `xcrun simctl`, `rustup`) is not the
-//! system: it is run by the code that knows it. A test below holds the line.
+//! macOS: what only it answers this way. Its programs (`ps`, `lsof`, `launchctl`, `plutil`,
+//! `tmutil`, `sw_vers`, `osascript`, `open`), and its calls for the disk, this computer and
+//! memory. What a folder holds, in bulk, is in `macos_files`.
 
+use super::Mem;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -117,21 +113,6 @@ pub fn disk_bytes(path: &Path) -> Option<(u64, u64)> {
     Some((s.f_bavail as u64 * s.f_bsize as u64, s.f_blocks as u64 * s.f_bsize as u64))
 }
 
-pub fn pid_alive(pid: i32) -> bool {
-    if pid <= 0 {
-        return false;
-    }
-    // SAFETY: signal 0 sends nothing; it only asks whether the pid is there.
-    let r = unsafe { libc::kill(pid, 0) };
-    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
-/// The user sparekit runs as.
-pub fn uid() -> u32 {
-    // SAFETY: getuid can't fail and touches no memory.
-    unsafe { libc::getuid() }
-}
-
 /// The 16 bytes that are this computer. None when the system won't say.
 pub fn computer() -> Option<[u8; 16]> {
     let mut id = [0u8; 16];
@@ -140,28 +121,7 @@ pub fn computer() -> Option<[u8; 16]> {
     (unsafe { libc::gethostuuid(id.as_mut_ptr(), &wait) } == 0 && id != [0u8; 16]).then_some(id)
 }
 
-/// A process's memory: what it holds in RAM now, and the rest of its footprint, which macOS
-/// has compressed or put in swap. Ending it gives back the first as RAM; the second only
-/// shrinks the compressor and the swap. Zero when the process can't be read.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Mem {
-    pub ram: u64,
-    pub swapped: u64,
-}
-
-impl std::ops::Add for Mem {
-    type Output = Mem;
-    fn add(self, o: Mem) -> Mem {
-        Mem { ram: self.ram + o.ram, swapped: self.swapped + o.swapped }
-    }
-}
-
-impl std::iter::Sum for Mem {
-    fn sum<I: Iterator<Item = Mem>>(it: I) -> Mem {
-        it.fold(Mem::default(), |a, b| a + b)
-    }
-}
-
+/// One process's memory. Zero when it can't be read.
 pub fn memory(pid: i32) -> Mem {
     // SAFETY: the struct is plain numbers, and the call fills it or fails.
     unsafe {
@@ -175,13 +135,6 @@ pub fn memory(pid: i32) -> Mem {
         let ram = r.ri_resident_size;
         Mem { ram, swapped: r.ri_phys_footprint.saturating_sub(ram) }
     }
-}
-
-/// Ask a process to end. It is asked, never killed: the caller has just seen that this pid,
-/// above 1, is the user's own and is the process it means.
-pub fn ask_to_end(pid: i32) {
-    // SAFETY: sends a signal to a pid the caller checked.
-    unsafe { libc::kill(pid, libc::SIGTERM) };
 }
 
 /// A system alert with two buttons; true only when the person pressed `yes`. The words go
@@ -202,37 +155,65 @@ pub fn show(folder: &Path) {
     let _ = Command::new("/usr/bin/open").arg(folder).status();
 }
 
-#[cfg(test)]
-mod tests {
-    /// The system's own programs are run from this file only, and its calls are made from
-    /// this file and the three named above: a second system has one place to be written in.
-    #[test]
-    fn the_system_is_asked_from_one_place() {
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let programs = ["ps", "lsof", "plutil", "tmutil", "sw_vers", "launchctl", "sqlite3", "osascript", "open", "/usr/bin/osascript", "/usr/bin/open"];
-        let calls = ["platform.rs", "list.rs", "size.rs", "memory.rs", "trash.rs"];
-        let mut files = vec![];
-        let mut dirs = vec![src.clone()];
-        while let Some(d) = dirs.pop() {
-            for e in std::fs::read_dir(d).unwrap().flatten() {
-                let p = e.path();
-                if p.is_dir() { dirs.push(p) } else if p.extension().is_some_and(|x| x == "rs") { files.push(p) }
-            }
-        }
-        assert!(files.len() > 30);
-        for f in files {
-            let name = f.strip_prefix(&src).unwrap().to_string_lossy().into_owned();
-            let text = std::fs::read_to_string(&f).unwrap();
-            // What a file's own tests do to set a scene is not the engine asking the system.
-            let code = text.split("#[cfg(test)]").next().unwrap();
-            if name != "platform.rs" {
-                for p in programs {
-                    assert!(!code.contains(&format!("Command::new(\"{p}\")")), "{name} runs `{p}`: ask through `platform`");
-                }
-            }
-            if !calls.contains(&name.as_str()) {
-                assert!(!code.contains("libc::"), "{name} calls the system directly: ask through `platform`");
-            }
-        }
+
+// ---- The machine's memory, from the kernel.
+
+use crate::memory::{split, vms, Memory, Pages};
+
+/// The machine's memory now. None when the kernel couldn't be asked.
+pub fn memory_now() -> Option<Memory> {
+    let total: u64 = sysctl(c"hw.memsize")?;
+    let mut m = split(total, page_size()?, &pages()?);
+    m.swap_used_bytes = sysctl::<libc::xsw_usage>(c"vm.swapusage").map_or(0, |s| s.xsu_used);
+    m.vms = ps("comm=").map(|l| vms(&l)).unwrap_or_default();
+    m.pressure = match sysctl::<i32>(c"kern.memorystatus_vm_pressure_level") {
+        Some(1) => "normal",
+        Some(2) => "warning",
+        Some(4) => "critical",
+        _ => "",
     }
+    .into();
+    Some(m)
+}
+
+/// One fixed-size value. `T` must be plain numbers: the kernel fills its bytes.
+fn sysctl<T: Copy>(name: &std::ffi::CStr) -> Option<T> {
+    let mut len = std::mem::size_of::<T>();
+    // SAFETY: the buffer is `len` bytes long, and is read only when all of it was filled.
+    unsafe {
+        let mut v = std::mem::MaybeUninit::<T>::zeroed();
+        let r = libc::sysctlbyname(name.as_ptr(), v.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0);
+        (r == 0 && len == std::mem::size_of::<T>()).then(|| v.assume_init())
+    }
+}
+
+fn page_size() -> Option<u64> {
+    // SAFETY: sysconf only reads a setting.
+    u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok().filter(|n| *n > 0)
+}
+
+fn pages() -> Option<Pages> {
+    use std::sync::OnceLock;
+    // Each mach_host_self call adds a reference to the port, so it is asked for once.
+    static HOST: OnceLock<libc::mach_port_t> = OnceLock::new();
+    #[allow(deprecated)] // libc points to the mach2 crate; one call isn't worth a dependency.
+    // SAFETY: the struct is plain numbers, and `count` says how long it is.
+    unsafe {
+        let host = *HOST.get_or_init(|| libc::mach_host_self());
+        let mut s: libc::vm_statistics64 = std::mem::zeroed();
+        let mut count = libc::HOST_VM_INFO64_COUNT;
+        let r = libc::host_statistics64(host, libc::HOST_VM_INFO64, (&raw mut s).cast(), &mut count);
+        (r == libc::KERN_SUCCESS).then(|| Pages {
+            wired: s.wire_count.into(),
+            compressor: s.compressor_page_count.into(),
+            internal: s.internal_page_count.into(),
+            external: s.external_page_count.into(),
+            purgeable: s.purgeable_count.into(),
+        })
+    }
+}
+
+/// Where sparekit keeps its own files, when nothing says otherwise.
+pub fn state_dir(home: &Path) -> std::path::PathBuf {
+    home.join("Library/Application Support/sparekit")
 }

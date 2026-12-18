@@ -12,7 +12,6 @@ use crate::model::{Fact, Resource, Source};
 use crate::util::{canon, id_for};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 fn f(code: &str) -> Fact {
@@ -144,7 +143,8 @@ fn last_used(p: &Path, depth: u32) -> Option<u64> {
         return None;
     }
     if !m.is_dir() {
-        return u64::try_from(m.atime().max(m.mtime())).ok();
+        let at = crate::platform::meta(&m);
+        return at.read.max(at.modified);
     }
     if depth == 0 {
         return None;

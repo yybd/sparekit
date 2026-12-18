@@ -30,17 +30,17 @@ pub struct Memory {
 
 /// Page counts, as the kernel reports them.
 #[derive(Default)]
-struct Pages {
-    wired: u64,
-    compressor: u64,
+pub(crate) struct Pages {
+    pub wired: u64,
+    pub compressor: u64,
     /// Programs' own memory, purgeable pages included.
-    internal: u64,
+    pub internal: u64,
     /// Pages backed by files.
-    external: u64,
-    purgeable: u64,
+    pub external: u64,
+    pub purgeable: u64,
 }
 
-fn split(total: u64, page: u64, p: &Pages) -> Memory {
+pub(crate) fn split(total: u64, page: u64, p: &Pages) -> Memory {
     let compressed = (p.compressor * page).min(total);
     let used = ((p.wired + p.internal.saturating_sub(p.purgeable)) * page + compressed).min(total);
     let cached = ((p.external + p.purgeable) * page).min(total - used);
@@ -55,30 +55,13 @@ fn split(total: u64, page: u64, p: &Pages) -> Memory {
     }
 }
 
-/// None when the kernel couldn't be asked.
-#[cfg(target_os = "macos")]
+/// None when the system couldn't be asked.
 pub fn memory_now() -> Option<Memory> {
-    let total: u64 = sysctl(c"hw.memsize")?;
-    let mut m = split(total, page_size()?, &pages()?);
-    m.swap_used_bytes = sysctl::<libc::xsw_usage>(c"vm.swapusage").map_or(0, |s| s.xsu_used);
-    m.vms = crate::platform::ps("comm=").map(|l| vms(&l)).unwrap_or_default();
-    m.pressure = match sysctl::<i32>(c"kern.memorystatus_vm_pressure_level") {
-        Some(1) => "normal",
-        Some(2) => "warning",
-        Some(4) => "critical",
-        _ => "",
-    }
-    .into();
-    Some(m)
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn memory_now() -> Option<Memory> {
-    None
+    crate::platform::memory_now()
 }
 
 /// Which kinds of virtual machine run, from the programs' paths, each once.
-fn vms(programs: &str) -> Vec<String> {
+pub(crate) fn vms(programs: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for l in programs.lines() {
         let name = l.trim().rsplit('/').next().unwrap_or("");
@@ -96,46 +79,6 @@ fn vms(programs: &str) -> Vec<String> {
         }
     }
     out
-}
-
-/// One fixed-size value. `T` must be plain numbers: the kernel fills its bytes.
-#[cfg(target_os = "macos")]
-fn sysctl<T: Copy>(name: &std::ffi::CStr) -> Option<T> {
-    let mut len = std::mem::size_of::<T>();
-    // SAFETY: the buffer is `len` bytes long, and is read only when all of it was filled.
-    unsafe {
-        let mut v = std::mem::MaybeUninit::<T>::zeroed();
-        let r = libc::sysctlbyname(name.as_ptr(), v.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0);
-        (r == 0 && len == std::mem::size_of::<T>()).then(|| v.assume_init())
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn page_size() -> Option<u64> {
-    // SAFETY: sysconf only reads a setting.
-    u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok().filter(|n| *n > 0)
-}
-
-#[cfg(target_os = "macos")]
-fn pages() -> Option<Pages> {
-    use std::sync::OnceLock;
-    // Each mach_host_self call adds a reference to the port, so it is asked for once.
-    static HOST: OnceLock<libc::mach_port_t> = OnceLock::new();
-    #[allow(deprecated)] // libc points to the mach2 crate; one call isn't worth a dependency.
-    // SAFETY: the struct is plain numbers, and `count` says how long it is.
-    unsafe {
-        let host = *HOST.get_or_init(|| libc::mach_host_self());
-        let mut s: libc::vm_statistics64 = std::mem::zeroed();
-        let mut count = libc::HOST_VM_INFO64_COUNT;
-        let r = libc::host_statistics64(host, libc::HOST_VM_INFO64, (&raw mut s).cast(), &mut count);
-        (r == libc::KERN_SUCCESS).then(|| Pages {
-            wired: s.wire_count.into(),
-            compressor: s.compressor_page_count.into(),
-            internal: s.internal_page_count.into(),
-            external: s.external_page_count.into(),
-            purgeable: s.purgeable_count.into(),
-        })
-    }
 }
 
 #[cfg(test)]
@@ -171,7 +114,6 @@ mod tests {
         assert_eq!(split(100, 1, &p).wired_bytes, 10);
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn this_machine_answers() {
         let m = memory_now().unwrap();

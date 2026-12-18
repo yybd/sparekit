@@ -428,14 +428,13 @@ fn cache_item(tool: &str, dir: &Path, cmd: &str) -> Resource {
 
 /// It goes to the Trash: possible only when there is one, on the same disk.
 pub(crate) fn trash(cfg: &Config, it: &mut Resource) {
-    use std::os::unix::fs::MetadataExt;
     it.method = crate::model::Method::Trash;
     it.facts.push(f("trash_note"));
     let Some(dir) = cfg.trash_dir.as_ref().filter(|d| d.is_dir()) else {
         it.blockers.push(f("no_trash"));
         return;
     };
-    let disk = |p: &Path| fs::metadata(p).ok().map(|m| m.dev());
+    let disk = |p: &Path| fs::metadata(p).ok().map(|m| crate::platform::meta(&m).dev);
     if it.path.iter().chain(&it.extra_paths).any(|p| disk(p).is_some_and(|d| Some(d) != disk(dir))) {
         it.blockers.push(f("other_disk"));
     }

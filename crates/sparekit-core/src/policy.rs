@@ -11,11 +11,13 @@ use crate::config::Config;
 use crate::model::Resource;
 use crate::util::{now_secs, parse_iso};
 use serde::{Deserialize, Serialize};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// The only kinds a policy may name: each comes back by itself.
 pub const KINDS: &[&str] = &["build-dir", crate::worktree_builds::KIND, "cache", "xcode-derived", crate::agent_temp::KIND];
+
+/// Whose file a policy has to be: the administrator's.
+pub const ADMIN: u32 = crate::platform::ADMIN;
 
 /// The file, as written.
 #[derive(Clone, Debug, Deserialize)]
@@ -56,17 +58,18 @@ pub fn read(path: &Path, owner: u32, now: u64) -> Result<Policy, String> {
     if !m.file_type().is_file() {
         return Err(format!("{} isn't a plain file (a link doesn't count)", path.display()));
     }
-    if m.nlink() != 1 {
+    let at = crate::platform::meta(&m);
+    if at.links != 1 {
         return Err(format!("{} has more than one name", path.display()));
     }
-    if m.uid() != owner {
+    if at.owner != owner {
         let who = if owner == 0 { "root" } else { "the owner sparekit expects" };
         return Err(format!(
             "{} isn't owned by {who}, so no one's approval shows: install it with sudo (owner root, mode 644)",
             path.display()
         ));
     }
-    if m.mode() & 0o022 != 0 {
+    if at.others_write {
         return Err(format!("{} can be written by others than its owner: make it mode 644", path.display()));
     }
     let bytes = std::fs::read(path).map_err(|e| format!("{} can't be read: {e}", path.display()))?;
