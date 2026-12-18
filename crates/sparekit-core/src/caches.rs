@@ -77,6 +77,27 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/// Build folders, Xcode's own, tools' caches, and the versions of tools no project needs.
+pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
+    id: "caches",
+    kinds: &[
+        "build-dir", "xcode-derived", "xcode-device-support", "cache", "android-ndk", "playwright-browser", "rust-toolchain",
+        "xcode-archive", "gradle-dist", "android-sdk-part", "node-version", "python-version", "claude-version", "ios-backup",
+    ],
+    needs: &[],
+    on: |cfg| cfg.caches,
+    removes: true,
+    discover: |look| {
+        let ctx = Ctx::new(look.cfg, look.now);
+        look.scope.caches.processes_checked = ctx.cwd.as_ref().ok().map(Vec::len);
+        if let Err(e) = &ctx.cwd {
+            look.notes.push(format!("Couldn't list running processes ({e}), so no build folder is marked removable."));
+        }
+        discover(&ctx, &mut look.scope.caches)
+    },
+    find: |cfg, old| find(&Ctx::new(cfg, crate::util::now_secs()), old),
+};
+
 /// Everything this module finds: (item, folder to measure).
 pub fn discover(ctx: &Ctx, scope: &mut CacheScope) -> Vec<(Item, Option<PathBuf>)> {
     let cfg = ctx.cfg;

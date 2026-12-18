@@ -52,40 +52,33 @@ fn item(kind: &str, key: &str) -> Item {
     }
 }
 
-/// Look for everything this module knows. Sizes are measured when `cfg.measure_size`.
-pub fn discover(cfg: &Config, known: &Known) -> Found {
-    let mut scope = DeviceScope {
-        simctl: "off".into(),
-        ..Default::default()
-    };
-    let mut notes = Vec::new();
-    scope.caches.state = "off".into();
-    // (item, folder to measure)
+/// Everything every provider finds, measured when `cfg.measure_size`. `worktrees` are the
+/// ones this scan judged: a provider that needs them reads them from there.
+pub fn discover(cfg: &Config, known: &Known, worktrees: &[crate::model::Worktree]) -> Found {
+    let mut look = crate::provider::Look::new(cfg, worktrees);
+    let found = crate::provider::discover_all(&mut look);
+    let procs = look.procs.clone();
+    finish(cfg, known, found, look.scope, look.notes, &procs)
+}
+
+/// Simulators, emulators, the images and runtimes they boot from, and VMs.
+pub const DEVICES: crate::provider::Provider = crate::provider::Provider {
+    id: "devices",
+    kinds: &["sim-device", "sim-runtime", "android-avd", "android-image", "vm"],
+    needs: &[],
+    on: |cfg| cfg.devices,
+    removes: true,
+    discover: devices,
+    find: |cfg, old| {
+        let mut look = crate::provider::Look::new(cfg, &[]);
+        devices(&mut look).into_iter().map(|(i, _)| i).find(|i| i.id == old.id)
+    },
+};
+
+fn devices(look: &mut crate::provider::Look) -> crate::provider::Found {
+    let cfg = look.cfg;
+    let (scope, notes) = (&mut look.scope, &mut look.notes);
     let mut found: Vec<(Item, Option<PathBuf>)> = Vec::new();
-    if cfg.caches {
-        let cctx = crate::caches::Ctx::new(cfg, now_secs());
-        scope.caches.processes_checked = cctx.cwd.as_ref().ok().map(Vec::len);
-        if let Err(e) = &cctx.cwd {
-            notes.push(format!("Couldn't list running processes ({e}), so no build folder is marked removable."));
-        }
-        found.extend(crate::caches::discover(&cctx, &mut scope.caches));
-    }
-    scope.ai.state = "off".into();
-    if cfg.ai {
-        found.extend(crate::ai::discover(cfg, now_secs(), &mut scope.ai));
-        if !scope.ai.open_files_checked && found.iter().any(|(i, _)| i.kind == "ai-model") {
-            notes.push("Couldn't check which files are open, so no AI model is marked removable.".into());
-        }
-        if !cfg.agent_temp_dirs.is_empty() {
-            found.extend(crate::agent_temp::discover(cfg, now_secs()));
-            for (agent, dir) in &cfg.agent_temp_dirs {
-                scope.ai.dirs.push(crate::model::AgentDir { name: format!("{agent} scratch folders"), path: dir.clone(), found: dir.is_dir() });
-            }
-        }
-    }
-    if !cfg.devices {
-        return finish(cfg, known, found, scope, notes, &Ok(vec![]));
-    }
     let ctx = Ctx {
         cfg,
         now: now_secs(),
@@ -132,9 +125,8 @@ pub fn discover(cfg: &Config, known: &Known) -> Found {
             found.extend(vms(tool, dir));
         }
     }
-
-    let procs = ctx.procs.clone();
-    finish(cfg, known, found, scope, notes, &procs)
+    look.procs = ctx.procs;
+    found
 }
 
 fn can_go(it: &Item) -> bool {
@@ -183,7 +175,7 @@ fn finish(
     let mut items: Vec<Item> = found
         .into_iter()
         .map(|(i, _)| i)
-        .filter(|i| !(cfg.measure_size && matches!(i.kind.as_str(), "build-dir" | "ai-model" | "ai-data" | "agent-temp" | "cache") && i.size_bytes.unwrap_or(0) < cfg.min_build_bytes))
+        .filter(|i| !(cfg.measure_size && matches!(i.kind.as_str(), "build-dir" | "worktree-build" | "ai-model" | "ai-data" | "agent-temp" | "cache") && i.size_bytes.unwrap_or(0) < cfg.min_build_bytes))
         .collect();
     for it in &mut items {
         it.removable = it.blockers.is_empty() && it.method != "none";
@@ -208,32 +200,7 @@ fn find_by_id(cfg: &Config, old: &Item) -> Option<Item> {
         measure_size: false,
         ..cfg.clone()
     };
-    if matches!(
-        old.kind.as_str(),
-        "build-dir" | "xcode-derived" | "xcode-device-support" | "android-ndk" | "playwright-browser" | "rust-toolchain"
-            | "gradle-dist" | "android-sdk-part" | "node-version" | "claude-version"
-    ) {
-        let ctx = crate::caches::Ctx::new(&cfg, now_secs());
-        let mut it = crate::caches::find(&ctx, old)?;
-        it.removable = it.blockers.is_empty() && it.method != "none";
-        return Some(it);
-    }
-    if old.kind == crate::worktree_builds::KIND {
-        let mut it = crate::worktree_builds::find(&cfg, old)?;
-        it.removable = it.blockers.is_empty() && it.method != "none";
-        return Some(it);
-    }
-    if old.kind == crate::agent_temp::KIND {
-        return crate::agent_temp::find(&cfg, old);
-    }
-    if old.kind == "ai-model" {
-        let found = crate::ai::discover(&cfg, now_secs(), &mut Default::default());
-        let mut it = found.into_iter().map(|(i, _)| i).find(|i| i.id == old.id)?;
-        it.removable = it.blockers.is_empty() && it.method != "none";
-        return Some(it);
-    }
-    let cfg = Config { caches: false, ai: false, ..cfg };
-    discover(&cfg, &Known::default()).items.into_iter().find(|i| i.id == old.id)
+    crate::provider::find(&cfg, old)
 }
 
 // ---------- iOS simulators ----------

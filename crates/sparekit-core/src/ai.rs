@@ -30,6 +30,23 @@ fn item(kind: &str, path: &Path) -> Item {
 }
 
 /// Everything this module finds: (item, path to measure).
+/// Models of local AI tools, and what the agents keep on disk.
+pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
+    id: "ai",
+    kinds: &["ai-model", "ai-data"],
+    needs: &[],
+    on: |cfg| cfg.ai,
+    removes: true,
+    discover: |look| {
+        let found = discover(look.cfg, look.now, &mut look.scope.ai);
+        if !look.scope.ai.open_files_checked && found.iter().any(|(i, _)| i.kind == "ai-model") {
+            look.notes.push("Couldn't check which files are open, so no AI model is marked removable.".into());
+        }
+        found
+    },
+    find: |cfg, old| discover(cfg, crate::util::now_secs(), &mut Default::default()).into_iter().map(|(i, _)| i).find(|i| i.id == old.id),
+};
+
 pub fn discover(cfg: &Config, now: u64, scope: &mut AiScope) -> Vec<(Item, Option<PathBuf>)> {
     let mut models: Vec<Item> = Vec::new();
     let mut look = |name: &str, dir: &Path| {

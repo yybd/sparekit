@@ -67,6 +67,22 @@ fn newest(p: &Path) -> Option<u64> {
     Some(newest)
 }
 
+/// The scratch folders agents leave in the temp folder, one a session.
+pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
+    id: "agent-temp",
+    kinds: &[KIND],
+    needs: &[],
+    on: |cfg| cfg.ai && !cfg.agent_temp_dirs.is_empty(),
+    removes: true,
+    discover: |look| {
+        for (agent, dir) in &look.cfg.agent_temp_dirs {
+            look.scope.ai.dirs.push(crate::model::AgentDir { name: format!("{agent} scratch folders"), path: dir.clone(), found: dir.is_dir() });
+        }
+        discover(look.cfg, look.now)
+    },
+    find,
+};
+
 /// Every session folder under the configured temp folders: (item, folder to measure).
 pub fn discover(cfg: &Config, now: u64) -> Vec<(Item, Option<PathBuf>)> {
     if !cfg.agent_temp_dirs.iter().any(|(_, d)| d.is_dir()) {

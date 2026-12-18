@@ -1,7 +1,7 @@
 use crate::classify::{classify, Ctx};
 use crate::config::Config;
 use crate::discover::discover;
-use crate::model::{Item, ScanReport, Totals, Worktree};
+use crate::model::{ScanReport, Totals, Worktree};
 use crate::size::{measure_all, Known, Tree};
 use crate::state::State;
 use crate::util::{canon, human, iso, now_secs, tilde};
@@ -61,35 +61,15 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         }
     }
     worktrees.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.path.cmp(&b.path)));
+    // Every provider, the build folders of the worktrees among them, through one door.
     let mut dev = crate::items::discover(
         &Config {
             build_roots: good_roots.clone(),
             ..cfg.clone()
         },
         &known,
+        &worktrees,
     );
-
-    let mut builds = crate::worktree_builds::discover(cfg, &worktrees);
-    if cfg.measure_size {
-        let mut new: Vec<&mut (Item, PathBuf)> = Vec::new();
-        for b in builds.iter_mut() {
-            match known.of(&b.0.id, b.0.last_used).filter(|_| !b.0.blockers.is_empty()) {
-                Some(s) => (b.0.size_bytes, b.0.sized_at) = (Some(s.bytes), Some(s.at)),
-                None => new.push(b),
-            }
-        }
-        let paths: Vec<Tree> = new.iter().map(|(i, p)| Tree { path: p.clone(), frees: i.blockers.is_empty() }).collect();
-        for ((it, _), m) in new.into_iter().zip(measure_all(&paths)) {
-            it.size_bytes = Some(m.bytes);
-            it.sized_at = Some(now);
-            it.frees_bytes = m.frees;
-        }
-        builds.retain(|(i, _)| i.size_bytes.unwrap_or(0) >= cfg.min_build_bytes);
-    }
-    for (mut it, _) in builds {
-        it.removable = it.blockers.is_empty();
-        dev.items.push(it);
-    }
     // Who depends on each folder, by name. Shown, never decided by.
     let owners = if cfg.check_processes { crate::holders::Owners::load() } else { Default::default() };
     for w in worktrees.iter_mut() {
@@ -157,6 +137,11 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     }
     for it in dev.items.iter_mut().chain(processes.iter_mut()) {
         debug_assert!(crate::items::KINDS.iter().any(|k| k.0 == it.kind), "{} isn't in KINDS, so nothing explains it", it.kind);
+        debug_assert!(
+            crate::provider::of_kind(&it.kind).is_some() || crate::provider::BUILT_IN.contains(&it.kind.as_str()),
+            "{} comes from no provider",
+            it.kind
+        );
         crate::outcome::mark_item(it);
         *t.outcomes.entry(it.outcome.clone()).or_default() += 1;
     }

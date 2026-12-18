@@ -27,6 +27,18 @@ fn f(code: &str) -> Fact {
     Fact::new(code, &[])
 }
 
+/// The build folders inside the worktrees that stay. It reads what the engine concluded of
+/// each worktree, and nothing of how: who holds it, since when, and what wasn't read.
+pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
+    id: "worktree-builds",
+    kinds: &[KIND],
+    needs: &["worktrees"],
+    on: |cfg| cfg.caches,
+    removes: true,
+    discover: |look| discover(look.cfg, look.worktrees).into_iter().map(|(i, p)| (i, Some(p))).collect(),
+    find,
+};
+
 /// The build folders of every worktree the scan keeps. One that is removable whole takes its
 /// build folders with it, so they aren't listed again.
 pub fn discover(cfg: &Config, worktrees: &[Worktree]) -> Vec<(Item, PathBuf)> {

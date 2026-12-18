@@ -23,6 +23,7 @@ mod platform;
 mod memory;
 mod model;
 mod procs;
+mod provider;
 mod release_files;
 mod remove;
 mod restore;
