@@ -67,10 +67,19 @@ fn newest(p: &Path) -> Option<u64> {
     Some(newest)
 }
 
+/// What this provider's facts say, in English: `{name}` is the fact's value of that name.
+pub const WORDS: &[(&str, &str)] = &[
+    ("cb_temp", "nothing makes it again; sparekit restore moves it back until the Trash is emptied"),
+    ("temp_files", "what {agent} sessions put in their scratch folder: downloads, drafts, test output"),
+    ("temp_no_session", "sparekit can't tell which {agent} session it belongs to, so it goes by the last change inside"),
+    ("temp_session_ended", "its {agent} session isn't running"),
+];
+
 /// The scratch folders agents leave in the temp folder, one a session.
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "agent-temp",
-    kinds: &[crate::provider::trash(KIND, &["use", "made_by", "recent"])],
+    kinds: &[crate::provider::trash(KIND, "agent scratch folder", &["use", "made_by", "recent"])],
+    words: WORDS,
     needs: &[],
     on: |cfg| cfg.ai && !cfg.agent_temp_dirs.is_empty(),
     discover: |look| {

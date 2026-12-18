@@ -29,11 +29,28 @@ fn item(kind: &str, path: &Path) -> Item {
     }
 }
 
+/// What this provider's facts say, in English: `{name}` is the fact's value of that name.
+pub const WORDS: &[(&str, &str)] = &[
+    ("ai_app_data", "the app's own data: it can hold conversations, settings and sign-ins"),
+    ("ai_chats", "your conversations, which nothing brings back"),
+    ("ai_hint_claude", "Claude Code deletes old conversations by itself, after the days set by `cleanupPeriodDays` in its settings"),
+    ("ai_hint_ollama", "to remove one yourself: `ollama list`, then `ollama rm <model>`"),
+    ("ai_report_only", "sparekit doesn't remove {tool}'s data"),
+    ("cb_hf", "the next program that asks for it downloads it, or `hf download {repo}`"),
+    ("cb_lms", "a download in LM Studio: {repo}"),
+    ("cb_model_file", "{tool} downloads it the next time it's used"),
+    ("cb_ollama", "`ollama pull <model>` (a download)"),
+    ("model_from", "downloaded by {tool}"),
+    ("model_setup", "a tool set up to use this model downloads it again, or fails until you do"),
+    ("model_shared", "{n} of its files are used by other models too, and stay"),
+];
+
 /// Everything this module finds: (item, path to measure).
 /// Models of local AI tools, and what the agents keep on disk.
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "ai",
-    kinds: &[crate::provider::trash("ai-model", &["use", "recent", "needed"]), crate::provider::show("ai-data")],
+    kinds: &[crate::provider::trash("ai-model", "AI model",  &["use", "recent", "needed"]), crate::provider::show("ai-data", "agent data")],
+    words: WORDS,
     needs: &[],
     on: |cfg| cfg.ai,
     discover: |look| {

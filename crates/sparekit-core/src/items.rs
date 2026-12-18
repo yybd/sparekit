@@ -61,16 +61,39 @@ pub fn discover(cfg: &Config, known: &Known, worktrees: &[crate::model::Worktree
     finish(cfg, known, found, look.sources, look.notes, &procs)
 }
 
+/// What this provider's facts say, in English: `{name}` is the fact's value of that name.
+pub const DEVICE_WORDS: &[(&str, &str)] = &[
+    ("avd_data", "the emulator's data: installed apps, what they stored, its snapshots"),
+    ("avd_image", "boots from {image}"),
+    ("cb_android_image", "Android Studio's SDK Manager, or `sdkmanager \"{pkg}\"` (a download)"),
+    ("cb_avd", "Android Studio can make a new emulator, but not this one's data"),
+    ("cb_device", "Xcode can make a new simulator, but not this one's apps and data"),
+    ("cb_runtime", "Xcode → Settings → Components, or `xcodebuild -downloadPlatform {platform} -buildVersion {version}` (a download)"),
+    ("device_apps", "the simulator's apps and everything they stored: {apps}"),
+    ("device_empty", "the simulator's settings (it has no apps installed)"),
+    ("device_hint", "to remove it yourself: `xcrun simctl delete {udid}`"),
+    ("device_runtime", "runs {runtime}"),
+    ("device_unavailable", "its runtime is gone, so it can't start"),
+    ("image_x86", "an x86 image: it can't run on this Apple-silicon Mac"),
+    ("runtime_async", "simctl can finish deleting a runtime a little later"),
+    ("runtime_devices", "the simulators on it stop working until it is back (none has apps): {names}"),
+    ("vm_computer", "the whole machine: its system, its apps and every file in it"),
+    ("vm_computer_report_only", "sparekit doesn't remove virtual machines: this {tool} one is a whole computer, with its system, apps and files"),
+    ("vm_everything", "every image, container and volume inside it"),
+    ("vm_report_only", "sparekit doesn't remove virtual machines: the {tool} disk holds every image, container and volume"),
+];
+
 /// Simulators, emulators, the images and runtimes they boot from, and VMs.
 pub const DEVICES: crate::provider::Provider = crate::provider::Provider {
     id: "devices",
     kinds: &[
-        crate::provider::vendor("sim-device", &["use", "recent", "needed"]),
-        crate::provider::vendor("sim-runtime", &["use", "recent", "needed"]),
-        crate::provider::trash("android-avd", &["use", "recent"]),
-        crate::provider::trash("android-image", &["recent", "needed"]),
-        crate::provider::show("vm"),
+        crate::provider::vendor("sim-device", "iOS simulator",  &["use", "recent", "needed"]),
+        crate::provider::vendor("sim-runtime", "simulator runtime",  &["use", "recent", "needed"]),
+        crate::provider::trash("android-avd", "Android emulator",  &["use", "recent"]),
+        crate::provider::trash("android-image", "Android system image",  &["recent", "needed"]),
+        crate::provider::show("vm", "virtual machine"),
     ],
+    words: DEVICE_WORDS,
     needs: &[],
     on: |cfg| cfg.devices,
     discover: devices,
@@ -664,6 +687,9 @@ fn vms(tool: &str, dir: &Path) -> Vec<(Item, Option<PathBuf>)> {
 
 /// A fact in English, for the CLI and the MCP server. The page has its own dictionary.
 pub fn fact_en(x: &Fact) -> String {
+    if let Some(s) = crate::provider::words(x) {
+        return s;
+    }
     let a = |k: &str| x.args.get(k).cloned().unwrap_or_default();
     match x.code.as_str() {
         "booted" => format!("the simulator is running ({})", a("state")),
@@ -680,55 +706,18 @@ pub fn fact_en(x: &Fact) -> String {
             a("limit")
         ),
         "device_yours" => "it holds apps or pictures someone put in it, and deleting a simulator can't be undone".into(),
-        "device_hint" => format!("to remove it yourself: `xcrun simctl delete {}`", a("udid")),
         "used_by_avds" => format!("emulators boot from it: {}", a("names")),
         "devices_booted" => format!("simulators on it are running: {}", a("names")),
         "devices_with_apps" => format!("simulators on it have apps installed: {}", a("names")),
         "not_deletable" => "simctl says it can't be deleted (it comes with Xcode)".into(),
         "no_trash" => "there is no Trash folder to move it to".into(),
-        "vm_computer_report_only" => format!("sparekit doesn't remove virtual machines: this {} one is a whole computer, with its system, apps and files", a("tool")),
-        "vm_report_only" => format!(
-            "sparekit doesn't remove virtual machines: the {} disk holds every image, container and volume",
-            a("tool")
-        ),
         "downloaded_only" => "nothing of yours: only downloaded files".into(),
-        "model_setup" => "a tool set up to use this model downloads it again, or fails until you do".into(),
         "frees_nothing" => "removing it frees nothing: all of it is shared with files that stay (hard links or clones)".into(),
         "frees_little" => format!("removing it frees only {}: the rest is shared with files that stay", a("bytes")),
-        "device_apps" => format!("the simulator's apps and everything they stored: {}", a("apps")),
-        "device_empty" => "the simulator's settings (it has no apps installed)".into(),
-        "avd_data" => "the emulator's data: installed apps, what they stored, its snapshots".into(),
-        "runtime_devices" => format!(
-            "the simulators on it stop working until it is back (none has apps): {}",
-            a("names")
-        ),
-        "vm_computer" => "the whole machine: its system, its apps and every file in it".into(),
-        "vm_everything" => "every image, container and volume inside it".into(),
-        "cb_device" => "Xcode can make a new simulator, but not this one's apps and data".into(),
-        "cb_avd" => "Android Studio can make a new emulator, but not this one's data".into(),
-        "cb_runtime" => format!(
-            "Xcode → Settings → Components, or `xcodebuild -downloadPlatform {} -buildVersion {}` (a download)",
-            a("platform"),
-            a("version")
-        ),
-        "cb_android_image" => format!(
-            "Android Studio's SDK Manager, or `sdkmanager \"{}\"` (a download)",
-            a("pkg")
-        ),
         "cb_none" => "nothing brings it back".into(),
-        "cb_temp" => "nothing makes it again; sparekit restore moves it back until the Trash is emptied".into(),
-        "temp_files" => format!("what {} sessions put in their scratch folder: downloads, drafts, test output", a("agent")),
         "temp_session_open" => format!("its {} session is running", a("agent")),
-        "temp_session_ended" => format!("its {} session isn't running", a("agent")),
-        "temp_no_session" => format!("sparekit can't tell which {} session it belongs to, so it goes by the last change inside", a("agent")),
         "temp_in_use" => format!("{} (pid {}) is working in it", a("command"), a("pid")),
         "temp_unknown" => "couldn't read all of it, so its last change isn't known".into(),
-        "device_runtime" => format!("runs {}", a("runtime")),
-        "device_unavailable" => "its runtime is gone, so it can't start".into(),
-        "runtime_async" => "simctl can finish deleting a runtime a little later".into(),
-        "avd_image" => format!("boots from {}", a("image")),
-        "image_x86" => "an x86 image: it can't run on this Apple-silicon Mac".into(),
-        "trash_note" => "goes to the Trash: the space comes back when you empty it".into(),
         "repo_recent" => format!(
             "its repo was worked on {} day(s) ago; build folders of repos worked on in the last {} days are kept",
             a("days"),
@@ -737,9 +726,6 @@ pub fn fact_en(x: &Fact) -> String {
         "procs_in_repo" => format!("{} (pid {}) is working in its repo", a("command"), a("pid")),
         "procs_unknown_repo" => "couldn't check which processes work in its repo".into(),
         "wt_in_use" => format!("{} (pid {}) is using its worktree", a("command"), a("pid")),
-        "wt_in_use_unknown" => "couldn't check which processes use its worktree".into(),
-        "wt_locked" => "its worktree is locked in git".into(),
-        "wt_activity_unknown" => "couldn't tell when its worktree was last worked on".into(),
         "wt_session_recent" => format!(
             "the open session \"{}\" of its worktree was active {} day(s) ago; it has to be quiet for {} days",
             a("session"),
@@ -752,8 +738,6 @@ pub fn fact_en(x: &Fact) -> String {
             a("limit")
         ),
         "nested_repo" => "there's a git repo inside it, which may hold commits".into(),
-        "package_copies" => format!("holds {} downloaded package copy(ies), checked: no changes or commits of yours", a("n")),
-        "build_worktree" => format!("in the worktree {}, which stays", a("path")),
         "wt_changes_stay" => format!("the worktree's {} uncommitted or untracked change(s) stay", a("n")),
         "wt_session_stays" => format!("the open session \"{}\" stays, and has to build or install again", a("session")),
         "not_ignored" => "git doesn't ignore it, so it may not be build output".into(),
@@ -821,18 +805,7 @@ pub fn fact_en(x: &Fact) -> String {
         "newest_support" => format!("the newest {} device support: the device you use needs it", a("platform")),
         "cache_report_only" => format!("sparekit doesn't remove caches: only {} itself knows what it is using", a("tool")),
         "build_output" => format!("build output only ({}); your files stay", a("name")),
-        "derived_data" => "Xcode's build products, logs and index for this project".into(),
-        "cache_downloads" => "downloads and build results, made again when needed".into(),
         "cb_build" => a("how"),
-        "cb_derived" => "the next Xcode build (a full build and re-index)".into(),
-        "cb_device_support" => "Xcode copies it again from the device when you connect it (a few minutes)".into(),
-        "cb_cache" => "the next install or build brings what it needs".into(),
-        "derived_workspace" => format!("for {}", a("path")),
-        "derived_orphan" => format!("for {}, which is no longer there", a("path")),
-        "derived_shared" => "shared by every project".into(),
-        "build_repo" => format!("in {}", a("repo")),
-        "cache_cmd" => format!("to clean it yourself: `{}`", a("cmd")),
-        "cache_nocmd" => "its tool has no safe clean command; it refills when deleted".into(),
         "proc_self" => "sparekit itself is running under it".into(),
         "proc_agent_inside" => format!("{} (pid {}) is running under it", a("command"), a("pid")),
         "proc_young" => format!("running for {} hour(s); anything under {} hours is kept", a("hours"), a("limit")),
@@ -877,31 +850,13 @@ pub fn fact_en(x: &Fact) -> String {
         "temp_session_idle" => format!("its {} session is open in the desktop app; archive it to free this", a("agent")),
         "temp_sessions_unknown" => format!("a record of {} sessions couldn't be read, so sparekit can't tell whether this one is open", a("agent")),
         "hf_layout" => "Hugging Face's shared files are in a layout sparekit doesn't know".into(),
-        "model_from" => format!("downloaded by {}", a("tool")),
-        "model_shared" => format!("{} of its files are used by other models too, and stay", a("n")),
         "model_imported" => "sparekit can't tell a model you downloaded from one you converted or trained yourself, and LM Studio keeps both in the same place".into(),
-        "cb_hf" => format!("the next program that asks for it downloads it, or `hf download {}`", a("repo")),
-        "cb_lms" => format!("a download in LM Studio: {}", a("repo")),
-        "cb_model_file" => format!("{} downloads it the next time it's used", a("tool")),
-        "cb_ollama" => "`ollama pull <model>` (a download)".into(),
-        "ai_report_only" => format!("sparekit doesn't remove {}'s data", a("tool")),
-        "ai_chats" => "your conversations, which nothing brings back".into(),
-        "ai_app_data" => "the app's own data: it can hold conversations, settings and sign-ins".into(),
-        "ai_hint_claude" => "Claude Code deletes old conversations by itself, after the days set by `cleanupPeriodDays` in its settings".into(),
-        "ai_hint_ollama" => "to remove one yourself: `ollama list`, then `ollama rm <model>`".into(),
         "installed_recent" => format!("installed {} day(s) ago; anything from the last {} days is kept", a("days"), a("limit")),
         "version_used" => format!("needed by {}", a("names")),
         "version_default" => format!("the version {} uses", a("tool")),
         "version_unclear" => format!("couldn't tell which version {} uses when nothing asks for one", a("tool")),
         "version_globals" => format!("npm packages were installed globally in it, and go with it: {}", a("names")),
         "sdk_unclear" => format!("couldn't tell which version of it these projects build with: {}", a("names")),
-        "python_report_only" => "sparekit doesn't remove Python versions: virtual environments anywhere on the disk may be built on one".into(),
-        "backup_report_only" => "sparekit doesn't remove backups: it may be the only copy of what was on the device".into(),
-        "backup_data" => "everything the device had when it was backed up".into(),
-        "cb_gradle_dist" => "the Gradle wrapper of a project that asks for it (a download)".into(),
-        "cb_sdk_part" => format!("the next Android build that needs it, or `sdkmanager \"{}\"` (a download)", a("part")),
-        "cb_node" => format!("`{} install {}` (a download)", a("tool"), a("version")),
-        "cb_claude" => format!("`claude install {}` (a download)", a("version")),
         "version_newest" => "the newest version you have".into(),
         "ndk_unclear" => format!("these projects build native code without naming a version, so it may be theirs: {}", a("names")),
         "playwright_used" => "a Playwright install on this machine needs it".into(),
@@ -909,13 +864,6 @@ pub fn fact_en(x: &Fact) -> String {
         "rust_default" => "your default toolchain".into(),
         "rust_no_default" => "rustup has no default toolchain set, so it may be the one in use".into(),
         "no_rustup" => "rustup isn't there to remove it".into(),
-        "cb_ndk" => format!("Android Studio's SDK Manager, or `sdkmanager \"ndk;{}\"` (a download)", a("version")),
-        "cb_playwright" => "`npx playwright install` in the project that needs it (a download)".into(),
-        "cb_rust" => format!("`rustup toolchain install {}` (a download)", a("name")),
-        "archive_report_only" => "sparekit doesn't remove archives: a shipped build's crash reports can't be read without its archive".into(),
-        "archive_symbols" => "the built app and its debug symbols (dSYM)".into(),
-        "archive_uploaded" => "it was uploaded to App Store Connect".into(),
-        "archive_hint" => "to remove it yourself: Xcode → Window → Organizer".into(),
         "vm_shrink" => match a("tool").as_str() {
             "colima" => "to shrink it yourself: `docker system prune` frees space inside it; `colima delete` removes the VM and all in it".into(),
             "docker-desktop" => "to shrink it yourself: `docker system prune`, or Docker Desktop → Troubleshoot".into(),
@@ -927,43 +875,8 @@ pub fn fact_en(x: &Fact) -> String {
     }
 }
 
-/// What kind of thing it is, in English.
-/// Every kind of thing sparekit lists, and its name. The page explains each one.
-pub const KINDS: &[(&str, &str)] = &[
-    ("sim-device", "iOS simulator"),
-    ("sim-runtime", "simulator runtime"),
-    ("android-avd", "Android emulator"),
-    ("android-image", "Android system image"),
-    ("vm", "virtual machine"),
-    ("worktree", "worktree"),
-    ("xcode-derived", "Xcode DerivedData"),
-    ("xcode-device-support", "Xcode device support"),
-    ("build-dir", "build folder"),
-    ("worktree-build", "build folder of a worktree"),
-    ("cache", "tool's cache"),
-    ("proc-emulator", "Android emulator"),
-    ("proc-simulator", "iOS simulator"),
-    ("proc-dev", "dev server"),
-    ("proc-mcp", "MCP server"),
-    ("proc-shell", "agent's shell"),
-    ("proc-session", "agent session"),
-    ("ai-model", "AI model"),
-    ("ai-data", "agent data"),
-    ("agent-temp", "agent scratch folder"),
-    ("android-ndk", "Android NDK"),
-    ("playwright-browser", "Playwright browser"),
-    ("rust-toolchain", "Rust toolchain"),
-    ("xcode-archive", "Xcode archive"),
-    ("gradle-dist", "Gradle distribution"),
-    ("android-sdk-part", "part of the Android SDK"),
-    ("node-version", "Node version"),
-    ("python-version", "Python version"),
-    ("claude-version", "Claude Code version"),
-    ("ios-backup", "iPhone or iPad backup"),
-];
-
 pub fn kind_en(kind: &str) -> &'static str {
-    KINDS.iter().find(|k| k.0 == kind).map(|k| k.1).unwrap_or("item")
+    crate::provider::kind(kind).map(|k| k.name).unwrap_or("item")
 }
 
 /// How removal is done, in English.
@@ -1026,7 +939,7 @@ pub fn explain_item(it: &Item) -> String {
     if !it.evidence.is_empty() {
         line("  checked:".into());
         for c in &it.evidence {
-            line(format!("    - {}", crate::evidence::en(c)));
+            line(format!("    - {}", crate::evidence::item_en(c)));
         }
     }
     s

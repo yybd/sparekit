@@ -687,7 +687,7 @@ mod tests {
             &PAGE[from..from + PAGE[from..].find("};").unwrap()]
         };
         let (kinds, rules) = (block("KINDS_OF"), block("RULES_OF"));
-        for (kind, _) in crate::items::KINDS {
+        for kind in crate::provider::kinds().map(|k| k.id) {
             said(&format!("hw_{kind}"));
             assert!(kinds.contains(&format!("\"{kind}\"")), "{kind} is in no tab's explanation");
             said(&format!("kind_{kind}"));

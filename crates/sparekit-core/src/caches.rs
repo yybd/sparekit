@@ -78,27 +78,58 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/// What this provider's facts say, in English: `{name}` is the fact's value of that name.
+pub const WORDS: &[(&str, &str)] = &[
+    ("archive_hint", "to remove it yourself: Xcode → Window → Organizer"),
+    ("archive_report_only", "sparekit doesn't remove archives: a shipped build's crash reports can't be read without its archive"),
+    ("archive_symbols", "the built app and its debug symbols (dSYM)"),
+    ("archive_uploaded", "it was uploaded to App Store Connect"),
+    ("backup_data", "everything the device had when it was backed up"),
+    ("backup_report_only", "sparekit doesn't remove backups: it may be the only copy of what was on the device"),
+    ("build_repo", "in {repo}"),
+    ("cache_cmd", "to clean it yourself: `{cmd}`"),
+    ("cache_downloads", "downloads and build results, made again when needed"),
+    ("cache_nocmd", "its tool has no safe clean command; it refills when deleted"),
+    ("cb_cache", "the next install or build brings what it needs"),
+    ("cb_claude", "`claude install {version}` (a download)"),
+    ("cb_derived", "the next Xcode build (a full build and re-index)"),
+    ("cb_device_support", "Xcode copies it again from the device when you connect it (a few minutes)"),
+    ("cb_gradle_dist", "the Gradle wrapper of a project that asks for it (a download)"),
+    ("cb_ndk", "Android Studio's SDK Manager, or `sdkmanager \"ndk;{version}\"` (a download)"),
+    ("cb_node", "`{tool} install {version}` (a download)"),
+    ("cb_playwright", "`npx playwright install` in the project that needs it (a download)"),
+    ("cb_rust", "`rustup toolchain install {name}` (a download)"),
+    ("cb_sdk_part", "the next Android build that needs it, or `sdkmanager \"{part}\"` (a download)"),
+    ("derived_data", "Xcode's build products, logs and index for this project"),
+    ("derived_orphan", "for {path}, which is no longer there"),
+    ("derived_shared", "shared by every project"),
+    ("derived_workspace", "for {path}"),
+    ("python_report_only", "sparekit doesn't remove Python versions: virtual environments anywhere on the disk may be built on one"),
+    ("trash_note", "goes to the Trash: the space comes back when you empty it"),
+];
+
 /// Build folders, Xcode's own, tools' caches, and the versions of tools no project needs.
 use crate::provider::{show, trash as to_trash, vendor};
 
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "caches",
     kinds: &[
-        to_trash("build-dir", &["use", "recent", "work"]),
-        to_trash("xcode-derived", &["use", "recent"]),
-        to_trash("xcode-device-support", &["use", "recent", "needed"]),
-        show("cache"),
-        to_trash("android-ndk", &["use", "recent", "needed"]),
-        to_trash("playwright-browser", &["use", "recent", "needed"]),
-        vendor("rust-toolchain", &["use", "recent", "needed"]),
-        show("xcode-archive"),
-        to_trash("gradle-dist", &["use", "recent", "needed"]),
-        to_trash("android-sdk-part", &["use", "recent", "needed"]),
-        to_trash("node-version", &["use", "recent", "needed"]),
-        show("python-version"),
-        to_trash("claude-version", &["use", "recent", "needed"]),
-        show("ios-backup"),
+        to_trash("build-dir", "build folder",  &["use", "recent", "work"]),
+        to_trash("xcode-derived", "Xcode DerivedData",  &["use", "recent"]),
+        to_trash("xcode-device-support", "Xcode device support",  &["use", "recent", "needed"]),
+        show("cache", "tool's cache"),
+        to_trash("android-ndk", "Android NDK",  &["use", "recent", "needed"]),
+        to_trash("playwright-browser", "Playwright browser",  &["use", "recent", "needed"]),
+        vendor("rust-toolchain", "Rust toolchain",  &["use", "recent", "needed"]),
+        show("xcode-archive", "Xcode archive"),
+        to_trash("gradle-dist", "Gradle distribution",  &["use", "recent", "needed"]),
+        to_trash("android-sdk-part", "part of the Android SDK",  &["use", "recent", "needed"]),
+        to_trash("node-version", "Node version",  &["use", "recent", "needed"]),
+        show("python-version", "Python version"),
+        to_trash("claude-version", "Claude Code version",  &["use", "recent", "needed"]),
+        show("ios-backup", "iPhone or iPad backup"),
     ],
+    words: WORDS,
     needs: &[],
     on: |cfg| cfg.caches,
     discover: |look| {

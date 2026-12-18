@@ -104,6 +104,8 @@ pub const ENGINE_ASKS: &[&str] = &["use", "keep", "claims", "worth"];
 #[derive(Clone, Copy, Debug)]
 pub struct Kind {
     pub id: &'static str,
+    /// What one is called, in English: the page's words are `kind_` and the id.
+    pub name: &'static str,
     pub action: Action,
     /// What the provider itself asks of each item, beyond what the engine asks.
     pub asks: &'static [&'static str],
@@ -122,20 +124,26 @@ impl Kind {
     }
 }
 
-pub const fn show(id: &'static str) -> Kind {
-    Kind { id, action: Action::Show, asks: &[] }
+pub const fn show(id: &'static str, name: &'static str) -> Kind {
+    Kind { id, name, action: Action::Show, asks: &[] }
 }
-pub const fn trash(id: &'static str, asks: &'static [&'static str]) -> Kind {
-    Kind { id, action: Action::Trash, asks }
+pub const fn trash(id: &'static str, name: &'static str, asks: &'static [&'static str]) -> Kind {
+    Kind { id, name, action: Action::Trash, asks }
 }
-pub const fn vendor(id: &'static str, asks: &'static [&'static str]) -> Kind {
-    Kind { id, action: Action::Vendor, asks }
+pub const fn vendor(id: &'static str, name: &'static str, asks: &'static [&'static str]) -> Kind {
+    Kind { id, name, action: Action::Vendor, asks }
+}
+const fn stop(id: &'static str, name: &'static str) -> Kind {
+    Kind { id, name, action: Action::Stop, asks: STOP }
 }
 
 pub struct Provider {
     pub id: &'static str,
     /// Every kind of item it may find, with what may be done with it.
     pub kinds: &'static [Kind],
+    /// What its facts say in English, by code: `{name}` is the value of that name. The page
+    /// words them in every language from `lang/*.json`, by `f_` and the code.
+    pub words: &'static [(&'static str, &'static str)],
     /// What it reads of others' results: `worktrees`, or another provider's id.
     pub needs: &'static [&'static str],
     /// The part of the scan the user can turn off.
@@ -158,22 +166,43 @@ pub const ALL: &[&Provider] = &[
 /// structure, and a process is stopped, not removed.
 const STOP: &[&str] = &["use", "recent", "made_by"];
 pub const BUILT_IN: &[Kind] = &[
-    Kind { id: "worktree", action: Action::Worktree, asks: &[] },
-    Kind { id: "proc-emulator", action: Action::Stop, asks: STOP },
-    Kind { id: "proc-simulator", action: Action::Stop, asks: STOP },
-    Kind { id: "proc-dev", action: Action::Stop, asks: STOP },
-    Kind { id: "proc-mcp", action: Action::Stop, asks: STOP },
-    Kind { id: "proc-shell", action: Action::Stop, asks: STOP },
-    Kind { id: "proc-session", action: Action::Stop, asks: STOP },
+    Kind { id: "worktree", name: "worktree", action: Action::Worktree, asks: &[] },
+    stop("proc-emulator", "Android emulator"),
+    stop("proc-simulator", "iOS simulator"),
+    stop("proc-dev", "dev server"),
+    stop("proc-mcp", "MCP server"),
+    stop("proc-shell", "agent's shell"),
+    stop("proc-session", "agent session"),
 ];
 
 pub fn of_kind(kind: &str) -> Option<&'static Provider> {
     ALL.iter().copied().find(|p| p.kinds.iter().any(|k| k.id == kind))
 }
 
+/// A fact in the words of the provider that says it, if one does.
+pub fn words(f: &crate::model::Fact) -> Option<String> {
+    let (_, t) = ALL.iter().flat_map(|p| p.words.iter()).find(|(c, _)| *c == f.code)?;
+    // Each `{name}` is the value of that name, and a value the fact doesn't carry is empty.
+    let mut s = String::new();
+    let mut rest = *t;
+    while let Some(i) = rest.find('{') {
+        let Some(j) = rest[i..].find('}') else { break };
+        s.push_str(&rest[..i]);
+        s.push_str(f.args.get(&rest[i + 1..i + j]).map(String::as_str).unwrap_or(""));
+        rest = &rest[i + j + 1..];
+    }
+    s.push_str(rest);
+    Some(s)
+}
+
+/// Every kind there is, whoever finds it.
+pub fn kinds() -> impl Iterator<Item = &'static Kind> {
+    ALL.iter().flat_map(|p| p.kinds.iter()).chain(BUILT_IN.iter())
+}
+
 /// The declaration of a kind, whoever finds it.
 pub fn kind(id: &str) -> Option<&'static Kind> {
-    ALL.iter().flat_map(|p| p.kinds.iter()).chain(BUILT_IN.iter()).find(|k| k.id == id)
+    kinds().find(|k| k.id == id)
 }
 
 /// What the engine lets through of what a provider found.
@@ -230,18 +259,20 @@ mod tests {
 
     #[test]
     fn every_kind_has_one_provider_and_every_provider_kind_is_explained() {
-        for (kind, _) in crate::items::KINDS {
-            let n = ALL.iter().filter(|p| p.kinds.iter().any(|k| k.id == *kind)).count();
-            assert_eq!(n, usize::from(!BUILT_IN.iter().any(|k| k.id == *kind)), "{kind}");
+        let mut ids: Vec<&str> = kinds().map(|k| k.id).collect();
+        let n = ids.len();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), n, "a kind is declared twice");
+        for k in kinds() {
+            assert!(!k.name.is_empty(), "{} has no name", k.id);
         }
-        for p in ALL {
-            for k in p.kinds {
-                assert!(crate::items::KINDS.iter().any(|x| x.0 == k.id), "{} declares {}, which nothing explains", p.id, k.id);
-            }
-        }
-        for k in BUILT_IN {
-            assert!(crate::items::KINDS.iter().any(|x| x.0 == k.id), "{} is built in, and nothing explains it", k.id);
-        }
+        // Two providers saying the same code would say it two ways.
+        let mut codes: Vec<&str> = ALL.iter().flat_map(|p| p.words.iter().map(|w| w.0)).collect();
+        let n = codes.len();
+        codes.sort();
+        codes.dedup();
+        assert_eq!(codes.len(), n, "a fact is worded by two providers");
     }
 
     #[test]
@@ -260,7 +291,7 @@ mod tests {
     /// engine answers its own, and the kind declares the rest.
     #[test]
     fn every_kind_answers_the_floor_of_its_action() {
-        for k in ALL.iter().flat_map(|p| p.kinds.iter()).chain(BUILT_IN.iter()) {
+        for k in kinds() {
             if k.action == Action::Worktree {
                 continue;
             }
@@ -272,6 +303,15 @@ mod tests {
             }
             assert!(k.action != Action::Show || k.asks.is_empty(), "{} is only shown and asks nothing", k.id);
         }
+    }
+
+    #[test]
+    fn a_fact_in_a_providers_words_takes_its_values() {
+        let f = crate::model::Fact::new("avd_image", &[("image", "android-35".into())]);
+        assert_eq!(words(&f).as_deref(), Some("boots from android-35"));
+        let none = crate::model::Fact::new("avd_image", &[]);
+        assert_eq!(words(&none).as_deref(), Some("boots from "));
+        assert_eq!(words(&crate::model::Fact::new("nobody_says_this", &[])), None);
     }
 
     /// A method outside the action's own is refused, and so is any method of a kind only shown.
@@ -290,9 +330,9 @@ mod tests {
         fn none(_: &mut Look) -> Found {
             vec![]
         }
-        const SHOWS: &[Kind] = &[show("cache")];
-        const REMOVES: &[Kind] = &[trash("cache", &["recent"])];
-        let shows = Provider { id: "new", kinds: SHOWS, needs: &[], on: |_| true, discover: none, find: |_, _| None };
+        const SHOWS: &[Kind] = &[show("cache", "cache")];
+        const REMOVES: &[Kind] = &[trash("cache", "cache", &["recent"])];
+        let shows = Provider { id: "new", kinds: SHOWS, words: &[], needs: &[], on: |_| true, discover: none, find: |_, _| None };
         let mut it = Item { kind: "cache".into(), method: Method::Trash, removable: true, ..Default::default() };
         admit_one(&shows, &mut it);
         assert!(!it.removable && it.method == Method::None);

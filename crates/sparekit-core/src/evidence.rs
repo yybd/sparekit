@@ -288,6 +288,15 @@ pub fn settle_item(cfg: &crate::config::Config, it: &mut crate::model::Item, ope
     );
 }
 
+/// A question of an item in English: as a worktree's, but "recent" is use, not work.
+pub fn item_en(c: &Check) -> String {
+    let s = en(c);
+    match s.strip_prefix("recent work in it: ") {
+        Some(rest) if c.q == "recent" => format!("recent use: {rest}"),
+        _ => s,
+    }
+}
+
 /// Both, for one item looked at again before it is removed.
 pub fn judge_item(cfg: &crate::config::Config, it: &mut crate::model::Item, open: &Result<Vec<crate::hosts::CwdProc>, String>) {
     ask_use(it, open);

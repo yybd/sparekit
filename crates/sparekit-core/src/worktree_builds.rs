@@ -27,11 +27,21 @@ fn f(code: &str) -> Fact {
     Fact::new(code, &[])
 }
 
+/// What this provider's facts say, in English: `{name}` is the fact's value of that name.
+pub const WORDS: &[(&str, &str)] = &[
+    ("build_worktree", "in the worktree {path}, which stays"),
+    ("package_copies", "holds {n} downloaded package copy(ies), checked: no changes or commits of yours"),
+    ("wt_activity_unknown", "couldn't tell when its worktree was last worked on"),
+    ("wt_in_use_unknown", "couldn't check which processes use its worktree"),
+    ("wt_locked", "its worktree is locked in git"),
+];
+
 /// The build folders inside the worktrees that stay. It reads what the engine concluded of
 /// each worktree, and nothing of how: who holds it, since when, and what wasn't read.
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "worktree-builds",
-    kinds: &[crate::provider::trash(KIND, &["use", "recent", "work"])],
+    kinds: &[crate::provider::trash(KIND, "build folder of a worktree", &["use", "recent", "work"])],
+    words: WORDS,
     needs: &["worktrees"],
     on: |cfg| cfg.caches,
     discover: |look| {
