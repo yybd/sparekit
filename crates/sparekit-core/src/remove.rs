@@ -167,7 +167,7 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
             results.push(r);
             continue;
         };
-        r.path = Some(old.path.clone());
+        r.path = old.path.clone();
         r.size_bytes = old.size_bytes;
     r.frees_bytes = old.frees_bytes;
         if !old.removable {
@@ -180,7 +180,7 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
 
         // Recheck right before removing: fresh process list, fresh host data, fresh git.
         let _look = crate::hosts::one_look();
-        let fresh = match find_one(&old.path) {
+        let fresh = match find_one(old.dir()) {
             Ok(f) => {
                 let ctx = Ctx::new(&recheck_cfg);
                 classify(&ctx, &f)
@@ -193,13 +193,13 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
             }
         };
         let mut changed = Vec::new();
-        if fresh.head != old.head {
+        if fresh.wt().head != old.wt().head {
             changed.push("it has new commits".to_string());
         }
-        if fresh.branch != old.branch {
+        if fresh.wt().branch != old.wt().branch {
             changed.push("its branch changed".to_string());
         }
-        if fresh.repo != old.repo {
+        if fresh.wt().repo != old.wt().repo {
             changed.push("it belongs to a different repo".to_string());
         }
         if !changed.is_empty() {
@@ -218,10 +218,10 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
 
         let token = token_of(&[
             &id,
-            &fresh.head,
-            fresh.branch.as_deref().unwrap_or(""),
-            &fresh.repo.to_string_lossy(),
-            &fresh.ignored_other.join("\n"),
+            &fresh.wt().head,
+            fresh.wt().branch.as_deref().unwrap_or(""),
+            &fresh.wt().repo.to_string_lossy(),
+            &fresh.wt().ignored_other.join("\n"),
         ]);
         if want.is_some_and(|w| w != token) {
             r.reason = Some(CHANGED_SINCE_ASKED.into());
@@ -237,14 +237,14 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
         }
 
         // Copy out what git would delete and no build brings back. No copy, no removal.
-        if !fresh.ignored_other.is_empty() {
-            if !fresh.keeps_copy {
+        if !fresh.wt().ignored_other.is_empty() {
+            if !fresh.wt().keeps_copy {
                 r.reason = Some("not safe now: its git-ignored files are too large to keep a copy of".into());
                 log(&state, dry_run, &r, via, Some(old));
                 results.push(r);
                 continue;
             }
-            match crate::saved::save(&cfg.state_dir, &id, now_secs(), &old.path, &fresh.ignored_other) {
+            match crate::saved::save(&cfg.state_dir, &id, now_secs(), old.dir(), &fresh.wt().ignored_other) {
                 Ok(d) => {
                     r.saved_files = Some(crate::saved::count_files(&d));
                     r.saved = Some(d);
@@ -273,23 +273,23 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
         }
         r.outcome = "refused".into();
 
-        let before = free_bytes(&old.repo);
-        let path = old.path.to_string_lossy().into_owned();
+        let before = free_bytes(&old.wt().repo);
+        let path = old.dir().to_string_lossy().into_owned();
         // No --force: git refuses anything it would lose.
-        match git::run(&old.repo, &["worktree", "remove", &path]) {
+        match git::run(&old.wt().repo, &["worktree", "remove", &path]) {
             Ok(_) => {
                 std::thread::sleep(Duration::from_millis(300));
-                let after = free_bytes(&old.repo);
+                let after = free_bytes(&old.wt().repo);
                 r.outcome = "removed".into();
                 r.freed_bytes = match (before, after) {
                     (Some(b), Some(a)) => Some(a as i64 - b as i64),
                     _ => None,
                 };
                 r.checks = crate::proof::worktree_removed(
-                    &old.path,
-                    &old.repo,
-                    fresh.branch.as_deref(),
-                    &fresh.head,
+                    old.dir(),
+                    &old.wt().repo,
+                    fresh.wt().branch.as_deref(),
+                    &fresh.wt().head,
                     r.saved.as_deref(),
                     r.saved_files,
                 );
@@ -297,14 +297,14 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
             // git can take the folder and fail after, on its own record of the worktree. So an
             // error doesn't say the worktree is still there: look, and keep the copy unless
             // every file of it is where it was.
-            Err(e) if std::fs::symlink_metadata(&old.path).is_err() => {
+            Err(e) if std::fs::symlink_metadata(old.dir()).is_err() => {
                 r.outcome = "removed".into();
                 r.reason = Some(format!("git removed the folder and then said: {e}"));
                 r.checks = crate::proof::worktree_removed(
-                    &old.path,
-                    &old.repo,
-                    fresh.branch.as_deref(),
-                    &fresh.head,
+                    old.dir(),
+                    &old.wt().repo,
+                    fresh.wt().branch.as_deref(),
+                    &fresh.wt().head,
                     r.saved.as_deref(),
                     r.saved_files,
                 );
@@ -313,7 +313,7 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
                 r.outcome = "failed".into();
                 r.reason = Some(e);
                 match r.saved.take() {
-                    Some(d) if crate::saved::all_still_there(&d, &old.path) => {
+                    Some(d) if crate::saved::all_still_there(&d, old.dir()) => {
                         let _ = std::fs::remove_dir_all(d);
                         r.saved_files = None;
                     }
@@ -512,15 +512,15 @@ fn try_log(state: &State, r: &ItemResult, via: &str, w: Option<&crate::model::Wo
         "reason": r.reason,
         "kind": "worktree",
         "path": w.map(|w| &w.path),
-        "repo": w.map(|w| &w.repo),
-        "branch": w.and_then(|w| w.branch.as_ref()),
-        "head": w.map(|w| &w.head),
+        "repo": w.map(|w| &w.wt().repo),
+        "branch": w.and_then(|w| w.wt().branch.as_ref()),
+        "head": w.map(|w| &w.wt().head),
         "saved": r.saved,
         "size_bytes": r.size_bytes,
         "frees_bytes": r.frees_bytes,
         "freed_bytes": r.freed_bytes,
         "checks": r.checks,
-        "name": w.and_then(|w| w.path.file_name()).map(|n| n.to_string_lossy().into_owned()),
+        "name": w.and_then(|w| w.dir().file_name()).map(|n| n.to_string_lossy().into_owned()),
     });
     state.append_log(&entry)
 }

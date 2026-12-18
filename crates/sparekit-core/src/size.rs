@@ -257,7 +257,8 @@ impl Known {
         let mut sizes = HashMap::new();
         for w in last.worktrees {
             if let (Some(bytes), Some(at)) = (w.size_bytes, w.sized_at) {
-                sizes.insert(w.id, Sized { bytes, at, parts: w.parts, used: w.last_touched });
+                let p = w.worktree.map(|b| *b).unwrap_or_default();
+                sizes.insert(w.id, Sized { bytes, at, parts: p.parts, used: p.last_touched });
             }
         }
         for i in last.items {

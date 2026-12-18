@@ -47,17 +47,17 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     if cfg.measure_size {
         let mut new: Vec<&mut Worktree> = Vec::new();
         for w in worktrees.iter_mut() {
-            match known.of(&w.id, w.last_touched).filter(|_| !w.removable) {
-                Some(s) => (w.size_bytes, w.sized_at, w.parts) = (Some(s.bytes), Some(s.at), s.parts),
+            match known.of(&w.id, w.wt().last_touched).filter(|_| !w.removable) {
+                Some(s) => (w.size_bytes, w.sized_at, w.wt_mut().parts) = (Some(s.bytes), Some(s.at), s.parts),
                 None => new.push(w),
             }
         }
-        let paths: Vec<Tree> = new.iter().map(|w| Tree { path: w.path.clone(), frees: w.removable }).collect();
+        let paths: Vec<Tree> = new.iter().map(|w| Tree { path: w.dir().to_path_buf(), frees: w.removable }).collect();
         for (w, m) in new.into_iter().zip(measure_all(&paths)) {
             w.size_bytes = Some(m.bytes);
             w.sized_at = Some(now);
             w.frees_bytes = m.frees;
-            w.parts = m.parts;
+            w.wt_mut().parts = m.parts;
         }
     }
     worktrees.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.path.cmp(&b.path)));
@@ -80,7 +80,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     // Who depends on each folder, by name. Shown, never decided by.
     let owners = if cfg.check_processes { crate::holders::Owners::load() } else { Default::default() };
     for w in worktrees.iter_mut() {
-        w.holders = crate::holders::of(&ctx, &owners, &w.path);
+        w.holders = crate::holders::of(&ctx, &owners, w.dir());
     }
     for it in dev.items.iter_mut().filter(|i| i.kind == "build-dir" || i.kind == crate::worktree_builds::KIND) {
         if let Some(root) = it.path.as_deref().and_then(crate::holders::checkout) {
@@ -120,7 +120,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     // The project each thing belongs to: a checkout that is a worktree counts for its repo.
     let project = |p: &std::path::Path| -> Option<PathBuf> {
         let c = crate::util::canon(crate::holders::checkout(p)?);
-        Some(worktrees.iter().find(|w| w.path == c).map(|w| w.repo.clone()).unwrap_or(c))
+        Some(worktrees.iter().find(|w| w.dir() == c).map(|w| w.wt().repo.clone()).unwrap_or(c))
     };
     for it in dev.items.iter_mut().filter(|i| i.kind == "build-dir" || i.kind == crate::worktree_builds::KIND) {
         it.project = it.path.as_deref().and_then(project);
@@ -131,10 +131,8 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     }
     let mut sessions = if cfg.measure_size { crate::procs::sessions(cfg) } else { vec![] };
     for s in sessions.iter_mut() {
-        s.project = s.cwd.as_deref().and_then(project);
-        let mut it = s.as_item();
-        crate::outcome::mark_item(&mut it);
-        (s.blockers, s.stays) = (it.blockers, it.stays);
+        s.project = s.ses().cwd.as_deref().and_then(project);
+        crate::outcome::mark_item(s);
     }
     let mut t = Totals {
         count: worktrees.len() + dev.items.len(),
@@ -326,7 +324,7 @@ impl ScanReport {
             return Some(crate::procs::describe_en(p, true));
         }
         if let Some(s) = self.sessions.iter().find(|s| !s.id.is_empty() && s.id == id) {
-            return Some(crate::procs::describe_en(&s.as_item(), true));
+            return Some(crate::procs::describe_en(&s.clone(), true));
         }
         self.items.iter().find(|i| i.id == id).map(crate::items::explain_item)
     }
@@ -340,7 +338,7 @@ impl ScanReport {
             return Some(crate::procs::describe_en(p, false));
         }
         if let Some(s) = self.sessions.iter().find(|s| !s.id.is_empty() && s.id == id) {
-            return Some(crate::procs::describe_en(&s.as_item(), false));
+            return Some(crate::procs::describe_en(&s.clone(), false));
         }
         self.items.iter().find(|i| i.id == id).map(crate::items::item_summary)
     }
@@ -353,14 +351,14 @@ pub fn explain(w: &Worktree) -> String {
         s.push_str(&x);
         s.push('\n');
     };
-    line(format!("{}  {}", w.id, tilde(&w.path)));
-    line(format!("  repo:    {}", tilde(&w.repo)));
-    line(format!("  made by: {}", w.source));
+    line(format!("{}  {}", w.id, tilde(w.dir())));
+    line(format!("  repo:    {}", tilde(&w.wt().repo)));
+    line(format!("  made by: {}", w.wt().source));
     line(format!(
         "  branch:  {}",
-        match (&w.branch, w.detached) {
+        match (&w.wt().branch, w.wt().detached) {
             (Some(b), _) => b.clone(),
-            (None, true) => format!("(detached at {})", &w.head[..w.head.len().min(10)]),
+            (None, true) => format!("(detached at {})", &w.wt().head[..w.wt().head.len().min(10)]),
             _ => "(none)".into(),
         }
     ));
@@ -369,13 +367,13 @@ pub fn explain(w: &Worktree) -> String {
     }
     line(format!(
         "  merged:  {}",
-        match (w.merged, &w.merged_how, &w.default_branch) {
+        match (w.wt().merged, &w.wt().merged_how, &w.wt().default_branch) {
             (Some(true), Some(how), Some(d)) => format!("yes, into {d} ({how})"),
-            (Some(false), _, Some(d)) => format!("no, {} commit(s) not in {d}", w.ahead.unwrap_or(0)),
+            (Some(false), _, Some(d)) => format!("no, {} commit(s) not in {d}", w.wt().ahead.unwrap_or(0)),
             _ => "unknown (no default branch found)".into(),
         }
     ));
-    if let Some(t) = w.last_touched {
+    if let Some(t) = w.wt().last_touched {
         line(format!("  touched: {}", iso(t)));
     }
     if !w.holders.is_empty() {
@@ -403,14 +401,14 @@ pub fn explain(w: &Worktree) -> String {
         for b in w.why() {
             line(format!("    - {b}"));
         }
-        if !w.parts.is_empty() {
+        if !w.wt().parts.is_empty() {
             line("  made of:".into());
-            for p in w.parts.iter().take(6) {
+            for p in w.wt().parts.iter().take(6) {
                 line(format!("    - {} {}: {}", p.name, human(p.bytes), p.comes_back));
             }
         }
     }
-    for n in &w.notes {
+    for n in &w.wt().notes {
         line(format!("  note:    {n}"));
     }
     for e in &w.errors {
@@ -426,29 +424,29 @@ pub fn removal_summary(w: &Worktree) -> String {
         Some(n) => out.push(format!("Deletes {}{} (counted on disk; shared blocks count again):", human(n), frees_en(w.size_bytes, w.frees_bytes))),
         None => out.push("Deletes the folder:".into()),
     }
-    for p in w.parts.iter().take(6) {
+    for p in w.wt().parts.iter().take(6) {
         out.push(format!("  - {} {}: {}", p.name, human(p.bytes), p.comes_back));
     }
-    if !w.ignored_other.is_empty() {
-        let shown: Vec<&str> = w.ignored_other.iter().take(8).map(String::as_str).collect();
-        let more = w.ignored_other.len().saturating_sub(shown.len());
+    if !w.wt().ignored_other.is_empty() {
+        let shown: Vec<&str> = w.wt().ignored_other.iter().take(8).map(String::as_str).collect();
+        let more = w.wt().ignored_other.len().saturating_sub(shown.len());
         let list = format!(
             "{}{}",
             shown.join(", "),
             if more > 0 { format!(" and {more} more") } else { String::new() }
         );
-        out.push(if w.keeps_copy {
+        out.push(if w.wt().keeps_copy {
             format!("  - git-ignored files that are not build output, copied out first (sparekit restore puts them back): {list}")
         } else {
             format!("  - git-ignored files that are not build output, gone for good: {list}")
         });
     }
-    match &w.branch {
+    match &w.wt().branch {
         Some(b) => out.push(format!(
             "Keeps: branch {b} with all its commits{}.",
-            match (w.merged, &w.default_branch) {
+            match (w.wt().merged, &w.wt().default_branch) {
                 (Some(true), Some(d)) => format!(" (already in {d})"),
-                (Some(false), Some(d)) => format!(" ({} not in {d})", w.ahead.unwrap_or(0)),
+                (Some(false), Some(d)) => format!(" ({} not in {d})", w.wt().ahead.unwrap_or(0)),
                 _ => String::new(),
             }
         )),

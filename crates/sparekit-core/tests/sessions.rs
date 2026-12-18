@@ -67,7 +67,7 @@ impl Fx {
     }
     fn look(&self) -> AgentSession {
         let r = scan(&self.cfg, &[self.base.join("root")]).unwrap();
-        r.sessions.into_iter().find(|s| s.pid == self.pid).expect("the session is listed")
+        r.sessions.into_iter().find(|s| s.ses().pid == self.pid).expect("the session is listed")
     }
     fn why(&self) -> Vec<String> {
         let s = self.look();
@@ -86,7 +86,7 @@ fn only_a_quiet_session_that_can_come_back_is_offered() {
     let mut fx = Fx::new();
     let s = fx.look();
     assert!(s.removable, "{:?}", s.blockers);
-    assert_eq!((s.kind.as_str(), s.quiet_secs.unwrap() / 3600), ("proc-session", 72));
+    assert_eq!((s.kind.as_str(), s.ses().quiet_secs.unwrap() / 3600), ("proc-session", 72));
 
     fx.record("busy", 72, "claude-desktop");
     assert_eq!(fx.why(), ["session_busy"]);

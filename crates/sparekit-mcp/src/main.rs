@@ -495,9 +495,9 @@ fn summary(r: &ScanReport) -> String {
         human(t.blocked_bytes)
     )];
     for w in &r.worktrees {
-        let merged = match w.merged {
+        let merged = match w.wt().merged {
             Some(true) => "merged".to_string(),
-            Some(false) => format!("{} unmerged commit(s)", w.ahead.unwrap_or(0)),
+            Some(false) => format!("{} unmerged commit(s)", w.wt().ahead.unwrap_or(0)),
             None => "merge state unknown".into(),
         };
         let verdict = if w.removable {
@@ -509,8 +509,8 @@ fn summary(r: &ScanReport) -> String {
             "{} {} {} [{}; {}] {}",
             w.id,
             w.size_bytes.map(human).unwrap_or_else(|| "-".into()),
-            tilde(&w.path),
-            w.branch.as_deref().unwrap_or("detached"),
+            tilde(w.dir()),
+            w.wt().branch.as_deref().unwrap_or("detached"),
             merged,
             verdict
         ));

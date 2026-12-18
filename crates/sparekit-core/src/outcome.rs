@@ -71,22 +71,22 @@ pub fn mark_worktree(w: &mut Worktree, recent_days: u32) {
     if w.removable {
         return;
     }
-    let mut all: Vec<&str> = w.kept_by.iter().map(|f| stays(&f.code)).collect();
-    match w.dirty {
+    let mut all: Vec<&str> = w.wt().kept_by.iter().map(|f| stays(&f.code)).collect();
+    match w.wt().dirty {
         None => all.push("unchecked"),
         Some(n) if n > 0 => all.push("uncommitted"),
         _ => {}
     }
-    if !w.in_use.is_empty() {
+    if !w.wt().in_use.is_empty() {
         all.push("use");
     }
-    if w.in_use_unknown || w.release_files_unknown {
+    if w.wt().in_use_unknown || w.wt().release_files_unknown {
         all.push("unchecked");
     }
-    if let Some(h) = &w.held {
+    if let Some(h) = &w.wt().held {
         all.push(if h.by == "recent" { "recent" } else { "session" });
     }
-    if !w.release_files.is_empty() || (!w.ignored_other.is_empty() && !w.keeps_copy) {
+    if !w.wt().release_files.is_empty() || (!w.wt().ignored_other.is_empty() && !w.wt().keeps_copy) {
         all.push("holds");
     }
     if all.is_empty() {
@@ -94,7 +94,7 @@ pub fn mark_worktree(w: &mut Worktree, recent_days: u32) {
     }
     w.stays = first(&all);
     if w.blockers.len() == 1 {
-        let held = w.held.as_ref().filter(|h| h.by == "recent");
+        let held = w.wt().held.as_ref().filter(|h| h.by == "recent");
         w.ready_in_days = held.and_then(|h| h.days).map(|d| recent_days.saturating_sub(d as u32).max(1));
     }
 }
@@ -130,10 +130,10 @@ pub fn of_worktree(w: &Worktree) -> &'static str {
     if w.removable {
         return "candidate";
     }
-    let by_you = w.kept_by.iter().any(|f| f.code == "kept_by_you");
-    if w.dirty.is_some_and(|d| d > 0) || !w.in_use.is_empty() || w.held.is_some() || by_you {
+    let by_you = w.wt().kept_by.iter().any(|f| f.code == "kept_by_you");
+    if w.wt().dirty.is_some_and(|d| d > 0) || !w.wt().in_use.is_empty() || w.wt().held.is_some() || by_you {
         "protected"
-    } else if w.dirty.is_none() || w.in_use_unknown || w.release_files_unknown || w.kept_by.iter().any(|f| missing(&f.code)) {
+    } else if w.wt().dirty.is_none() || w.wt().in_use_unknown || w.wt().release_files_unknown || w.wt().kept_by.iter().any(|f| missing(&f.code)) {
         "missing"
     } else {
         "review"
@@ -180,15 +180,15 @@ mod tests {
         assert_eq!(mark(vec![recent("4", "30"), recent("6", "7")]), ("recent".into(), Some(26)));
         assert_eq!(mark(vec![recent("4", "30"), Fact::new("release_files", &[])]), ("holds".into(), None));
         assert_eq!(mark(vec![recent("4", "30"), Fact::new("procs_in_repo", &[])]), ("use".into(), None));
-        let mut w = Worktree {
+        let mut w = Worktree::new_worktree(crate::model::WorktreeParts {
             dirty: Some(0),
             held: Some(Hold { by: "recent".into(), detail: String::new(), session: None, days: Some(2) }),
-            blockers: vec![Fact::new("tree_held_recent", &[])],
             ..Default::default()
-        };
+        });
+        w.blockers = vec![Fact::new("tree_held_recent", &[])];
         mark_worktree(&mut w, 7);
         assert_eq!((w.stays.as_deref(), w.ready_in_days), (Some("recent"), Some(5)));
-        w.dirty = Some(1);
+        w.wt_mut().dirty = Some(1);
         w.blockers.push(Fact::new("tree_dirty", &[]));
         mark_worktree(&mut w, 7);
         assert_eq!((w.stays.as_deref(), w.ready_in_days), (Some("uncommitted"), None));
@@ -196,11 +196,12 @@ mod tests {
 
     #[test]
     fn a_worktree_nothing_uses_and_nothing_hides_is_for_review() {
-        let clean = Worktree { dirty: Some(0), ..Default::default() };
-        assert_eq!(of_worktree(&Worktree { locked: Some(String::new()), ..clean.clone() }), "review");
-        assert_eq!(of_worktree(&Worktree { dirty: None, ..clean.clone() }), "missing");
-        assert_eq!(of_worktree(&Worktree { dirty: Some(2), in_use_unknown: true, ..clean.clone() }), "protected");
-        let unread = Worktree { kept_by: vec![Fact::new("unread_chat", &[])], ..clean };
-        assert_eq!(of_worktree(&unread), "missing");
+        use crate::model::WorktreeParts as P;
+        let clean = P { dirty: Some(0), ..Default::default() };
+        let w = |p: P| Worktree::new_worktree(p);
+        assert_eq!(of_worktree(&w(P { locked: Some(String::new()), ..clean.clone() })), "review");
+        assert_eq!(of_worktree(&w(P { dirty: None, ..clean.clone() })), "missing");
+        assert_eq!(of_worktree(&w(P { dirty: Some(2), in_use_unknown: true, ..clean.clone() })), "protected");
+        assert_eq!(of_worktree(&w(P { kept_by: vec![Fact::new("unread_chat", &[])], ..clean })), "missing");
     }
 }

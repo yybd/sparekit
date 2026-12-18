@@ -526,7 +526,7 @@ const sel = new Map();
 const more = new Map();
 const opened = new Set();
 
-const isWt = x => !x.kind;
+const isWt = x => x.kind === "worktree";
 const isProc = x => (x.kind || "").startsWith("proc-");
 const isSess = x => x.kind === "proc-session";
 const kindOf = x => isWt(x) ? "worktree" : x.kind;
@@ -562,9 +562,9 @@ function fold(k, x) { const f = foldKey(k, x); opened.has(f) ? opened.delete(f) 
 for (const v of ["space", "mem"]) $("find_" + v).oninput = e => { find[v] = e.target.value.trim(); if (data) render(); };
 // Sessions as things that can be stopped, with the same rows and details as the rest.
 function sessionsOf(r) {
-  return (r.sessions || []).filter(s => s.id).map(s => ({ ...s, name: s.name || s.agent, blockers: s.blockers || [], method: "terminate",
-    loses: [{ code: "session_loses" }], comes_back: { code: "cb_session" }, last_used: r.scanned_at - s.elapsed_secs,
-    facts: [...(s.cwd ? [{ code: "proc_cwd", args: { path: s.cwd } }] : []), { code: "proc_count", args: { pid: s.pid, n: s.processes } },
+  // A session is a resource like the rest: what the page adds is only how it is shown.
+  return (r.sessions || []).filter(s => s.id).map(s => ({ ...s, last_used: r.scanned_at - s.elapsed_secs,
+    facts: [...s.facts, { code: "proc_count", args: { pid: s.pid, n: s.processes } },
       ...((s.running || []).length ? [{ code: "proc_running", args: { names: s.running.join(", ") } }] : [])] }));
 }
 // A session is stopped from here only: no command does it, so without the dialog it is only shown.

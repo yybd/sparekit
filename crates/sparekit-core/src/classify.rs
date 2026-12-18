@@ -41,20 +41,29 @@ impl<'a> Ctx<'a> {
 
 pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     let p = &f.path;
+    // Named like every resource: its kind and its key, here its path.
     let mut w = Worktree {
-        id: id_for(p),
-        path: p.clone(),
-        repo: f.repo.clone(),
-        source: f.source.clone(),
-        branch: f.entry.branch.clone(),
-        head: f.entry.head.clone().unwrap_or_default(),
-        detached: f.entry.detached,
-        locked: f.entry.locked.clone(),
+        id: id_for(std::path::Path::new(&format!("worktree:{}", p.display()))),
+        kind: "worktree".into(),
+        name: p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        key: p.to_string_lossy().into_owned(),
+        path: Some(p.clone()),
+        project: Some(f.repo.clone()),
+        method: crate::model::Method::Worktree,
+        worktree: Some(Box::new(crate::model::WorktreeParts {
+            repo: f.repo.clone(),
+            source: f.source.clone(),
+            branch: f.entry.branch.clone(),
+            head: f.entry.head.clone().unwrap_or_default(),
+            detached: f.entry.detached,
+            locked: f.entry.locked.clone(),
+            ..Default::default()
+        })),
         ..Default::default()
     };
 
     match git::run(p, &["status", "--porcelain"]) {
-        Ok(s) => w.dirty = Some(s.lines().filter(|l| !l.is_empty()).count() as u32),
+        Ok(s) => w.wt_mut().dirty = Some(s.lines().filter(|l| !l.is_empty()).count() as u32),
         Err(e) => w.errors.push(e),
     }
 
@@ -77,44 +86,44 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
                 .split('/')
                 .any(|c| crate::size::is_build_dir(c) || c == ".DS_Store");
             if !skip {
-                w.ignored_other.push(path.to_string());
+                w.wt_mut().ignored_other.push(path.to_string());
             } else if path.rsplit('/').next() == Some(".DS_Store") {
             } else if let Some(name) = crate::release_files::single(p, path) {
                 // A package git lists by itself, in a build folder that has tracked files.
-                w.release_files.push(name);
+                w.wt_mut().release_files.push(name);
             } else if p.join(path).is_dir() {
                 build_output.push(p.join(path));
                 build_rel.push(path.to_string());
             } else {
                 // A file ignored by itself: only a whole ignored folder is taken for
                 // build output on its name. This one is copied out like any other.
-                w.ignored_other.push(path.to_string());
+                w.wt_mut().ignored_other.push(path.to_string());
             }
         }
     }
     let measure_ignored = |w: &mut Worktree| {
-        if !w.ignored_other.is_empty() {
-            w.ignored_bytes = crate::size::allocated_capped(p, &w.ignored_other, ctx.cfg.save_limit_bytes);
-            w.keeps_copy = w.ignored_bytes.is_some();
+        if !w.wt().ignored_other.is_empty() {
+            w.wt_mut().ignored_bytes = crate::size::allocated_capped(p, &w.wt().ignored_other, ctx.cfg.save_limit_bytes);
+            w.wt_mut().keeps_copy = w.wt().ignored_bytes.is_some();
         }
     };
     measure_ignored(&mut w);
 
     let refs = default_refs(&f.repo);
     if let Some((merged, how, ahead, into)) = merged(p, &refs) {
-        w.merged = Some(merged);
-        w.merged_how = how;
-        w.ahead = ahead;
-        w.default_branch = Some(into);
+        w.wt_mut().merged = Some(merged);
+        w.wt_mut().merged_how = how;
+        w.wt_mut().ahead = ahead;
+        w.wt_mut().default_branch = Some(into);
     }
 
     match &ctx.procs {
         Ok(procs) => {
             let me = std::process::id() as i32;
             for pr in procs.iter().filter(|pr| pr.cwd.starts_with(p) && pr.pid != me) {
-                if !w.in_use.iter().any(|x| x.pid == pr.pid) {
+                if !w.wt().in_use.iter().any(|x| x.pid == pr.pid) {
                     let desktop = pr.command.starts_with("disclaim");
-                    w.in_use.push(Proc {
+                    w.wt_mut().in_use.push(Proc {
                         pid: pr.pid,
                         command: display_command(&pr.command),
                         session: None,
@@ -124,7 +133,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
             }
         }
         Err(e) => {
-            w.in_use_unknown = true;
+            w.wt_mut().in_use_unknown = true;
             w.errors.push(e.clone());
         }
     }
@@ -132,8 +141,8 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         Ok(open) => {
             // Started from a folder in it, or holding a file of it open.
             for pr in open.iter().filter(|pr| pr.cwd.starts_with(p) && !pr.ours()) {
-                if !w.in_use.iter().any(|x| x.pid == pr.pid) {
-                    w.in_use.push(Proc {
+                if !w.wt().in_use.iter().any(|x| x.pid == pr.pid) {
+                    w.wt_mut().in_use.push(Proc {
                         pid: pr.pid,
                         command: display_command(&pr.command),
                         session: None,
@@ -142,17 +151,17 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
                 }
             }
         }
-        Err(_) => w.in_use_unknown = true,
+        Err(_) => w.wt_mut().in_use_unknown = true,
     }
     // sparekit's own server stands where the agent that started it does: name the agent.
-    w.in_use.sort_by_key(|x| x.command.starts_with("sparekit"));
+    w.wt_mut().in_use.sort_by_key(|x| x.command.starts_with("sparekit"));
     for cp in ctx.hosts.claude_procs.iter().filter(|c| c.cwd.starts_with(p)) {
-        match w.in_use.iter_mut().find(|x| x.pid == cp.pid) {
+        match w.wt_mut().in_use.iter_mut().find(|x| x.pid == cp.pid) {
             Some(x) => {
                 x.session = cp.name.clone();
                 x.kind = "claude-session".into();
             }
-            None => w.in_use.push(Proc {
+            None => w.wt_mut().in_use.push(Proc {
                 pid: cp.pid,
                 command: "claude".into(),
                 session: cp.name.clone(),
@@ -161,18 +170,18 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         }
     }
 
-    w.last_touched = last_touched(p);
+    w.wt_mut().last_touched = last_touched(p);
     let lease = ctx.hosts.leases.get(p);
     let mut covered = false;
     // Every open session that names the worktree. Any one of them holds it, and the one
     // that worked last says how quiet it is.
     let mut sessions: Vec<Hold> = Vec::new();
     if let Some(lease) = lease {
-        w.source = "claude-desktop".into();
+        w.wt_mut().source = "claude-desktop".into();
         match &lease.session {
             Some(s) if !s.archived => {
                 covered = true;
-                w.lease = Some("open".into());
+                w.wt_mut().lease = Some("open".into());
                 let title = s.title.clone().unwrap_or_else(|| lease.session_id.clone());
                 let days = s.last_activity_ms.map(|ms| days_ago(ms / 1000));
                 let ago = days
@@ -188,18 +197,18 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
             // An archived session ends its own hold and nothing else: work in the folder
             // since then still counts, by the recency rule below.
             Some(_) => {
-                w.lease = Some("archived".into());
-                w.notes.push("Its Claude desktop session is archived.".into());
+                w.wt_mut().lease = Some("archived".into());
+                w.wt_mut().notes.push("Its Claude desktop session is archived.".into());
             }
             None if lease.unread => {
                 covered = true;
-                w.lease = Some("unread".into());
+                w.wt_mut().lease = Some("unread".into());
                 unchecked.push(crate::model::Fact::new("wt_session_unread", &[]));
             }
-            None => w.lease = Some("missing".into()),
+            None => w.wt_mut().lease = Some("missing".into()),
         }
-        if w.lease.as_deref() == Some("missing") {
-            w.notes.push(format!(
+        if w.wt().lease.as_deref() == Some("missing") {
+            w.wt_mut().notes.push(format!(
                 "The Claude desktop app lists a lease by session {}, which sparekit can't find.",
                 lease.session_id
             ));
@@ -208,7 +217,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     for th in ctx.hosts.threads.iter().filter(|t| t.cwd.starts_with(p)) {
         covered = true;
         if lease.is_none() && sessions.is_empty() {
-            w.source = th.agent.into();
+            w.wt_mut().source = th.agent.into();
         }
         let days = th.updated_secs.map(days_ago);
         let ago = days.map(|d| format!(", last active {d} day(s) ago")).unwrap_or_default();
@@ -223,12 +232,12 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     // One whose time can't be read may have worked a moment ago: it is the last, so that an
     // older one beside it doesn't make the worktree look quiet.
     let holds = sessions.clone();
-    w.held = sessions.into_iter().min_by_key(|h| h.days.unwrap_or(0));
+    w.wt_mut().held = sessions.into_iter().min_by_key(|h| h.days.unwrap_or(0));
     if !covered && ctx.cfg.recent_days > 0 {
-        if let Some(t) = w.last_touched {
+        if let Some(t) = w.wt().last_touched {
             let d = days_ago(t);
             if d < ctx.cfg.recent_days as u64 {
-                w.held = Some(Hold {
+                w.wt_mut().held = Some(Hold {
                     by: "recent".into(),
                     detail: format!(
                         "touched {d} day(s) ago; no host record says whether a session still \
@@ -256,7 +265,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         if probe.removable {
             for d in &build_rel {
                 match crate::local_files::find(p, d, &ctx.cfg.local_files) {
-                    Some(found) => w.ignored_other.extend(found),
+                    Some(found) => w.wt_mut().ignored_other.extend(found),
                     None => unchecked.push(crate::model::Fact::new("wt_build_unreadable", &[("dir", d.clone())])),
                 }
             }
@@ -279,7 +288,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
             w.blockers.insert(0, f.clone());
         }
         w.blockers.extend(rest.into_iter().cloned());
-        w.kept_by = unchecked;
+        w.wt_mut().kept_by = unchecked;
         w.removable = false;
     }
     // Its build folders go with it, and not to the Trash. Reading them all is slow: only
@@ -288,17 +297,17 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     if w.removable {
         for d in &build_output {
             match crate::release_files::find(d) {
-                Some(n) => w.release_files.extend(n),
-                None => w.release_files_unknown = true,
+                Some(n) => w.wt_mut().release_files.extend(n),
+                None => w.wt_mut().release_files_unknown = true,
             }
         }
-        if !w.release_files.is_empty() {
+        if !w.wt().release_files.is_empty() {
             w.blockers.push(Fact::new(
                 "tree_release",
-                &[("n", w.release_files.len().to_string()), ("names", crate::release_files::shown(&w.release_files))],
+                &[("n", w.wt().release_files.len().to_string()), ("names", crate::release_files::shown(&w.wt().release_files))],
             ));
         }
-        if w.release_files_unknown {
+        if w.wt().release_files_unknown {
             w.blockers.push(Fact::new("tree_release_unknown", &[]));
         }
         w.removable = w.blockers.is_empty();
@@ -318,12 +327,12 @@ const QUIET_DAYS: u64 = 7;
 fn verdict(w: &mut Worktree, cfg: &Config) {
     let save_limit = cfg.save_limit_bytes;
     let mut b = Vec::new();
-    match w.dirty {
+    match w.wt().dirty {
         None => b.push(Fact::new("tree_dirty_unknown", &[])),
         Some(0) => {}
         Some(n) => b.push(Fact::new("tree_dirty", &[("n", n.to_string())])),
     }
-    for p in &w.in_use {
+    for p in &w.wt().in_use {
         let code = match p.kind.as_str() {
             "claude-session" => "tree_proc_claude",
             "desktop-session" => "tree_proc_desktop",
@@ -333,10 +342,10 @@ fn verdict(w: &mut Worktree, cfg: &Config) {
         let s = p.session.clone().unwrap_or_default();
         b.push(Fact::new(code, &[("cmd", p.command.clone()), ("pid", p.pid.to_string()), ("s", s)]));
     }
-    if w.in_use_unknown {
+    if w.wt().in_use_unknown {
         b.push(Fact::new("tree_procs_unknown", &[]));
     }
-    if let Some(h) = &w.held {
+    if let Some(h) = &w.wt().held {
         // The desktop app's lease has words of its own; every other agent shares one text.
         b.push(match h.days {
             d if h.by == "recent" => Fact::new(
@@ -346,36 +355,38 @@ fn verdict(w: &mut Worktree, cfg: &Config) {
             _ => crate::evidence::hold_fact(h, QUIET_DAYS),
         });
     }
-    if let Some(r) = &w.locked {
+    if let Some(r) = &w.wt().locked {
         b.push(if r.is_empty() { Fact::new("tree_locked", &[]) } else { Fact::new("tree_locked_reason", &[("r", r.clone())]) });
     }
-    if w.detached && w.merged != Some(true) {
+    if w.wt().detached && w.wt().merged != Some(true) {
         b.push(Fact::new("tree_detached", &[]));
     }
-    if w.head.is_empty() {
+    if w.wt().head.is_empty() {
         b.push(Fact::new("tree_no_head", &[]));
     }
-    match (w.merged, &w.branch) {
-        (Some(false), Some(br)) => w.notes.push(format!(
-            "Branch {br} has {} commit(s) not in {}. Removing the worktree keeps the branch.",
-            w.ahead.unwrap_or(0),
-            w.default_branch.as_deref().unwrap_or("the default branch")
-        )),
-        (None, Some(br)) => w.notes.push(format!(
-            "No default branch to compare with. Removing the worktree keeps branch {br}."
-        )),
+    let g = w.wt_mut();
+    match (g.merged, g.branch.clone()) {
+        (Some(false), Some(br)) => {
+            let n = format!(
+                "Branch {br} has {} commit(s) not in {}. Removing the worktree keeps the branch.",
+                g.ahead.unwrap_or(0),
+                g.default_branch.as_deref().unwrap_or("the default branch")
+            );
+            g.notes.push(n)
+        }
+        (None, Some(br)) => g.notes.push(format!("No default branch to compare with. Removing the worktree keeps branch {br}.")),
         _ => {}
     }
-    if !w.ignored_other.is_empty() {
-        let shown: Vec<&str> = w.ignored_other.iter().take(8).map(String::as_str).collect();
-        let more = w.ignored_other.len().saturating_sub(shown.len());
+    if !w.wt().ignored_other.is_empty() {
+        let shown: Vec<&str> = w.wt().ignored_other.iter().take(8).map(String::as_str).collect();
+        let more = w.wt().ignored_other.len().saturating_sub(shown.len());
         let list = format!(
             "{}{}",
             shown.join(", "),
             if more > 0 { format!(" and {more} more") } else { String::new() }
         );
-        if w.keeps_copy {
-            w.notes.push(format!(
+        if w.wt().keeps_copy {
+            w.wt_mut().notes.push(format!(
                 "It has git-ignored files that aren't build output. sparekit copies them out \
                  before removing it, and `sparekit restore` puts them back: {list}"
             ));
@@ -383,7 +394,7 @@ fn verdict(w: &mut Worktree, cfg: &Config) {
             b.push(Fact::new(
                 "tree_ignored",
                 &[
-                    ("n", w.ignored_other.len().to_string()),
+                    ("n", w.wt().ignored_other.len().to_string()),
                     ("limit", format!("{} MB", save_limit / (1024 * 1024))),
                     ("names", list),
                 ],

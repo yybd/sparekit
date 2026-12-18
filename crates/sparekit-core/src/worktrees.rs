@@ -1,10 +1,10 @@
 //! The worktree's declaration, in the format of every provider: its kind, the questions
 //! asked of it, and the facts that answer each.
 //!
-//! A worktree is still found and judged by the engine's own pass (`discover`, `classify`),
-//! into a structure of its own, until `Item` and `Worktree` are one. So this provider declares
-//! and finds nothing: it isn't in `provider::ALL`, which runs. Its removal is the worktree
-//! transaction in `remove.rs`, the core's, as moving to the Trash is.
+//! A worktree is an `Item` like every resource, with its git in its part. It is still found
+//! and judged by the engine's own pass (`discover`, `classify`), so this provider declares
+//! and finds nothing: it isn't in `provider::ALL`, which runs. Its removal is the method
+//! `worktree`, the core's transaction in `remove.rs`, as moving to the Trash is.
 
 use crate::provider::{Action, Kind, Provider};
 

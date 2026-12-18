@@ -354,23 +354,33 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
             blockers.push(Fact::new("kept_by_you", &[("path", crate::util::tilde(k))]));
         }
         blockers.extend(cwd.as_deref().and_then(|c| claims.on(c)));
-        out.push(crate::model::AgentSession {
+        let quiet = quiet_secs.map(|q| match q / 3600 {
+            h if h < 48 => Fact::new("session_quiet", &[("hours", h.to_string())]),
+            h => Fact::new("session_quiet_days", &[("days", (h / 24).to_string())]),
+        });
+        out.push(Item {
             id: id_for(Path::new(&format!("proc-session:{}:{}", p.pid, p.start))),
             kind: "proc-session".into(),
+            name: named.iter().find(|c| c.pid == p.pid).and_then(|c| c.name.clone()).unwrap_or_else(|| agent.to_string()),
+            key: p.pid.to_string(),
+            mem_bytes: Some(all.iter().map(|c| memory(c.pid)).sum()),
             removable: blockers.is_empty(),
             blockers,
-            stays: None,
-            quiet_secs,
+            facts: quiet.into_iter().chain(cwd.iter().map(|c| Fact::new("proc_cwd", &[("path", c.to_string_lossy().into_owned())]))).collect(),
+            loses: vec![Fact::new("session_loses", &[])],
+            comes_back: Fact::new("cb_session", &[]),
+            method: crate::model::Method::Terminate,
             fingerprint: format!("{}|{}", p.pid, p.start),
-            agent: agent.into(),
-            name: named.iter().find(|c| c.pid == p.pid).and_then(|c| c.name.clone()),
-            pid: p.pid,
-            project: None,
-            cwd,
-            mem_bytes: all.iter().map(|c| memory(c.pid)).sum(),
-            processes: all.len(),
-            running,
-            elapsed_secs: p.elapsed,
+            session: Some(crate::model::SessionParts {
+                agent: agent.into(),
+                pid: p.pid,
+                cwd,
+                processes: all.len(),
+                running,
+                elapsed_secs: p.elapsed,
+                quiet_secs,
+            }),
+            ..Default::default()
         });
     }
     out.sort_by(|a, b| b.mem_bytes.cmp(&a.mem_bytes));
@@ -842,10 +852,10 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
     let mut out = Vec::new();
     // One look is enough to answer about many; before each stop there is a new one.
     let once = std::cell::OnceCell::new();
-    let now_sessions = || -> Vec<Item> { sessions(&look).iter().map(|s| s.as_item()).collect() };
+    let now_sessions = || -> Vec<Item> { sessions(&look).to_vec() };
     for (id, want) in ids {
         let id = id.trim().to_string();
-        let session = scan.sessions.iter().find(|s| s.id == id).map(|s| s.as_item());
+        let session = scan.sessions.iter().find(|s| s.id == id).cloned();
         let old = scan.processes.iter().find(|i| i.id == id).or(session.as_ref());
         let fresh = || if session.is_some() {
             if dry_run { once.get_or_init(now_sessions).clone() } else { now_sessions() }

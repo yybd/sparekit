@@ -221,7 +221,7 @@ fn old() -> (Fx, PathBuf) {
 }
 fn state(f: &Fx, w: &Path, label: &str) -> (bool, bool) {
     let r = f.scan();
-    let wt = r.worktrees.iter().find(|t| t.path == w).unwrap();
+    let wt = r.worktrees.iter().find(|t| t.dir() == w).unwrap();
     let build = r
         .items
         .iter()
@@ -247,7 +247,7 @@ fn state(f: &Fx, w: &Path, label: &str) -> (bool, bool) {
         format!("{state} open {open}")
     };
     println!("{label}: worktree={}, held_by={:?}, WT_reasons={:?}, build={:?}, build_reasons={:?}, codex={}, antigravity={}",
-        wt.removable,wt.held.as_ref().map(|h|&h.by),wt.blockers,build.map(|x|x.removable),build.map(codes),observation("codex"),observation("antigravity"));
+        wt.removable,wt.wt().held.as_ref().map(|h|&h.by),wt.blockers,build.map(|x|x.removable),build.map(codes),observation("codex"),observation("antigravity"));
     (wt.removable, build.is_some_and(|x| x.removable))
 }
 #[test]

@@ -98,7 +98,7 @@ fn open_files(cfg: &Config) -> OpenFiles {
 
 fn of(cfg: &Config, w: &Worktree, open: &OpenFiles) -> Vec<(Item, PathBuf)> {
     let mut dirs = Vec::new();
-    build_dirs(&w.path, BUILD_DEPTH, &mut dirs);
+    build_dirs(w.dir(), BUILD_DEPTH, &mut dirs);
     if dirs.is_empty() {
         return vec![];
     }
@@ -110,28 +110,28 @@ fn of(cfg: &Config, w: &Worktree, open: &OpenFiles) -> Vec<(Item, PathBuf)> {
 /// What keeps every build folder of this worktree.
 fn worktree_blockers(w: &Worktree, open: &OpenFiles) -> Vec<Fact> {
     let mut b = Vec::new();
-    let using = w.in_use.first().map(|p| (p.pid, p.command.clone())).or_else(|| {
+    let using = w.wt().in_use.first().map(|p| (p.pid, p.command.clone())).or_else(|| {
         // A program started from `target`, or one with a file open, may stand elsewhere.
-        let p = hosts::using(open.as_ref().ok()?, &w.path)?;
+        let p = hosts::using(open.as_ref().ok()?, w.dir())?;
         Some((p.pid, p.command.clone()))
     });
     if let Some((pid, command)) = using {
         b.push(Fact::new("wt_in_use", &[("pid", pid.to_string()), ("command", command)]));
     }
-    if w.in_use_unknown || open.is_err() {
+    if w.wt().in_use_unknown || open.is_err() {
         b.push(f("wt_in_use_unknown"));
     }
-    if w.locked.is_some() {
+    if w.wt().locked.is_some() {
         b.push(f("wt_locked"));
     }
     // Uncommitted work doesn't keep a build folder, but not knowing what changed does: when
     // it changed is part of telling whether someone is working here.
-    if w.dirty.is_none() || w.last_touched.is_none() || w.held.as_ref().is_some_and(|h| h.days.is_none()) {
+    if w.wt().dirty.is_none() || w.wt().last_touched.is_none() || w.wt().held.as_ref().is_some_and(|h| h.days.is_none()) {
         b.push(f("wt_activity_unknown"));
     }
     // A list of sessions that couldn't be read may hold one that worked here today. The
     // folder is offered on being quiet, and that can't be known without the list.
-    b.extend(w.kept_by.iter().filter(|k| k.code.starts_with("unread_") || k.code == "wt_session_unread").cloned());
+    b.extend(w.wt().kept_by.iter().filter(|k| k.code.starts_with("unread_") || k.code == "wt_session_unread").cloned());
     b
 }
 
@@ -141,26 +141,26 @@ fn worktree_blockers(w: &Worktree, open: &OpenFiles) -> Vec<Fact> {
 /// nobody working. They count when no host record says when a session was last active, and
 /// when the reflog can't be read.
 fn git_touched(w: &Worktree) -> Option<u64> {
-    if w.held.as_ref().is_some_and(|h| h.by == "recent") {
-        return w.last_touched;
+    if w.wt().held.as_ref().is_some_and(|h| h.by == "recent") {
+        return w.wt().last_touched;
     }
     let exact = || {
-        let g = PathBuf::from(git::run(&w.path, &["rev-parse", "--absolute-git-dir"]).ok()?.trim());
+        let g = PathBuf::from(git::run(w.dir(), &["rev-parse", "--absolute-git-dir"]).ok()?.trim());
         let log = fs::read(g.join("logs/HEAD")).ok()?;
         let log = String::from_utf8_lossy(&log);
         // `<old> <new> <name> <email> <unix seconds> <zone>\t<message>`
         let who = log.lines().last()?.split('\t').next()?;
         let entry: u64 = who.rsplit(' ').nth(1)?.parse().ok()?;
-        Some(entry.max(newest_mtime([w.path.as_path(), &g.join("HEAD")])?))
+        Some(entry.max(newest_mtime([w.dir(), &g.join("HEAD")])?))
     };
-    exact().or(w.last_touched)
+    exact().or(w.wt().last_touched)
 }
 
 /// When somebody last worked in the worktree: what git recorded, every changed or untracked
 /// file (an editor leaves no other trace), and ignored files like `.env`.
 fn worktree_touched(w: &Worktree) -> Option<u64> {
-    let mut paths: Vec<PathBuf> = w.ignored_other.iter().map(|p| w.path.join(p)).collect();
-    if let Ok(out) = git::run(&w.path, &["status", "--porcelain", "-z", "--untracked-files=all"]) {
+    let mut paths: Vec<PathBuf> = w.wt().ignored_other.iter().map(|p| w.dir().join(p)).collect();
+    if let Ok(out) = git::run(w.dir(), &["status", "--porcelain", "-z", "--untracked-files=all"]) {
         let mut fields = out.split('\0');
         while let Some(e) = fields.next() {
             let Some(p) = e.get(3..) else { continue };
@@ -168,8 +168,8 @@ fn worktree_touched(w: &Worktree) -> Option<u64> {
                 fields.next(); // The old name.
             }
             // A deleted file shows only in the folder it was in.
-            let full = w.path.join(p);
-            paths.extend(full.ancestors().take_while(|a| a.starts_with(&w.path)).find(|a| fs::symlink_metadata(a).is_ok()).map(Path::to_path_buf));
+            let full = w.dir().join(p);
+            paths.extend(full.ancestors().take_while(|a| a.starts_with(w.dir())).find(|a| fs::symlink_metadata(a).is_ok()).map(Path::to_path_buf));
         }
     }
     // A link counts by its own date, not by what it points at.
@@ -180,8 +180,8 @@ fn build_item(cfg: &Config, w: &Worktree, dir: &Path, shared: &[Fact], touched: 
     let now = now_secs();
     let mut it = item(KIND, dir);
     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let rel = dir.strip_prefix(&w.path).map(|r| r.to_string_lossy().into_owned()).unwrap_or(name.clone());
-    let wt = w.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let rel = dir.strip_prefix(w.dir()).map(|r| r.to_string_lossy().into_owned()).unwrap_or(name.clone());
+    let wt = w.dir().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     it.name = format!("{wt}/{rel}");
     it.in_worktree = Some(w.id.clone());
     let last = touched.max(last_used(dir, USED_DEPTH));
@@ -190,7 +190,7 @@ fn build_item(cfg: &Config, w: &Worktree, dir: &Path, shared: &[Fact], touched: 
     it.blockers = shared.to_vec();
 
     let limit = cfg.worktree_build_days;
-    let session = w.held.as_ref().filter(|h| h.session.is_some());
+    let session = w.wt().held.as_ref().filter(|h| h.session.is_some());
     let session_days = session.and_then(|h| h.days);
     if let Some(d) = session_days.filter(|d| *d < limit as u64 && *d <= last.map_or(u64::MAX, |t| days(now, t))) {
         let title = session.and_then(|h| h.session.clone()).unwrap_or_default();
@@ -201,14 +201,14 @@ fn build_item(cfg: &Config, w: &Worktree, dir: &Path, shared: &[Fact], touched: 
     } else if let Some(b) = recent(now, last, limit, "wt_recent") {
         it.blockers.push(b);
     }
-    build_output_checks(&w.path, &rel, &mut it);
+    build_output_checks(w.dir(), &rel, &mut it);
     // The slow check last, and only when it could change the answer.
     if it.blockers.is_empty() {
-        contents(cfg, &w.path, &rel, &mut it);
+        contents(cfg, w.dir(), &rel, &mut it);
     }
 
-    it.facts.push(Fact::new("build_worktree", &[("path", tilde(&w.path))]));
-    if let Some(n) = w.dirty.filter(|n| *n > 0) {
+    it.facts.push(Fact::new("build_worktree", &[("path", tilde(w.dir()))]));
+    if let Some(n) = w.wt().dirty.filter(|n| *n > 0) {
         it.facts.push(Fact::new("wt_changes_stay", &[("n", n.to_string())]));
     }
     if let Some(s) = session.and_then(|h| h.session.clone()) {

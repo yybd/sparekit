@@ -79,7 +79,8 @@ impl Action {
     /// The removal methods of the engine's closed list this action may use.
     pub fn methods(self) -> &'static [Method] {
         match self {
-            Action::Show | Action::Worktree => &[],
+            Action::Show => &[],
+            Action::Worktree => &[Method::Worktree],
             Action::Trash => &[Method::Trash],
             Action::Vendor => &[Method::SimctlDelete, Method::SimctlRuntimeDelete, Method::RustupUninstall],
             Action::Stop => &[Method::Terminate, Method::SimctlShutdown],

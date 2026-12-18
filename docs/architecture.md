@@ -31,7 +31,8 @@ It holds four things, and nothing else:
 1. **The two closed lists.** The *actions* (`Action`, `provider.rs`): show, trash, vendor,
    stop, worktree. The *methods* that carry them out (`Method`, `model.rs`): `trash`,
    `simctl-delete`, `simctl-runtime-delete`, `rustup-uninstall`, `terminate`,
-   `simctl-shutdown`. Each action allows only its own methods; show allows none. A
+   `simctl-shutdown`, and `worktree`, the worktree transaction. Each action allows only
+   its own methods; show allows none. A
    provider chooses from these lists. Adding to either is a change to the core, with the
    owner's word.
 2. **Four questions, the same for every resource it may remove** (`ENGINE_ASKS`,
@@ -88,6 +89,19 @@ each is connected, is in `interfaces/mcp.rs`. That a program is an MCP client sa
 about whether it is a holder, and the other way round.
 
 Beside the four parts, **the platform** (`platform.rs`) is every question asked of macOS.
+
+## One structure for every resource
+
+Every resource is an `Item` (`model.rs`): its id, kind, name and key, its place on disk or
+its memory, its blockers, facts and evidence set, its method and its verdict. What only one
+kind has is in its part: `worktree` (its git and its sessions) or `session` (an agent's
+running session). `Worktree` and `AgentSession` are names for an `Item` of those kinds.
+
+A resource is named the same way whatever its kind: its `key` names it for good (a path, a
+simulator's UDID, a process's pid and start time), its `id` is a short hash of its kind and
+key, and its `fingerprint` is what must be unchanged when it is looked at again before
+removal. The report (version 5) lists them by what is done with them: worktrees, other
+disk resources, processes and sessions, all of the one structure.
 
 ## One resource, from finding to removal
 
@@ -186,11 +200,9 @@ So that this page says what is, not what will be:
 - **The worktree is declared, not yet found, as a provider.** `worktrees.rs` declares its
   kind, its questions and the facts that answer each, in the format of every provider, and
   its evidence set reads that declaration. But the engine's own pass (`discover`,
-  `classify`) still finds and judges worktrees, into a structure of their own, so that
-  provider runs nothing and isn't in `provider::ALL`. Its facts are still worded with the
+  `classify`) still finds and judges worktrees, so that provider runs nothing and isn't in
+  `provider::ALL`. Its facts are still worded with the
   core's.
-- The worktree transaction is not a `Method` yet.
-- **Three structures, not one**: `Item`, `Worktree` and `AgentSession`.
 - **The contract is checked from the declarations** (`contract.rs`): every declared fact,
   kind, question and source in all ten languages, and the retired words kept out of the
   code and the documents. Running every provider on fixtures is still each provider's own

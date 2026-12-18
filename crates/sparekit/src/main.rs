@@ -443,17 +443,17 @@ fn fail(e: &str) -> ExitCode {
 fn status(w: &Worktree) -> &'static str {
     if w.removable {
         "removable"
-    } else if w.dirty.unwrap_or(1) > 0 {
+    } else if w.wt().dirty.unwrap_or(1) > 0 {
         "uncommitted"
-    } else if !w.in_use.is_empty() || w.in_use_unknown {
+    } else if !w.wt().in_use.is_empty() || w.wt().in_use_unknown {
         "in use"
-    } else if let Some(h) = &w.held {
+    } else if let Some(h) = &w.wt().held {
         if h.by == "recent" {
             "recent"
         } else {
             "session"
         }
-    } else if w.locked.is_some() {
+    } else if w.wt().locked.is_some() {
         "locked"
     } else {
         "kept"
@@ -507,19 +507,19 @@ fn print_scan(r: &sparekit_core::ScanReport) {
             "ID", "SIZE", "STATUS", "MERGED"
         );
         for w in &r.worktrees {
-            let merged = match w.merged {
+            let merged = match w.wt().merged {
                 Some(true) => "yes".to_string(),
-                Some(false) => format!("+{}", w.ahead.unwrap_or(0)),
+                Some(false) => format!("+{}", w.wt().ahead.unwrap_or(0)),
                 None => "?".into(),
             };
-            let branch = w.branch.clone().unwrap_or_else(|| "(detached)".into());
+            let branch = w.wt().branch.clone().unwrap_or_else(|| "(detached)".into());
             println!(
                 "{:<8} {:>9}  {:<11}  {:<8}  {}  [{}]",
                 w.id,
                 w.size_bytes.map(human).unwrap_or_else(|| "-".into()),
                 status(w),
                 merged,
-                tilde(&w.path),
+                tilde(w.dir()),
                 branch
             );
             if !w.removable {

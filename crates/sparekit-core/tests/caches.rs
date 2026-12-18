@@ -456,7 +456,7 @@ fn build_folders_of_a_dirty_worktree_held_by_a_quiet_session_go_and_come_back() 
     let w = fx.worktree(&r, "idle");
     fx.lease(&w, Some(1_577_836_800_000));
     let s = fx.scan();
-    let wt = s.worktrees.iter().find(|x| x.path == w).unwrap();
+    let wt = s.worktrees.iter().find(|x| x.dir() == w).unwrap();
     assert!(!wt.removable, "the worktree itself stays");
     let (a, b) = (w.join("node_modules"), w.join("app/node_modules"));
     let (ia, ib) = (fx.item(&s, WB, &a), fx.item(&s, WB, &b));

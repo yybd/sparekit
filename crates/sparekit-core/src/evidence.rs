@@ -53,8 +53,8 @@ pub fn of(ctx: &Ctx, w: &Worktree, holds: &[Hold], quiet_days: u64, looked_at_fi
     let has = |code: &str| w.blockers.iter().any(|b| b.code == code);
     let check = |q: &str, who: &str, state: &str| Check { q: q.into(), who: who.into(), state: state.into(), found: vec![] };
     let mut out = vec![
-        check("changes", "", if w.dirty.is_none() { "unread" } else { "read" }),
-        check("processes", "", if !cfg.check_processes { "off" } else if w.in_use_unknown { "unread" } else { "read" }),
+        check("changes", "", if w.wt().dirty.is_none() { "unread" } else { "read" }),
+        check("processes", "", if !cfg.check_processes { "off" } else if w.wt().in_use_unknown { "unread" } else { "read" }),
         check(
             "sessions",
             "",

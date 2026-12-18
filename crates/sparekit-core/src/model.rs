@@ -15,77 +15,27 @@ pub struct Proc {
     pub kind: String,
 }
 
-/// A coding agent's session that is running now, and what it holds in memory.
+/// What only an agent's session has. The rest is its `Item`'s, of kind `proc-session`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
-pub struct AgentSession {
+pub struct SessionParts {
     pub agent: String,
-    /// The session's own name, when the agent records one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
     pub pid: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<PathBuf>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project: Option<PathBuf>,
-    /// The session's process and everything it started: in use, compressed and swapped out.
-    pub mem_bytes: u64,
-    /// How many processes that is.
+    /// How many processes its memory is made of: the session's and everything it started.
     pub processes: usize,
     /// The largest things it started and that still run (a dev server, a test run), by memory.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub running: Vec<String>,
     pub elapsed_secs: u64,
-    #[serde(default)]
-    pub id: String,
-    /// Always `proc-session`.
-    #[serde(default)]
-    pub kind: String,
-    /// Quiet long enough, with nothing running in it, and its conversation is saved. Only a
-    /// person can stop it, in the app or on the page: no agent and no command can.
-    #[serde(default)]
-    pub removable: bool,
-    /// Why it can't be stopped here.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub blockers: Vec<Fact>,
-    /// Why it stays, in one word (`outcome::STAYS`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stays: Option<String>,
     /// How long it has been doing nothing, by its own record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quiet_secs: Option<u64>,
-    /// Pid and start time: names one process for good.
-    #[serde(default)]
-    pub fingerprint: String,
 }
 
-impl AgentSession {
-    /// As something that can be stopped, for the same checks and the same question.
-    pub fn as_item(&self) -> Item {
-        let quiet = self.quiet_secs.map(|q| match q / 3600 {
-            h if h < 48 => Fact::new("session_quiet", &[("hours", h.to_string())]),
-            h => Fact::new("session_quiet_days", &[("days", (h / 24).to_string())]),
-        });
-        let quiet = quiet.into_iter();
-        Item {
-            id: self.id.clone(),
-            kind: self.kind.clone(),
-            name: self.name.clone().unwrap_or_else(|| self.agent.clone()),
-            key: self.pid.to_string(),
-            mem_bytes: Some(self.mem_bytes),
-            removable: self.removable,
-            blockers: self.blockers.clone(),
-            project: self.project.clone(),
-            facts: quiet
-                .chain(self.cwd.iter().map(|c| Fact::new("proc_cwd", &[("path", c.to_string_lossy().into_owned())])))
-                .collect(),
-            loses: vec![Fact::new("session_loses", &[])],
-            comes_back: Fact::new("cb_session", &[]),
-            method: crate::model::Method::Terminate,
-            fingerprint: self.fingerprint.clone(),
-            ..Default::default()
-        }
-    }
-}
+/// A running agent session is a resource: an `Item` of kind `proc-session`, with its parts.
+/// Only a person can stop it, in the app or on the page: no agent and no command can.
+pub type AgentSession = Item;
 
 /// One agent, app or session with a claim on a folder.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -139,14 +89,9 @@ pub struct Part {
     pub comes_back: String,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Worktree {
-    /// Every question asked before it may go, each with its source's state and what it
-    /// found (`evidence`). It may go only when all were read and found nothing.
-    #[serde(default)]
-    pub evidence: Vec<Check>,
-    pub id: String,
-    pub path: PathBuf,
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+/// What only a worktree has: its git and its sessions. The rest is its `Item`'s.
+pub struct WorktreeParts {
     /// The main worktree of the repo this one belongs to.
     pub repo: PathBuf,
     /// Who made it, as far as sparekit can tell: claude-desktop, claude, cursor, codex,
@@ -178,16 +123,6 @@ pub struct Worktree {
     pub locked: Option<String>,
     /// Latest of: worktree folder, its index, HEAD and HEAD reflog (unix seconds).
     pub last_touched: Option<u64>,
-    /// Allocated bytes. Hard links inside the worktree count once; blocks shared with
-    /// other worktrees (pnpm, APFS clones) count again in each.
-    pub size_bytes: Option<u64>,
-    /// When the size was measured (unix seconds). What stays keeps its size for some hours.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sized_at: Option<u64>,
-    /// The least that removing it gives back: blocks shared with files elsewhere (hard
-    /// links, APFS clones) don't count. Measured only for what can be removed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub frees_bytes: Option<u64>,
     /// What the size is made of, largest first.
     #[serde(default)]
     pub parts: Vec<Part>,
@@ -209,30 +144,15 @@ pub struct Worktree {
     /// Part of its build folders couldn't be read, so they may hold one.
     #[serde(default)]
     pub release_files_unknown: bool,
-    /// Everyone who works in it or has it on record, by name.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub holders: Vec<Holder>,
-    /// candidate, protected, missing (sparekit couldn't check something) or review.
-    #[serde(default)]
-    pub outcome: String,
-    /// Why it stays, in one word (`outcome::STAYS`); None when it can go.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stays: Option<String>,
-    /// In how many days it can go if nobody touches it, when only recent use keeps it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ready_in_days: Option<u32>,
     /// What keeps it because sparekit couldn't check something, or because the user's
     /// settings say so. As data, so a page can say it in any language.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept_by: Vec<Fact>,
-    pub removable: bool,
-    /// Why it isn't removable. Empty when it is.
-    pub blockers: Vec<Fact>,
     /// What's worth knowing even when it is removable.
     pub notes: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub errors: Vec<String>,
 }
+/// A worktree is a resource like any other: an `Item` of kind `worktree`, with its parts.
+pub type Worktree = Item;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Totals {
@@ -250,7 +170,7 @@ pub struct Totals {
 }
 
 /// Raised whenever a reader of an older report would get a newer one wrong.
-pub const REPORT_VERSION: u32 = 4;
+pub const REPORT_VERSION: u32 = 5;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ScanReport {
@@ -403,7 +323,7 @@ pub struct ClaimScope {
     pub unread: usize,
 }
 
-impl Worktree {
+impl Item {
     /// Why it is kept, in English.
     pub fn why(&self) -> Vec<String> {
         self.blockers.iter().map(crate::items::fact_en).collect()
@@ -433,8 +353,8 @@ impl Fact {
     }
 }
 
-/// Something other than a worktree: a simulator, an emulator, an image or runtime they
-/// boot from, or a VM.
+/// One resource, whatever its kind: a folder, a simulator, a process, a worktree, a session.
+/// What every kind has is here; what only one has is in its parts.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Item {
     /// Every question its kind's action asks before it may go, each with its source's state
@@ -507,6 +427,12 @@ pub struct Item {
     pub extra_paths: Vec<PathBuf>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<String>,
+    /// A worktree's own: its git and its sessions.
+    #[serde(flatten, default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<Box<WorktreeParts>>,
+    /// An agent session's own.
+    #[serde(flatten, default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionParts>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -543,6 +469,30 @@ impl Source {
 }
 
 impl Item {
+    /// A worktree's own parts. Every worktree is made with them (`classify`): asking another
+    /// kind for them is a bug, and stops the program before anything is removed.
+    pub fn wt(&self) -> &WorktreeParts {
+        self.worktree.as_deref().expect("only a worktree has a worktree's parts")
+    }
+    pub fn wt_mut(&mut self) -> &mut WorktreeParts {
+        self.worktree.as_deref_mut().expect("only a worktree has a worktree's parts")
+    }
+    /// A worktree with these parts and nothing else known about it yet.
+    pub fn new_worktree(parts: WorktreeParts) -> Item {
+        Item { kind: "worktree".into(), method: Method::Worktree, worktree: Some(Box::new(parts)), ..Default::default() }
+    }
+    /// An agent session's own parts, as `wt` is a worktree's.
+    pub fn ses(&self) -> &SessionParts {
+        self.session.as_ref().expect("only a session has a session's parts")
+    }
+    pub fn ses_mut(&mut self) -> &mut SessionParts {
+        self.session.as_mut().expect("only a session has a session's parts")
+    }
+    /// Where it is on disk; empty for what has no place there.
+    pub fn dir(&self) -> &std::path::Path {
+        self.path.as_deref().unwrap_or(std::path::Path::new(""))
+    }
+
     /// The thing the scan showed, not only something with its id.
     pub fn same(&self, old: &Item) -> bool {
         self.id == old.id && self.kind == old.kind && self.key == old.key && self.path == old.path
@@ -564,10 +514,13 @@ pub enum Method {
     /// For a process: asked to end.
     Terminate,
     SimctlShutdown,
+    /// For a worktree: the core's transaction. Copy out the ignored files git doesn't keep,
+    /// write the intent, `git worktree remove`, check what happened (`remove.rs`).
+    Worktree,
 }
 
 impl Method {
-    pub const ALL: [Method; 7] = [
+    pub const ALL: [Method; 8] = [
         Method::None,
         Method::Trash,
         Method::SimctlDelete,
@@ -575,6 +528,7 @@ impl Method {
         Method::RustupUninstall,
         Method::Terminate,
         Method::SimctlShutdown,
+        Method::Worktree,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -586,6 +540,7 @@ impl Method {
             Method::RustupUninstall => "rustup-uninstall",
             Method::Terminate => "terminate",
             Method::SimctlShutdown => "simctl-shutdown",
+            Method::Worktree => "worktree",
         }
     }
 }

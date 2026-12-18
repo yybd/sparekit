@@ -395,7 +395,7 @@ fn act(cfg: &Config, req: &Request, id: &str, token: Option<&str>) -> Result<Don
 fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], kept: usize) -> Question {
     let stop = req.verb == Verb::Stop;
     let mut total = 0;
-    let sessions: Vec<Item> = scan.sessions.iter().map(|s| s.as_item()).collect();
+    let sessions: Vec<Item> = scan.sessions.to_vec();
     // What can't be taken back comes first.
     let (mut now, mut wts, mut trash, mut ends) = (vec![], vec![], vec![], vec![]);
     for id in ok {
@@ -438,17 +438,17 @@ fn name_of(path: Option<&std::path::Path>, name: &str) -> (String, Option<String
 }
 
 fn worktree_row(w: &Words, t: &Worktree) -> Row {
-    let (name, place) = name_of(Some(&t.path), "");
+    let (name, place) = name_of(Some(t.dir()), "");
     let mut lines: Vec<Line> = place.into_iter().map(|p| Line::of(&w.app.l_where, p)).collect();
-    if !t.ignored_other.is_empty() {
-        let mut list = ltr(&t.ignored_other.iter().take(8).map(String::as_str).collect::<Vec<_>>().join(", "));
-        let more = t.ignored_other.len().saturating_sub(8);
+    if !t.wt().ignored_other.is_empty() {
+        let mut list = ltr(&t.wt().ignored_other.iter().take(8).map(String::as_str).collect::<Vec<_>>().join(", "));
+        let more = t.wt().ignored_other.len().saturating_sub(8);
         if more > 0 {
             list = format!("{list} {}", w.app.more.replace("{n}", &more.to_string()));
         }
         lines.push(Line::of(&w.app.l_copied, w.app.copied_first.replace("{list}", &list)));
     }
-    let stays = match &t.branch {
+    let stays = match &t.wt().branch {
         Some(b) => w.app.branch_stays.replace("{branch}", &ltr(b)),
         None => w.app.commits_stay.clone(),
     };
@@ -565,7 +565,7 @@ pub(crate) mod tests {
         }
         let cfg = Config::isolated(base.join("state"));
         let r = crate::scan(&cfg, &[base.join("src")]).unwrap();
-        let id = |p: &PathBuf| r.worktrees.iter().find(|w| &w.path == p && w.removable).expect("removable").id.clone();
+        let id = |p: &PathBuf| r.worktrees.iter().find(|w| w.dir() == p && w.removable).expect("removable").id.clone();
         let ids = vec![id(&a), id(&b)];
         Fx { _tmp: tmp, cfg, a, b, ids }
     }
@@ -605,12 +605,22 @@ pub(crate) mod tests {
         let s = crate::AgentSession {
             id: "5e55".into(),
             kind: "proc-session".into(),
-            agent: "Claude Code".into(),
-            name: Some("Parser work".into()),
-            cwd: Some("/w/atlas".into()),
-            mem_bytes: 600 << 20,
-            quiet_secs: Some(5 * 86_400),
+            name: "Parser work".into(),
+            mem_bytes: Some(600 << 20),
             removable: true,
+            facts: vec![
+                crate::model::Fact::new("session_quiet_days", &[("days", "5".into())]),
+                crate::model::Fact::new("proc_cwd", &[("path", "/w/atlas".into())]),
+            ],
+            loses: vec![crate::model::Fact::new("session_loses", &[])],
+            comes_back: crate::model::Fact::new("cb_session", &[]),
+            method: crate::model::Method::Terminate,
+            session: Some(crate::model::SessionParts {
+                agent: "Claude Code".into(),
+                cwd: Some("/w/atlas".into()),
+                quiet_secs: Some(5 * 86_400),
+                ..Default::default()
+            }),
             ..Default::default()
         };
         let scan = ScanReport { sessions: vec![s], ..Default::default() };
