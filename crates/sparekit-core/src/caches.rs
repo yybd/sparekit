@@ -78,15 +78,28 @@ impl<'a> Ctx<'a> {
 }
 
 /// Build folders, Xcode's own, tools' caches, and the versions of tools no project needs.
+use crate::provider::{show, trash as to_trash, vendor};
+
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "caches",
     kinds: &[
-        "build-dir", "xcode-derived", "xcode-device-support", "cache", "android-ndk", "playwright-browser", "rust-toolchain",
-        "xcode-archive", "gradle-dist", "android-sdk-part", "node-version", "python-version", "claude-version", "ios-backup",
+        to_trash("build-dir", &["use", "recent", "work"]),
+        to_trash("xcode-derived", &["use", "recent"]),
+        to_trash("xcode-device-support", &["use", "recent", "needed"]),
+        show("cache"),
+        to_trash("android-ndk", &["use", "recent", "needed"]),
+        to_trash("playwright-browser", &["use", "recent", "needed"]),
+        vendor("rust-toolchain", &["use", "recent", "needed"]),
+        show("xcode-archive"),
+        to_trash("gradle-dist", &["use", "recent", "needed"]),
+        to_trash("android-sdk-part", &["use", "recent", "needed"]),
+        to_trash("node-version", &["use", "recent", "needed"]),
+        show("python-version"),
+        to_trash("claude-version", &["use", "recent", "needed"]),
+        show("ios-backup"),
     ],
     needs: &[],
     on: |cfg| cfg.caches,
-    removes: true,
     discover: |look| {
         let ctx = Ctx::new(look.cfg, look.now);
         look.scope.caches.processes_checked = ctx.cwd.as_ref().ok().map(Vec::len);

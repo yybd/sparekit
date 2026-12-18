@@ -64,10 +64,15 @@ pub fn discover(cfg: &Config, known: &Known, worktrees: &[crate::model::Worktree
 /// Simulators, emulators, the images and runtimes they boot from, and VMs.
 pub const DEVICES: crate::provider::Provider = crate::provider::Provider {
     id: "devices",
-    kinds: &["sim-device", "sim-runtime", "android-avd", "android-image", "vm"],
+    kinds: &[
+        crate::provider::vendor("sim-device", &["use", "recent", "needed"]),
+        crate::provider::vendor("sim-runtime", &["use", "recent", "needed"]),
+        crate::provider::trash("android-avd", &["use", "recent"]),
+        crate::provider::trash("android-image", &["recent", "needed"]),
+        crate::provider::show("vm"),
+    ],
     needs: &[],
     on: |cfg| cfg.devices,
-    removes: true,
     discover: devices,
     find: |cfg, old| {
         let mut look = crate::provider::Look::new(cfg, &[]);
@@ -569,6 +574,9 @@ fn images(ctx: &Ctx, sdk: &Path, avds: &[Avd]) -> Vec<(Item, Option<PathBuf>)> {
                 if !users.is_empty() {
                     it.blockers.push(Fact::new("used_by_avds", &[("names", users.join(", "))]));
                 }
+                // Installed lately is wanted lately, as for every other downloaded tool.
+                it.last_used = crate::util::newest_mtime([abi.as_path()]);
+                it.blockers.extend(crate::caches::recent(ctx.now, it.last_used, ctx.cfg.tool_days, "installed_recent"));
                 it.loses.push(f("downloaded_only"));
                 it.comes_back = Fact::new("cb_android_image", &[("pkg", pkg.clone())]);
                 if cfg!(target_arch = "aarch64") && b.starts_with("x86") {
@@ -1002,6 +1010,15 @@ pub fn explain_item(it: &Item) -> String {
         }
         for l in &it.loses {
             line(format!("  removing it would lose: {}", fact_en(l)));
+        }
+    }
+    if let Some(k) = crate::provider::kind(&it.kind) {
+        line(format!("  action:  {}", k.action.as_str()));
+    }
+    if !it.evidence.is_empty() {
+        line("  checked:".into());
+        for c in &it.evidence {
+            line(format!("    - {}", crate::evidence::en(c)));
         }
     }
     s

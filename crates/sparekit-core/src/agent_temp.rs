@@ -70,10 +70,9 @@ fn newest(p: &Path) -> Option<u64> {
 /// The scratch folders agents leave in the temp folder, one a session.
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "agent-temp",
-    kinds: &[KIND],
+    kinds: &[crate::provider::trash(KIND, &["use", "made_by", "recent"])],
     needs: &[],
     on: |cfg| cfg.ai && !cfg.agent_temp_dirs.is_empty(),
-    removes: true,
     discover: |look| {
         for (agent, dir) in &look.cfg.agent_temp_dirs {
             look.scope.ai.dirs.push(crate::model::AgentDir { name: format!("{agent} scratch folders"), path: dir.clone(), found: dir.is_dir() });

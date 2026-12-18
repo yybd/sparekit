@@ -107,7 +107,7 @@ const PROTECTED: &[&str] = &[
     "kept_by_you", "claimed", "wt_changes_stay", "wt_session_stays", "temp_session_open", "temp_session_idle", "temp_in_use", "files_open",
 ];
 
-fn missing(code: &str) -> bool {
+pub(crate) fn missing(code: &str) -> bool {
     code.contains("unknown") || code.contains("unclear") || code.starts_with("unread_")
         || matches!(code, "evidence_unread" | "wt_session_unread" | "wt_ignored_unlisted" | "wt_build_unreadable" | "hf_layout" | "rust_no_default" | "no_rustup" | "no_trash")
 }

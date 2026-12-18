@@ -31,10 +31,9 @@ fn f(code: &str) -> Fact {
 /// each worktree, and nothing of how: who holds it, since when, and what wasn't read.
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "worktree-builds",
-    kinds: &[KIND],
+    kinds: &[crate::provider::trash(KIND, &["use", "recent", "work"])],
     needs: &["worktrees"],
     on: |cfg| cfg.caches,
-    removes: true,
     discover: |look| discover(look.cfg, look.worktrees).into_iter().map(|(i, p)| (i, Some(p))).collect(),
     find,
 };

@@ -437,6 +437,10 @@ impl Fact {
 /// boot from, or a VM.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Item {
+    /// Every question its kind's action asks before it may go, each with its source's state
+    /// and what it found. It may go only when all were read and found nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<Check>,
     /// For build output: everyone who works in its checkout or has it on record, by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holders: Vec<Holder>,

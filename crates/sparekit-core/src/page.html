@@ -1201,6 +1201,7 @@ function itemDetail(i) {
     box.append(el("h4", {}, t(proc ? "whyRunning" : "whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, i.blockers.map(b => el("li", {}, rich(fx(b))))));
   }
   holdersBox(box, i.holders, "h_titleRepo");
+  evidenceBox(box, i);
   box.append(el("h4", {}, t(proc ? (i.removable ? "ifStopped" : "ifStoppedWould") : i.removable ? "ifRemoved" : "ifRemovedWould")));
   const kv = el("div", { class: "kv", style: "margin-bottom:10px" });
   const add = (k, v, cls) => kv.append(el("div", {}, t(k)), el("div", cls ? { class: cls } : {}, v));
@@ -1229,7 +1230,8 @@ function evidenceBox(box, w) {
   const kv = el("div", { class: "kv" });
   for (const c of w.evidence) {
     const said = c.found.length ? c.found.map(fx).join("; ") : t(c.state === "read" ? "ev_none" : "ev_s_" + c.state);
-    kv.append(el("div", {}, t("ev_q_" + c.q, { agent: c.who })), el("div", c.found.length || c.state === "unread" ? {} : { class: "sub" }, said));
+    const q = c.q === "recent" && !w.repo ? "recent_item" : c.q;
+    kv.append(el("div", {}, t("ev_q_" + q, { agent: c.who })), el("div", c.found.length || c.state === "unread" ? {} : { class: "sub" }, said));
   }
   box.append(kv);
 }

@@ -7,8 +7,15 @@
 //!
 //! What the engine holds a provider to, here and not in the provider's own code:
 //! - Everything it finds is of a kind it declared. Anything else is shown and never removed.
-//! - **A provider that doesn't say `removes` only shows.** That is what a new one starts
-//!   as; moving it to removing is a change of its own, with the owner's word.
+//! - **Each kind declares its action** (`Action`): show it, remove it (to the Trash or by
+//!   the vendor's own tool), stop it, or the worktree transaction. A kind declared `Show`
+//!   hands out nothing removable, whatever its items say; that is what a new kind starts
+//!   as, and moving it to removing is one line here, with the owner's word. A removal
+//!   method outside the action's own is refused.
+//! - **Each action has a floor of questions** (`Action::floor`) that must be answered
+//!   before anything is removed. The engine answers some itself (`ENGINE_ASKS`); the kind
+//!   declares the rest in `asks`, and may add, never take away. A test holds every kind to
+//!   its floor; the evidence set of every item is built from the same declaration.
 //! - It runs after the providers it `needs`, and only when its part of the scan is on.
 //! - The passes that follow every provider are the engine's: the user's "always keep", a
 //!   claim from outside, sizes, and what removing really frees (`scan`).
@@ -44,16 +51,98 @@ impl<'a> Look<'a> {
     }
 }
 
+/// What may be done with the items of a kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Shown, never removed.
+    Show,
+    /// Moved to the Trash.
+    Trash,
+    /// Removed by the tool that installed it (`simctl`, `rustup`).
+    Vendor,
+    /// A process, asked to end.
+    Stop,
+    /// The engine's own transaction for a worktree.
+    Worktree,
+}
+
+impl Action {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Action::Show => "show",
+            Action::Trash => "trash",
+            Action::Vendor => "vendor",
+            Action::Stop => "stop",
+            Action::Worktree => "worktree",
+        }
+    }
+
+    /// The questions every item of this action answers before it may go.
+    pub fn floor(self) -> &'static [&'static str] {
+        match self {
+            Action::Show => &[],
+            Action::Trash | Action::Vendor => &["use", "recent", "keep", "claims", "worth"],
+            Action::Stop => &["use", "recent", "keep", "claims"],
+            Action::Worktree => crate::evidence::QUESTIONS,
+        }
+    }
+
+    /// The removal methods of the engine's closed list this action may use.
+    pub fn methods(self) -> &'static [Method] {
+        match self {
+            Action::Show | Action::Worktree => &[],
+            Action::Trash => &[Method::Trash],
+            Action::Vendor => &[Method::SimctlDelete, Method::SimctlRuntimeDelete, Method::RustupUninstall],
+            Action::Stop => &[Method::Terminate, Method::SimctlShutdown],
+        }
+    }
+}
+
+/// The questions the engine answers itself for every item that has a place on disk:
+/// a program with a file open in it, the user's "always keep", a claim, what it frees.
+#[cfg_attr(not(test), allow(dead_code))] // Held by the floor test; the engine asks them in `evidence`.
+pub const ENGINE_ASKS: &[&str] = &["use", "keep", "claims", "worth"];
+
+/// A kind of item, as its provider declares it.
+#[derive(Clone, Copy, Debug)]
+pub struct Kind {
+    pub id: &'static str,
+    pub action: Action,
+    /// What the provider itself asks of each item, beyond what the engine asks.
+    pub asks: &'static [&'static str],
+}
+
+impl Kind {
+    /// Every question an item of this kind answers, in the order they are shown.
+    pub fn questions(&self) -> Vec<&'static str> {
+        let mut v: Vec<&'static str> = self.action.floor().to_vec();
+        for q in self.asks {
+            if !v.contains(q) {
+                v.push(q);
+            }
+        }
+        v
+    }
+}
+
+pub const fn show(id: &'static str) -> Kind {
+    Kind { id, action: Action::Show, asks: &[] }
+}
+pub const fn trash(id: &'static str, asks: &'static [&'static str]) -> Kind {
+    Kind { id, action: Action::Trash, asks }
+}
+pub const fn vendor(id: &'static str, asks: &'static [&'static str]) -> Kind {
+    Kind { id, action: Action::Vendor, asks }
+}
+
 pub struct Provider {
     pub id: &'static str,
-    /// Every kind of item it may find.
-    pub kinds: &'static [&'static str],
+    /// Every kind of item it may find, with what may be done with it.
+    pub kinds: &'static [Kind],
     /// What it reads of others' results: `worktrees`, or another provider's id.
     pub needs: &'static [&'static str],
     /// The part of the scan the user can turn off.
     pub on: fn(&Config) -> bool,
-    /// False: everything it finds is shown and nothing of it is ever removed.
-    pub removes: bool,
     pub discover: fn(&mut Look) -> Found,
     /// One item as it is now, for the recheck before a removal. None when it is gone.
     pub find: fn(&Config, &Item) -> Option<Item>,
@@ -70,10 +159,24 @@ pub const ALL: &[&Provider] = &[
 
 /// Families the engine judges itself and that aren't providers yet: a worktree is its own
 /// structure, and a process is stopped, not removed.
-pub const BUILT_IN: &[&str] = &["worktree", "proc-emulator", "proc-simulator", "proc-dev", "proc-mcp", "proc-shell", "proc-session"];
+const STOP: &[&str] = &["use", "recent", "made_by"];
+pub const BUILT_IN: &[Kind] = &[
+    Kind { id: "worktree", action: Action::Worktree, asks: &[] },
+    Kind { id: "proc-emulator", action: Action::Stop, asks: STOP },
+    Kind { id: "proc-simulator", action: Action::Stop, asks: STOP },
+    Kind { id: "proc-dev", action: Action::Stop, asks: STOP },
+    Kind { id: "proc-mcp", action: Action::Stop, asks: STOP },
+    Kind { id: "proc-shell", action: Action::Stop, asks: STOP },
+    Kind { id: "proc-session", action: Action::Stop, asks: STOP },
+];
 
 pub fn of_kind(kind: &str) -> Option<&'static Provider> {
-    ALL.iter().copied().find(|p| p.kinds.contains(&kind))
+    ALL.iter().copied().find(|p| p.kinds.iter().any(|k| k.id == kind))
+}
+
+/// The declaration of a kind, whoever finds it.
+pub fn kind(id: &str) -> Option<&'static Kind> {
+    ALL.iter().flat_map(|p| p.kinds.iter()).chain(BUILT_IN.iter()).find(|k| k.id == id)
 }
 
 /// What the engine lets through of what a provider found.
@@ -84,9 +187,12 @@ pub fn admit(p: &Provider, found: &mut Found) {
 }
 
 pub fn admit_one(p: &Provider, it: &mut Item) {
-    let declared = p.kinds.contains(&it.kind.as_str());
-    debug_assert!(declared, "{} found a {}, which it didn't declare", p.id, it.kind);
-    if !p.removes || !declared {
+    let declared = p.kinds.iter().find(|k| k.id == it.kind);
+    debug_assert!(declared.is_some(), "{} found a {}, which it didn't declare", p.id, it.kind);
+    let allowed = declared.is_some_and(|k| k.action.methods().contains(&it.method));
+    debug_assert!(allowed || it.method == Method::None || declared.is_none_or(|k| k.action == Action::Show),
+        "{} removes a {} by {}, which its action doesn't allow", p.id, it.kind, it.method.as_str());
+    if !allowed {
         it.method = Method::None;
     }
     it.removable = it.blockers.is_empty() && it.method != Method::None;
@@ -112,8 +218,12 @@ pub fn discover_all(look: &mut Look) -> Found {
 /// One item as it is now, through the provider of its kind.
 pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
     let p = of_kind(&old.kind)?;
+    let _look = crate::hosts::one_look();
     let mut it = (p.find)(cfg, old)?;
     admit_one(p, &mut it);
+    // The engine's own question, asked again now: a program with a file open in it.
+    let open = if cfg.check_processes { crate::hosts::open_files() } else { Ok(vec![]) };
+    crate::evidence::judge_item(cfg, &mut it, &open);
     Some(it)
 }
 
@@ -124,13 +234,16 @@ mod tests {
     #[test]
     fn every_kind_has_one_provider_and_every_provider_kind_is_explained() {
         for (kind, _) in crate::items::KINDS {
-            let n = ALL.iter().filter(|p| p.kinds.contains(kind)).count();
-            assert_eq!(n, usize::from(!BUILT_IN.contains(kind)), "{kind}");
+            let n = ALL.iter().filter(|p| p.kinds.iter().any(|k| k.id == *kind)).count();
+            assert_eq!(n, usize::from(!BUILT_IN.iter().any(|k| k.id == *kind)), "{kind}");
         }
         for p in ALL {
             for k in p.kinds {
-                assert!(crate::items::KINDS.iter().any(|x| x.0 == *k), "{} declares {k}, which nothing explains", p.id);
+                assert!(crate::items::KINDS.iter().any(|x| x.0 == k.id), "{} declares {}, which nothing explains", p.id, k.id);
             }
+        }
+        for k in BUILT_IN {
+            assert!(crate::items::KINDS.iter().any(|x| x.0 == k.id), "{} is built in, and nothing explains it", k.id);
         }
     }
 
@@ -146,6 +259,33 @@ mod tests {
         assert_eq!(ids.len(), ALL.len());
     }
 
+    /// Every kind that may be removed answers every question of its action's floor: the
+    /// engine answers its own, and the kind declares the rest.
+    #[test]
+    fn every_kind_answers_the_floor_of_its_action() {
+        for k in ALL.iter().flat_map(|p| p.kinds.iter()).chain(BUILT_IN.iter()) {
+            if k.action == Action::Worktree {
+                continue;
+            }
+            for q in k.action.floor() {
+                assert!(ENGINE_ASKS.contains(q) || k.asks.contains(q), "{} is a {} kind and doesn't ask {q}", k.id, k.action.as_str());
+            }
+            for q in k.asks {
+                assert!(crate::evidence::ITEM_QUESTIONS.contains(q), "{} asks {q}, which isn't a question", k.id);
+            }
+            assert!(k.action != Action::Show || k.asks.is_empty(), "{} is only shown and asks nothing", k.id);
+        }
+    }
+
+    /// A method outside the action's own is refused, and so is any method of a kind only shown.
+    #[test]
+    fn an_action_allows_its_own_methods_only() {
+        assert!(Action::Show.methods().is_empty());
+        assert_eq!(Action::Trash.methods(), &[Method::Trash]);
+        assert!(!Action::Vendor.methods().contains(&Method::Trash));
+        assert!(!Action::Stop.methods().contains(&Method::Trash));
+    }
+
     /// The default for a new provider, held by the engine: whatever it says of its items,
     /// none of them can be removed.
     #[test]
@@ -153,12 +293,14 @@ mod tests {
         fn none(_: &mut Look) -> Found {
             vec![]
         }
-        let shows = Provider { id: "new", kinds: &["cache"], needs: &[], on: |_| true, removes: false, discover: none, find: |_, _| None };
+        const SHOWS: &[Kind] = &[show("cache")];
+        const REMOVES: &[Kind] = &[trash("cache", &["recent"])];
+        let shows = Provider { id: "new", kinds: SHOWS, needs: &[], on: |_| true, discover: none, find: |_, _| None };
         let mut it = Item { kind: "cache".into(), method: Method::Trash, removable: true, ..Default::default() };
         admit_one(&shows, &mut it);
         assert!(!it.removable && it.method == Method::None);
 
-        let removes = Provider { removes: true, ..shows };
+        let removes = Provider { kinds: REMOVES, ..shows };
         let mut it = Item { kind: "cache".into(), method: Method::Trash, ..Default::default() };
         admit_one(&removes, &mut it);
         assert!(it.removable);

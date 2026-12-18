@@ -82,7 +82,9 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     }
     // The user's own "always keep" covers every kind of item that has a place on disk, and
     // so does a claim from a tool sparekit doesn't know.
+    let open = if cfg.check_processes { crate::hosts::open_files() } else { Ok(vec![]) };
     for it in dev.items.iter_mut() {
+        crate::evidence::ask_use(it, &open);
         if let Some(f) = ctx.claims.on_item(it) {
             it.blockers.insert(0, f);
             it.removable = false;
@@ -101,6 +103,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             }
             it.removable = it.blockers.is_empty();
         }
+        crate::evidence::settle_item(cfg, it, &open);
     }
     dev.items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.name.cmp(&b.name)));
 
@@ -138,7 +141,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     for it in dev.items.iter_mut().chain(processes.iter_mut()) {
         debug_assert!(crate::items::KINDS.iter().any(|k| k.0 == it.kind), "{} isn't in KINDS, so nothing explains it", it.kind);
         debug_assert!(
-            crate::provider::of_kind(&it.kind).is_some() || crate::provider::BUILT_IN.contains(&it.kind.as_str()),
+            crate::provider::kind(&it.kind).is_some(),
             "{} comes from no provider",
             it.kind
         );

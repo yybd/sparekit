@@ -33,10 +33,9 @@ fn item(kind: &str, path: &Path) -> Item {
 /// Models of local AI tools, and what the agents keep on disk.
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "ai",
-    kinds: &["ai-model", "ai-data"],
+    kinds: &[crate::provider::trash("ai-model", &["use", "recent", "needed"]), crate::provider::show("ai-data")],
     needs: &[],
     on: |cfg| cfg.ai,
-    removes: true,
     discover: |look| {
         let found = discover(look.cfg, look.now, &mut look.scope.ai);
         if !look.scope.ai.open_files_checked && found.iter().any(|(i, _)| i.kind == "ai-model") {
