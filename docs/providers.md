@@ -126,11 +126,27 @@ one of the system's programs. A tool that belongs to someone else (`git`, `xcrun
 `rustup`) is run by the code that knows it. Nothing is generalised: a second system is a
 second file of the same questions, written when there is one.
 
+## The evidence set of a worktree
+
+Before a worktree may go, a fixed list of questions is asked (`evidence.rs`): uncommitted
+changes, programs working in it, running Claude Code sessions, the desktop app's sessions,
+each agent's open conversations, claims, your "always keep", recent work, git (commits on
+no branch, a lock), and the files removing it would lose. Each one records where its answer
+came from and whether that source was read: `read`, `absent`, `off` (not looked at here,
+by settings), `skipped` (not needed: something else already keeps it) or `unread`.
+
+- **It may go only when every question was read and found nothing.** The verdict and the
+  set have to agree; a test build stops when they don't.
+- Every session that holds it is in the set, not only the one that worked last.
+- Every reason it stays belongs to one question. One that belongs to none is a question
+  of its own (`other`) and keeps it.
+- The page shows the whole set under "What was checked", and `sparekit explain` lists it.
+
 ## What waits
 
 | What | Waits for |
 |---|---|
-| **An evidence set for each action.** For each action a fixed list of questions, each with a source, a read state and an answer. Allowed only when every one was read and says no. The page shows all of them, not one holder | Before worktree removal is released to everyone |
+| **An evidence set for every kind**, declared by its provider, over a floor of questions the engine sets for each way of removing | The owner's word |
 | Worktrees as a provider, and one structure for items and worktrees | The interface holding through the families above |
 | Docs for contributors and a support matrix built from the code | A first contributor |
 | A second platform | A machine that needs it |

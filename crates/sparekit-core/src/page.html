@@ -1222,6 +1222,17 @@ function itemDetail(i) {
   return box;
 }
 
+// Every question asked before it may go, what it was asked of, and what it found.
+function evidenceBox(box, w) {
+  if (!(w.evidence || []).length) return;
+  box.append(el("h4", {}, t("ev_title")));
+  const kv = el("div", { class: "kv" });
+  for (const c of w.evidence) {
+    const said = c.found.length ? c.found.map(fx).join("; ") : t(c.state === "read" ? "ev_none" : "ev_s_" + c.state);
+    kv.append(el("div", {}, t("ev_q_" + c.q, { agent: c.who })), el("div", c.found.length || c.state === "unread" ? {} : { class: "sub" }, said));
+  }
+  box.append(kv);
+}
 function detail(w) {
   const box = el("div", { class: "detail" });
   box.append(el("div", { class: "sub", style: "margin-bottom:8px" }, ltr(tilde(w.path))));
@@ -1257,6 +1268,7 @@ function detail(w) {
   add("k_source", sourceName(w.source));
   add("k_repo", ltr(tilde(w.repo)));
   box.append(kv);
+  evidenceBox(box, w);
   const one = w.removable && oneButton(w.id, false);
   if (one) { one.style.marginTop = "14px"; box.append(one); }
   for (const n of notesFor(w)) box.append(el("div", { class: "sub", style: "margin-top:6px" }, n));

@@ -459,6 +459,12 @@ pub fn explain(w: &Worktree) -> String {
             line(format!("    - {}", crate::holders::en(h)));
         }
     }
+    if !w.evidence.is_empty() {
+        line("  checked:".into());
+        for c in &w.evidence {
+            line(format!("    - {}", crate::evidence::en(c)));
+        }
+    }
     if w.removable {
         line("  verdict: removable.".into());
         for l in removal_summary(w).lines() {

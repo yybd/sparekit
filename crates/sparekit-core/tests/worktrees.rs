@@ -873,3 +873,61 @@ fn a_claim_that_cant_be_read_keeps_every_worktree() {
     assert_eq!(w.outcome, "missing", "something wasn't read: it isn't said to be in use");
     assert!(r.notes.iter().any(|n| n.contains("broken.json")));
 }
+
+/// The evidence set: every question asked before a worktree may go.
+fn check<'a>(w: &'a Worktree, q: &str, who: &str) -> &'a sparekit_core::Check {
+    w.evidence.iter().find(|c| c.q == q && c.who == who).unwrap_or_else(|| panic!("no {q} {who}: {:?}", w.evidence))
+}
+
+#[test]
+fn every_session_that_holds_a_worktree_is_in_its_evidence_not_only_the_last() {
+    let mut f = fx();
+    let wt = f.add("two");
+    desktop(&mut f, 2, &wt, false);
+    let codex = f.tmp.path().join("codex");
+    codex_db(&codex, &[(&wt, "Write the tests", 0)]);
+    f.cfg.chat_dir("codex", codex);
+    let r = f.scan();
+    let w = find(&r, &wt);
+    // `held` names the one that worked last; the evidence names both.
+    assert_eq!(w.held.as_ref().map(|h| h.by.as_str()), Some("codex"));
+    let desk = check(w, "desktop", "");
+    assert!(desk.state == "read" && desk.found.iter().any(|x| x.args.get("s").is_some_and(|s| s == "Fix the parser")), "{desk:?}");
+    let cx = check(w, "chat", "Codex");
+    assert!(cx.found.iter().any(|x| x.args.get("s").is_some_and(|s| s == "Write the tests")), "{cx:?}");
+    assert!(!w.removable);
+    let text = sparekit_core::explain(w);
+    assert!(text.contains("Fix the parser") && text.contains("Write the tests"), "{text}");
+}
+
+#[test]
+fn a_worktree_that_may_go_answered_every_question_with_nothing() {
+    let f = fx();
+    let wt = f.add("clear");
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert!(w.removable, "{:?}", w.blockers);
+    for q in ["changes", "processes", "sessions", "desktop", "claims", "keep", "recent", "git", "files"] {
+        assert!(w.evidence.iter().any(|c| c.q == q), "{q} wasn't asked");
+    }
+    assert!(w.evidence.iter().all(|c| c.clear()), "{:?}", w.evidence);
+    assert!(w.evidence.iter().any(|c| c.q == "files" && c.state == "read"), "what removing it deletes was read");
+}
+
+#[test]
+fn an_unread_list_shows_as_unread_in_the_evidence_of_every_worktree() {
+    let mut f = fx();
+    let (a, b) = (f.add("ev-a"), f.add("ev-b"));
+    let codex = f.tmp.path().join("codex");
+    fs::create_dir_all(&codex).unwrap();
+    fs::write(codex.join("state_5.sqlite"), "not a database").unwrap();
+    f.cfg.chat_dir("codex", codex);
+    let r = f.scan();
+    for p in [&a, &b] {
+        let w = find(&r, p);
+        assert_eq!(check(w, "chat", "Codex").state, "unread");
+        assert!(!w.removable);
+        // Nothing else was looked into once it was kept: that is said, not taken for "nothing".
+        assert_eq!(check(w, "files", "").state, "skipped");
+    }
+}

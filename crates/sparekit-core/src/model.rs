@@ -141,6 +141,10 @@ pub struct Part {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Worktree {
+    /// Every question asked before it may go, each with its source's state and what it
+    /// found (`evidence`). It may go only when all were read and found nothing.
+    #[serde(default)]
+    pub evidence: Vec<Check>,
     pub id: String,
     pub path: PathBuf,
     /// The main worktree of the repo this one belongs to.
@@ -364,6 +368,29 @@ pub struct Scope {
     pub processes: ProcScope,
     #[serde(default)]
     pub claims: ClaimScope,
+}
+
+/// One question of a worktree's evidence set.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Check {
+    /// changes, processes, sessions, desktop, chat, claims, keep, recent, git, files, other.
+    pub q: String,
+    /// The agent, for a question that is one agent's.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub who: String,
+    /// read, absent (nothing of it on this machine), off (not looked at here, by settings),
+    /// skipped (not needed: something else already keeps it) or unread.
+    pub state: String,
+    /// What it found that keeps the worktree. Empty: nothing.
+    #[serde(default)]
+    pub found: Vec<Fact>,
+}
+
+impl Check {
+    /// Read, or nothing to read, and nothing found.
+    pub fn clear(&self) -> bool {
+        matches!(self.state.as_str(), "read" | "absent" | "off") && self.found.is_empty()
+    }
 }
 
 /// Claims from tools sparekit doesn't know (`claims`): how many hold now, how many are past

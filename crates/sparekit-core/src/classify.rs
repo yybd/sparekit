@@ -222,6 +222,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     }
     // One whose time can't be read may have worked a moment ago: it is the last, so that an
     // older one beside it doesn't make the worktree look quiet.
+    let holds = sessions.clone();
     w.held = sessions.into_iter().min_by_key(|h| h.days.unwrap_or(0));
     if !covered && ctx.cfg.recent_days > 0 {
         if let Some(t) = w.last_touched {
@@ -283,6 +284,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     }
     // Its build folders go with it, and not to the Trash. Reading them all is slow: only
     // when nothing else keeps the worktree.
+    let looked_at_files = w.removable;
     if w.removable {
         for d in &build_output {
             match crate::release_files::find(d) {
@@ -301,6 +303,9 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         }
         w.removable = w.blockers.is_empty();
     }
+    w.evidence = crate::evidence::of(ctx, &w, &holds, QUIET_DAYS, looked_at_files);
+    crate::evidence::apply(&mut w);
+    debug_assert_eq!(w.removable, crate::evidence::allows(&w.evidence), "{:?}", w.evidence);
     w
 }
 
@@ -333,17 +338,12 @@ fn verdict(w: &mut Worktree, cfg: &Config) {
     }
     if let Some(h) = &w.held {
         // The desktop app's lease has words of its own; every other agent shares one text.
-        let who = if h.by == "claude-desktop" { "desktop" } else { "chat" };
-        let s = ("s", h.session.clone().unwrap_or_default());
-        let agent = ("agent", crate::agents::name(&h.by).to_string());
         b.push(match h.days {
             d if h.by == "recent" => Fact::new(
                 "tree_held_recent",
                 &[("d", d.map_or("?".into(), |d| d.to_string())), ("limit", cfg.recent_days.to_string())],
             ),
-            Some(d) if d >= QUIET_DAYS => Fact::new(&format!("tree_quiet_{who}"), &[s, agent, ("d", d.to_string())]),
-            Some(d) => Fact::new(&format!("tree_held_{who}"), &[s, agent, ("d", d.to_string())]),
-            None => Fact::new(&format!("tree_held_{who}_nodays"), &[s, agent]),
+            _ => crate::evidence::hold_fact(h, QUIET_DAYS),
         });
     }
     if let Some(r) = &w.locked {
