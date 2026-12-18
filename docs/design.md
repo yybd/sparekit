@@ -400,7 +400,7 @@ open but idle has no running process, and removing its worktree breaks it.
 - **Codex:** its data folder holds `state_<n>.sqlite`, whose `threads` table gives each
   thread's `cwd`, `title`, `updated_at` and `archived`. A thread that isn't archived and
   works inside a worktree **holds** it, however old. sparekit reads the newest
-  `state_<n>.sqlite` with the system's `sqlite3`, read-only. When that open fails it reads
+  `state_<n>.sqlite` with the SQLite linked into it, read-only. When that open fails it reads
   the file as it stands (`immutable=1`) only if the write-ahead log beside it is empty: the
   one open thread may be in the log and not yet in the file, and a list read without it
   came out "read, nothing open". Since 2026-12-18 that is a list that couldn't be read, and

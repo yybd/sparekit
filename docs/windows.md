@@ -39,7 +39,7 @@ It matters more than on macOS: Windows refuses to delete a file that is open, so
 | `kill(pid, 0)`, is it alive | `util.rs` | `OpenProcess` and `GetExitCodeProcess`; "access denied" means alive |
 | `ps -axww`, full command lines (running emulators) | `util.rs` | WMI `Win32_Process.CommandLine`, or the same memory read as above |
 | `lsof` | `hosts.rs` | see above |
-| `sqlite3`, Codex's threads | `hosts.rs` | not part of Windows: link SQLite (`rusqlite`, bundled) there |
+| `sqlite3`, Codex's threads | `hosts.rs` | answered for every system: SQLite is linked in (`sqlite.rs`) |
 | `plutil`, DerivedData's project | `caches.rs` | not needed: no Xcode |
 | `xcrun simctl` | `items.rs`, `config.rs` | not needed: already off outside macOS. The page should say "not on this system", not "couldn't read" |
 | Moving into `~/.Trash` with `rename` | `items.rs`, `restore.rs` | the Recycle Bin, through `IFileOperation` with `FOFX_RECYCLEONDELETE`. It **deletes for good** what is too big for the bin, or when the bin is off, unless told to fail: it must be told to fail. Putting back needs the item's identity in the bin, so the log has to keep that and not a path |
