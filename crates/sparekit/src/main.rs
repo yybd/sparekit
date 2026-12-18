@@ -83,6 +83,16 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// On a machine no one sits at: remove, without asking, what the policy approved
+    /// beforehand allows. Only what a scan would offer a person, only kinds that come back
+    /// by themselves, and only with a policy file root owns (docs/policy.md).
+    RunPolicy {
+        /// Say what would go, and remove nothing.
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// What sparekit removed, what it checked then, and what came back.
     Receipt {
         #[arg(long)]
@@ -155,6 +165,34 @@ fn main() -> ExitCode {
             }
         }
         Cmd::Rules => print_rules(&cfg),
+        Cmd::RunPolicy { dry_run, json } => {
+            let path = sparekit_core::policy::path(&cfg);
+            let run = match sparekit_core::policy::run(&cfg, &path, 0, dry_run) {
+                Ok(r) => r,
+                Err(e) => return fail(&format!("nothing removed by policy: {e}")),
+            };
+            if json {
+                println!("{}", serde_json::to_string_pretty(&run).unwrap());
+            } else {
+                let verb = if dry_run { "would remove" } else { "removed" };
+                println!("Policy {} (until {}):", run.policy.hash, sparekit_core::util::iso(run.policy.until).get(..10).unwrap_or(""));
+                for r in &run.removed {
+                    let size = r.frees_bytes.or(r.size_bytes).map(human).unwrap_or_else(|| "-".into());
+                    println!("  {verb}  {}  {size}", r.path.as_deref().map(tilde).unwrap_or_else(|| r.id.clone()));
+                }
+                for r in &run.refused {
+                    println!("  kept  {}: {}", r.path.as_deref().map(tilde).unwrap_or_else(|| r.id.clone()), r.reason.as_deref().unwrap_or(""));
+                }
+                if !run.over_cap.is_empty() {
+                    println!("  {} more left: the run's cap was reached", run.over_cap.len());
+                }
+                if run.removed.is_empty() {
+                    println!("  nothing to remove");
+                } else if !dry_run {
+                    println!("Free space gained, measured: {}", human(run.freed_bytes.max(0) as u64));
+                }
+            }
+        }
         Cmd::Receipt { json } => {
             let list = match sparekit_core::proof::history(&cfg) {
                 Ok(l) => l,

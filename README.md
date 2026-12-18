@@ -103,6 +103,12 @@ with their tool's own clean command; general cleaners such as
   come back. A worktree comes back from its branch with the git-ignored files sparekit
   copied out (its build folders don't); Android emulators and images come back from the
   Trash while they're still in it. Simulators and runtimes deleted with simctl can't.
+- `sparekit run-policy [--dry-run]` is for a machine no one sits at (a build server, a CI
+  runner). It removes, without asking, what a policy approved beforehand allows: only what
+  a scan would offer a person, only build output, caches, Xcode's build data and agents'
+  scratch folders, under the policy's folders, up to its cap. The policy counts only as a
+  file root owns, so installing it takes the administrator's password. See
+  [docs/policy.md](docs/policy.md).
 - `sparekit serve` opens a live page of the latest scan on 127.0.0.1, rescanned every
   5 minutes, in ten languages (switch on the page). It opens on what can go, of every
   kind in one list, with a tick for each; below it, one line for each reason the rest stays,

@@ -144,9 +144,10 @@ it would delete, and what that costs, before anything is deleted.
    supports it, and otherwise through a macOS system dialog. The app asks in a native dialog.
    The MCP server has no argument an agent
    could set to confirm on the user's behalf.
-   Removal by a policy approved beforehand, on a machine no one sits at, is designed and
-   approved but not built: [policy.md](policy.md). It narrows, never widens, and only kinds
-   that come back by themselves.
+   The one exception, approved by the owner on 2026-12-18: on a machine no one sits at,
+   `sparekit run-policy` removes what a policy file owned by root allows
+   ([policy.md](policy.md)). It narrows, never widens, and only kinds that come back by
+   themselves. No MCP tool and no button runs it.
 8. **What no tool brings back is copied out first, or not removed.** Git-ignored files that
    aren't build output are copied before `git worktree remove`; too large to copy means kept.
    A folder named `build` or `dist` is build output by its name only, so the build folders

@@ -61,7 +61,7 @@ It holds four things, and nothing else:
    declaration and decides. A resource may go only when every question was read and found
    nothing. It knows no resource. A test build stops when the verdict and the evidence
    set disagree.
-4. **Removing** (`remove.rs`): the look again before removing, the person's approval
+4. **Removing** (`remove.rs`; by a policy approved beforehand, `policy.rs`): the look again before removing, the person's approval
    matched against what is there now, the method carried out, the log, and what was freed.
    A worktree is removed by the worktree transaction: copy out the ignored files git
    doesn't keep, write the intent, `git worktree remove`, check what happened. It is how a
@@ -219,5 +219,3 @@ So that this page says what is, not what will be:
 
 - A worktree's facts are worded with the core's, not in its provider's file: some need more
   than a template can say.
-- Removal on a machine with no screen, by a policy the owner approved beforehand: designed
-  and approved ([policy.md](policy.md)), not built. Today a person approves every removal.

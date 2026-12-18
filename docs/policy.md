@@ -1,10 +1,10 @@
 # Removal by a policy approved beforehand
 
-**Designed, not built.** The owner decided on 2026-12-18 that it is to be built, and
-approved this design the same day: all four kinds below, the approval by a file owned by
-root, and a receipt in the log as the only report. It loosens safety rule 7 ("the user
-confirms, not the agent") for these kinds only. Nothing here is true of sparekit until it
-is built: today a person approves every removal.
+**Built.** The owner decided on 2026-12-18 that it is to be built, and approved this design
+the same day: the four kinds below, the approval by a file owned by root, and a receipt in
+the log as the only report. It loosens safety rule 7 ("the user confirms, not the agent")
+for these kinds only, and only where a policy file is installed: without one, a person
+approves every removal. The code is `policy.rs`; the command is `sparekit run-policy`.
 
 ## What it is for
 
@@ -66,13 +66,25 @@ A file that can't be read in full removes nothing, and the run says why.
 An agent with the user's shell can write any file the user can. So the file counts only
 when its owner shows a person approved it:
 
-- **Owned by root and writable by no one else** (`root:wheel`, mode `0644`). Writing it
+- **Owned by root and writable by no one else** (`root:wheel`, mode `0644`), a plain file
+  with one name: a link, or a second name for another file, doesn't count. Writing it
   takes `sudo`, which takes the administrator's password: that is the approval. sparekit
   run as the user reads it and can't change it, and neither can an agent running as the
   user.
 - A file with any other owner or mode is shown and does nothing.
 - Its hash is in every line of the log a policy run writes, so each removal says which
   policy allowed it.
+
+## Installing one
+
+Write the policy, then put it in place as root:
+
+```bash
+sudo install -o root -g wheel -m 644 policy.json "$HOME/Library/Application Support/sparekit/policy.json"
+```
+
+`sparekit run-policy --dry-run` says whether it counts and what it would remove. To change
+it, install it again; to stop it, `sudo rm` it.
 
 ## How it runs
 

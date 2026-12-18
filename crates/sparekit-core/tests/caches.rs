@@ -683,3 +683,49 @@ fn a_worktree_build_folder_with_a_finished_package_is_kept() {
     assert_eq!(codes(fx.item(&s, WB, &w.join("build"))), ["release_files"]);
     assert!(fx.item(&s, WB, &w.join("app/node_modules")).removable, "a downloaded package isn't yours");
 }
+
+/// A policy approved beforehand removes, without asking, only what the scan offers of its
+/// kinds, under its folders and old enough, until its cap; and every removal names it.
+#[test]
+fn a_policy_removes_only_what_a_person_would_be_offered_and_says_so() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let fx = fx();
+    let (a, b) = (fx.repo("a"), fx.repo("b"));
+    fx.age_repo(&a);
+    fx.age_repo(&b);
+    let fresh = fx.repo("fresh");
+    let me = fs::metadata(&fx.base).unwrap().uid();
+    let policy = |cap_gb: &str, kinds: &str| {
+        let p = fx.base.join("state/policy.json");
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        let until = sparekit_core::util::iso(sparekit_core::util::now_secs() + 30 * 86_400);
+        fs::write(&p, format!(
+            r#"{{"v":1,"kinds":[{kinds}],"roots":["{}"],"older_than_days":14,"max_per_run_gb":{cap_gb},"until":"{}"}}"#,
+            fx.root.display(), &until[..10])).unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
+        p
+    };
+    // Not its kinds: nothing goes.
+    let p = policy("5", r#""cache""#);
+    let run = sparekit_core::policy::run(&fx.cfg, &p, me, false).unwrap();
+    assert!(run.removed.is_empty(), "{:?}", run.removed);
+    // A dry run says what would go, and removes nothing.
+    let p = policy("5", r#""build-dir""#);
+    let dry = sparekit_core::policy::run(&fx.cfg, &p, me, true).unwrap();
+    assert_eq!(dry.removed.len(), 2, "{:?}", dry);
+    assert!(a.join("node_modules").exists() && b.join("node_modules").exists());
+    // A cap smaller than one folder leaves everything, and says so.
+    let p = policy("0.000001", r#""build-dir""#);
+    let capped = sparekit_core::policy::run(&fx.cfg, &p, me, false).unwrap();
+    assert!(capped.removed.is_empty() && capped.over_cap.len() == 2, "{capped:?}");
+    // The real run: the old repos' build folders go, the fresh one's stays.
+    let p = policy("5", r#""build-dir""#);
+    let run = sparekit_core::policy::run(&fx.cfg, &p, me, false).unwrap();
+    assert_eq!(run.removed.len(), 2, "{run:?}");
+    assert!(!a.join("node_modules").exists() && !b.join("node_modules").exists());
+    assert!(fresh.join("node_modules").exists(), "too new for the policy, and for a person");
+    let log = fs::read_to_string(fx.base.join("state/log.jsonl")).unwrap();
+    assert_eq!(log.matches(&format!("\"via\":\"policy:{}\"", run.policy.hash)).count(), 4, "a line before and after each");
+    // A file owned by the user shows no one's approval outside tests.
+    assert!(sparekit_core::policy::run(&fx.cfg, &p, 0, true).unwrap_err().contains("owned by root"));
+}
