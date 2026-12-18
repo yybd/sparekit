@@ -24,6 +24,8 @@ pub struct Found {
     pub items: Vec<Item>,
     /// What the processes provider looked at: its items are among `items`.
     pub processes: crate::model::ProcScope,
+    /// Worktree records whose folders are gone.
+    pub prunable: usize,
     pub sources: Vec<Source>,
     pub notes: Vec<String>,
 }
@@ -56,12 +58,15 @@ fn item(kind: &str, key: &str) -> Item {
 
 /// Everything every provider finds, measured when `cfg.measure_size`. `worktrees` are the
 /// ones this scan judged: a provider that needs them reads them from there.
-pub fn discover(cfg: &Config, known: &Known, worktrees: &[crate::model::Worktree]) -> Found {
-    let mut look = crate::provider::Look::new(cfg, worktrees);
+pub fn discover(cfg: &Config, known: &Known, ctx: &crate::classify::Ctx) -> Found {
+    let mut look = crate::provider::Look::new(cfg);
+    look.ctx = Some(ctx);
+    look.known = Some(known);
     let found = crate::provider::discover_all(&mut look);
     let procs = look.procs.clone();
     let mut f = finish(cfg, known, found, look.sources, look.notes, &procs);
     f.processes = look.processes;
+    f.prunable = look.prunable;
     f
 }
 
@@ -111,7 +116,7 @@ pub const DEVICES: crate::provider::Provider = crate::provider::Provider {
     on: |cfg| cfg.devices,
     discover: devices,
     find: |cfg, old| {
-        let mut look = crate::provider::Look::new(cfg, &[]);
+        let mut look = crate::provider::Look::new(cfg);
         devices(&mut look).into_iter().map(|(i, _)| i).find(|i| i.id == old.id)
     },
 };
@@ -201,7 +206,8 @@ fn finish(
         let paths: Vec<Option<Tree>> = found
             .iter()
             .map(|(it, p)| {
-                if it.sized_at.is_some() {
+                // A worktree is measured by its provider, with what its size is made of.
+                if it.sized_at.is_some() || it.kind == "worktree" {
                     return None;
                 }
                 let frees = can_go(it);
@@ -227,7 +233,8 @@ fn finish(
         .filter(|i| !(cfg.measure_size && matches!(i.kind.as_str(), "build-dir" | "worktree-build" | "ai-model" | "ai-data" | "agent-temp" | "cache") && i.size_bytes.unwrap_or(0) < cfg.min_build_bytes))
         .collect();
     for it in &mut items {
-        it.removable = it.blockers.is_empty() && it.method != "none";
+        let may = it.blockers.is_empty() && it.method != "none";
+        it.removable = if it.kind == "worktree" { it.removable && may } else { may };
     }
     items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.name.cmp(&b.name)));
     if let Err(e) = procs {
@@ -235,7 +242,7 @@ fn finish(
             "Couldn't list running processes ({e}), so no Android emulator is marked removable."
         ));
     }
-    Found { items, sources, notes, processes: Default::default() }
+    Found { items, sources, notes, processes: Default::default(), prunable: 0 }
 }
 
 /// The item with this id as it is now, without measuring sizes. For the recheck.

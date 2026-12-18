@@ -54,6 +54,7 @@ It holds four things, and nothing else:
 ### Providers
 
 A provider finds resources and is the authority on them (`provider::ALL`, one file each):
+worktrees, which run first and leave what they found for the providers that read them,
 caches and build output, AI models and agents' data, agents' scratch folders, simulators,
 emulators and VMs, the build folders of worktrees, and running processes.
 For each kind it finds, it declares:
@@ -197,15 +198,11 @@ One word for each thing, in code, documents and the page.
 
 So that this page says what is, not what will be:
 
-- **The worktree is declared, not yet found, as a provider.** `worktrees.rs` declares its
-  kind, its questions and the facts that answer each, in the format of every provider, and
-  its evidence set reads that declaration. But the engine's own pass (`discover`,
-  `classify`) still finds and judges worktrees, so that provider runs nothing and isn't in
-  `provider::ALL`. Its facts are still worded with the
-  core's.
 - **The contract is checked from the declarations** (`contract.rs`): every declared fact,
   kind, question and source in all ten languages, and the retired words kept out of the
   code and the documents. Running every provider on fixtures is still each provider's own
   tests, not one kit.
+- A worktree's facts are worded with the core's, not in its provider's file: some need more
+  than a template can say.
 - Names that still say "agent" where the word is holder (the `agent-temp` kind,
   `AgentDir`), and the report's `Item`, which is a resource.

@@ -33,8 +33,15 @@ pub type Found = Vec<(Item, Option<PathBuf>)>;
 pub struct Look<'a> {
     pub cfg: &'a Config,
     pub now: u64,
-    /// The worktrees as the engine judged them, for a provider that `needs` them.
-    pub worktrees: &'a [Worktree],
+    /// The worktrees as their provider judged them, for a provider that `needs` them.
+    pub worktrees: Vec<Worktree>,
+    /// What the engine knows of the machine for this scan: running programs, sessions,
+    /// claims. Read once; a provider that looks alone (`find`) reads its own.
+    pub ctx: Option<&'a crate::classify::Ctx<'a>>,
+    /// Sizes measured by an earlier scan, still good.
+    pub known: Option<&'a crate::size::Known>,
+    /// Worktree records whose folders are gone.
+    pub prunable: usize,
     /// What was looked at, for the scan's list of sources.
     pub sources: Vec<Source>,
     pub notes: Vec<String>,
@@ -45,8 +52,19 @@ pub struct Look<'a> {
 }
 
 impl<'a> Look<'a> {
-    pub fn new(cfg: &'a Config, worktrees: &'a [Worktree]) -> Self {
-        Self { cfg, now: crate::util::now_secs(), worktrees, sources: Vec::new(), notes: Vec::new(), procs: Ok(vec![]), processes: Default::default() }
+    pub fn new(cfg: &'a Config) -> Self {
+        Self {
+            cfg,
+            now: crate::util::now_secs(),
+            worktrees: Vec::new(),
+            ctx: None,
+            known: None,
+            prunable: 0,
+            sources: Vec::new(),
+            notes: Vec::new(),
+            procs: Ok(vec![]),
+            processes: Default::default(),
+        }
     }
 }
 
@@ -178,6 +196,7 @@ pub struct Provider {
 
 /// Every provider, in the order they run: one that needs another comes after it.
 pub const ALL: &[&Provider] = &[
+    &crate::worktrees::PROVIDER,
     &crate::caches::PROVIDER,
     &crate::ai::PROVIDER,
     &crate::agent_temp::PROVIDER,
@@ -189,10 +208,9 @@ pub const ALL: &[&Provider] = &[
 /// What every process is asked before it is stopped.
 pub const STOP: &[&str] = &["use", "recent", "made_by"];
 
-/// Every provider's declaration: those that run, and the worktree's, whose resources the
-/// engine's own pass still finds.
+/// Every provider.
 pub fn every() -> impl Iterator<Item = &'static Provider> {
-    ALL.iter().copied().chain([&crate::worktrees::PROVIDER])
+    ALL.iter().copied()
 }
 
 pub fn of_kind(kind: &str) -> Option<&'static Provider> {
@@ -241,13 +259,16 @@ pub fn admit_one(p: &Provider, it: &mut Item) {
     if !allowed {
         it.method = Method::None;
     }
-    it.removable = it.blockers.is_empty() && it.method != Method::None;
+    let may = it.blockers.is_empty() && it.method != Method::None;
+    // A worktree comes judged by its provider, with more than its blockers: the engine only
+    // tightens that.
+    it.removable = if it.kind == "worktree" { it.removable && may } else { may };
 }
 
 /// Everything every provider that is on finds.
 pub fn discover_all(look: &mut Look) -> Found {
     let mut found = Found::new();
-    let mut ran = vec!["worktrees"];
+    let mut ran = vec![];
     for p in ALL.iter().filter(|p| (p.on)(look.cfg)) {
         // One that reads another's results has nothing to read when the other is off.
         if !p.needs.iter().all(|n| ran.contains(n)) {

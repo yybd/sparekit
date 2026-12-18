@@ -1,8 +1,7 @@
-use crate::classify::{classify, Ctx};
+use crate::classify::Ctx;
 use crate::config::Config;
-use crate::discover::discover;
 use crate::model::{Item, ScanReport, Totals, Worktree};
-use crate::size::{measure_all, Known, Tree};
+use crate::size::Known;
 use crate::state::State;
 use crate::util::{canon, human, iso, now_secs, tilde};
 use std::path::PathBuf;
@@ -36,40 +35,25 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             notes.push(format!("{} isn't a folder; skipped.", r.display()));
         }
     }
-    let (found, discover_notes, prunable) = discover(cfg, &good_roots);
-    let mut other_notes = notes.clone();
-    other_notes.extend(discover_notes.iter().cloned());
     let ctx = Ctx::new(cfg);
     let now = now_secs();
     let known = Known::load(cfg, now);
-    let mut worktrees: Vec<Worktree> = crate::util::each(&found, |f| classify(&ctx, f));
-
-    if cfg.measure_size {
-        let mut new: Vec<&mut Worktree> = Vec::new();
-        for w in worktrees.iter_mut() {
-            match known.of(&w.id, w.wt().last_touched).filter(|_| !w.removable) {
-                Some(s) => (w.size_bytes, w.sized_at, w.wt_mut().parts) = (Some(s.bytes), Some(s.at), s.parts),
-                None => new.push(w),
-            }
-        }
-        let paths: Vec<Tree> = new.iter().map(|w| Tree { path: w.dir().to_path_buf(), frees: w.removable }).collect();
-        for (w, m) in new.into_iter().zip(measure_all(&paths)) {
-            w.size_bytes = Some(m.bytes);
-            w.sized_at = Some(now);
-            w.frees_bytes = m.frees;
-            w.wt_mut().parts = m.parts;
-        }
-    }
-    worktrees.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.path.cmp(&b.path)));
-    // Every provider, the build folders of the worktrees among them, through one door.
+    // Every provider through one door: worktrees first, then what reads them.
     let mut dev = crate::items::discover(
         &Config {
             build_roots: good_roots.clone(),
             ..cfg.clone()
         },
         &known,
-        &worktrees,
+        &ctx,
     );
+    let prunable = dev.prunable;
+    let mut other_notes = notes.clone();
+    // Worktrees are listed apart, as the page and the CLI show them.
+    let (worktrees, items): (Vec<Item>, Vec<Item>) = std::mem::take(&mut dev.items).into_iter().partition(|i| i.kind == "worktree");
+    let mut worktrees: Vec<Worktree> = worktrees;
+    worktrees.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.path.cmp(&b.path)));
+    dev.items = items;
     // Processes come from their provider with the rest, and are stopped, not removed: a list
     // of their own.
     let proc_scope = std::mem::take(&mut dev.processes);
@@ -223,7 +207,6 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             ctx.claims.expired
         ));
     }
-    notes.extend(discover_notes);
     notes.extend(dev.notes.iter().cloned());
     other_notes.extend(dev.notes.iter().cloned());
     if prunable > 0 {

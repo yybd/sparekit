@@ -63,7 +63,7 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
             &[("mb", mb.to_string()), ("d", d.to_string())],
             format!("Build folders of {mb} MB or more inside the worktrees that stay: offered once nobody has worked there, and the session holding it has been quiet, for {d} days"),
         ));
-        discover(look.cfg, look.worktrees).into_iter().map(|(i, p)| (i, Some(p))).collect()
+        discover(look.cfg, &look.worktrees).into_iter().map(|(i, p)| (i, Some(p))).collect()
     },
     find,
 };
