@@ -4,7 +4,6 @@
 //! link was pressed, so a report can be placed.
 
 use crate::words::Words;
-use std::process::Command;
 
 /// The one address. Mail from every surface goes here, told apart by its subject.
 pub const ADDRESS: &str = "support@bdtech.app";
@@ -42,9 +41,7 @@ pub fn mailto(topic: Topic, w: &Words, via: &str) -> String {
 fn system() -> &'static str {
     static S: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     S.get_or_init(|| {
-        let os = Command::new("sw_vers").arg("-productVersion").output().ok().filter(|o| o.status.success());
-        let os = os.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|v| !v.is_empty() && v.len() < 20);
-        match os {
+        match crate::platform::os_version() {
             Some(v) => format!("macOS {v} · {}", std::env::consts::ARCH),
             None => format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH),
         }

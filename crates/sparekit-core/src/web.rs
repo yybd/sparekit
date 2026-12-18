@@ -425,7 +425,7 @@ fn handle(
         }
         // Shows it in Finder, and nothing else: emptying it is the person's to do.
         ("POST", "/api/open-trash") if marked => {
-            let _ = std::process::Command::new("/usr/bin/open").arg(home().join(".Trash")).status();
+            crate::platform::show(&home().join(".Trash"));
             respond(&mut s, "202 Accepted", "application/json", "{}")
         }
         _ => respond(&mut s, "404 Not Found", "text/plain", "not found"),

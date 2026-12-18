@@ -57,19 +57,14 @@ fn f(code: &str) -> Fact {
 
 // ---------- reading the machine ----------
 
-fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(cmd).args(args).env("LC_ALL", "C").output().map_err(|e| format!("{cmd}: {e}"))?;
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
 fn ps() -> Result<Vec<P>, String> {
-    let names = run("ps", &["-axww", "-o", "pid=,comm="])?;
+    let names = crate::platform::ps("pid=,comm=")?;
     let names: HashMap<i32, &str> = names
         .lines()
         .filter_map(|l| l.trim_start().split_once(' '))
         .filter_map(|(p, n)| Some((p.parse().ok()?, crate::util::program_path(n))))
         .collect();
-    let all = run("ps", &["-axww", "-o", "pid=,ppid=,uid=,stat=,pcpu=,time=,tty=,etime=,lstart=,command="])?;
+    let all = crate::platform::ps("pid=,ppid=,uid=,stat=,pcpu=,time=,tty=,etime=,lstart=,command=")?;
     let v: Vec<P> = all.lines().filter_map(|l| parse_ps(l, &names)).collect();
     if v.is_empty() {
         return Err("ps gave nothing".into());
@@ -124,7 +119,7 @@ fn etime(s: &str) -> Option<u64> {
 }
 
 fn tcp() -> Result<Vec<Tcp>, String> {
-    let out = run("lsof", &["-n", "-P", "-w", "-iTCP", "-F", "pnT"])?;
+    let out = crate::platform::listening()?;
     let v = parse_tcp(&out);
     // Something always listens on a Mac: nothing at all means lsof couldn't look.
     if v.is_empty() {
@@ -152,7 +147,7 @@ fn parse_tcp(out: &str) -> Vec<Tcp> {
 }
 
 fn launchd() -> Result<HashSet<i32>, String> {
-    let out = run("launchctl", &["list"])?;
+    let out = crate::platform::services()?;
     let v: HashSet<i32> = out.lines().filter_map(|l| l.split('\t').next()?.parse().ok()).collect();
     if v.is_empty() {
         return Err("launchctl gave nothing".into());
@@ -162,8 +157,7 @@ fn launchd() -> Result<HashSet<i32>, String> {
 
 fn snapshot() -> Result<Snapshot, String> {
     Ok(Snapshot {
-        // SAFETY: getuid can't fail and touches no memory.
-        uid: unsafe { libc::getuid() },
+        uid: crate::platform::uid(),
         me: std::process::id() as i32,
         procs: ps()?,
         tcp: tcp(),
@@ -171,15 +165,7 @@ fn snapshot() -> Result<Snapshot, String> {
     })
 }
 
-/// What the process really takes: its memory in use, compressed and swapped out.
-fn memory(pid: i32) -> u64 {
-    // SAFETY: the struct is plain numbers, and the call fills it or fails.
-    unsafe {
-        let mut r: libc::rusage_info_v2 = std::mem::zeroed();
-        let ok = libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, (&mut r as *mut libc::rusage_info_v2).cast());
-        if ok == 0 { r.ri_phys_footprint } else { 0 }
-    }
-}
+use crate::platform::footprint as memory;
 
 // ---------- what each process is ----------
 
@@ -323,8 +309,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
     let dirs = if cfg.measure_size { crate::hosts::cwd_processes().unwrap_or_default() } else { vec![] };
     let open = crate::hosts::open_desktop_sessions(cfg).unwrap_or_default();
     let by_pid: HashMap<i32, &P> = procs.iter().map(|p| (p.pid, p)).collect();
-    // SAFETY: getuid can't fail and touches no memory.
-    let uid = unsafe { libc::getuid() };
+    let uid = crate::platform::uid();
     let agent_of = |p: &P| -> Option<&'static str> {
         if named.iter().any(|c| c.pid == p.pid) {
             return Some("Claude Code");
@@ -363,8 +348,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
         let record = named.iter().find(|c| c.pid == p.pid);
         let sid = record.and_then(|c| c.session_id.as_deref()).unwrap_or_default();
         let back = Back { saved: conversation_saved(cfg, sid), in_app: open.contains(sid) };
-        // SAFETY: getpid can't fail and touches no memory.
-        let me = unsafe { libc::getpid() };
+        let me = std::process::id() as i32;
         let (mut blockers, quiet_secs) = keeps(agent, record, p, &all, back, now_secs(), cfg.session_quiet_hours, me);
         if let Some(k) = cwd.as_deref().and_then(|c| crate::settings::kept(cfg, c)) {
             blockers.push(Fact::new("kept_by_you", &[("path", crate::util::tilde(k))]));
@@ -876,8 +860,7 @@ fn stop_one(cfg: &Config, it: &Item) -> Result<(), String> {
 /// pid and start time right before, so a reused pid is never signalled. Nothing is killed.
 fn terminate(pid: i32, start: &str, wait: Duration) -> Result<(), String> {
     let procs = ps()?;
-    // SAFETY: getuid can't fail and touches no memory.
-    let uid = unsafe { libc::getuid() };
+    let uid = crate::platform::uid();
     let family: Vec<(i32, String)> =
         tree(&procs, pid).iter().filter(|p| p.uid == uid).map(|p| (p.pid, p.start.clone())).collect();
     if pid <= 1 || family.first() != Some(&(pid, start.to_string())) {
@@ -887,10 +870,7 @@ fn terminate(pid: i32, start: &str, wait: Duration) -> Result<(), String> {
         let now = ps()?;
         Ok(list.iter().filter(|(p, s)| now.iter().any(|n| n.pid == *p && n.start == *s)).cloned().collect())
     };
-    let ask = |p: i32| {
-        // SAFETY: sends a signal to a pid above 1 that was just seen to be this user's.
-        unsafe { libc::kill(p, libc::SIGTERM) };
-    };
+    let ask = crate::platform::ask_to_end;
     let settle = |list: &[(i32, String)]| -> Result<Vec<(i32, String)>, String> {
         let until = Instant::now() + wait;
         loop {

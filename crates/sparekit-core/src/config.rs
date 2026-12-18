@@ -244,8 +244,7 @@ impl Config {
                     .map(|(t, p, w)| (t.to_string(), home.join(p), w.to_string())),
                 )
                 .collect(),
-            // SAFETY: getuid can't fail and touches no memory.
-            agent_temp_dirs: vec![("Claude Code".into(), PathBuf::from(format!("/private/tmp/claude-{}", unsafe { libc::getuid() })))],
+            agent_temp_dirs: vec![("Claude Code".into(), PathBuf::from(format!("/private/tmp/claude-{}", crate::platform::uid())))],
             model_idle_days: 30,
             keep: vec![],
             local_files: vec![],

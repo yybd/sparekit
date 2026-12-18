@@ -72,14 +72,7 @@ pub fn parse_iso(s: &str) -> Option<u64> {
 
 /// Every running process as (pid, full command line), from `ps`.
 pub fn processes() -> Result<Vec<(i32, String)>, String> {
-    let out = std::process::Command::new("ps")
-        .args(["-axww", "-o", "pid=,command="])
-        .output()
-        .map_err(|e| format!("ps: {e}"))?;
-    if !out.status.success() {
-        return Err("ps failed".into());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout)
+    Ok(crate::platform::ps("pid=,command=")?
         .lines()
         .filter_map(|l| {
             let l = l.trim_start();
@@ -156,26 +149,7 @@ pub fn free_bytes(path: &Path) -> Option<u64> {
     disk_bytes(path).map(|(free, _)| free)
 }
 
-/// (free, full size) of the volume `path` is on.
-pub fn disk_bytes(path: &Path) -> Option<(u64, u64)> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-    let c = CString::new(path.as_os_str().as_bytes()).ok()?;
-    let mut s: libc::statfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statfs(c.as_ptr(), &mut s) } != 0 {
-        return None;
-    }
-    #[allow(clippy::unnecessary_cast)]
-    Some((s.f_bavail as u64 * s.f_bsize as u64, s.f_blocks as u64 * s.f_bsize as u64))
-}
-
-pub fn pid_alive(pid: i32) -> bool {
-    if pid <= 0 {
-        return false;
-    }
-    let r = unsafe { libc::kill(pid, 0) };
-    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
+pub use crate::platform::{disk_bytes, pid_alive};
 
 /// Memory, counted in 1024s as Activity Monitor does (a "24 GB" Mac has 24 × 1024³ bytes).
 pub fn human_mem(n: u64) -> String {
@@ -216,14 +190,8 @@ pub fn canon(p: &Path) -> PathBuf {
 /// tied to it: a state folder can be on a home shared by two machines, and a scan of one says
 /// nothing true about the other. None when macOS won't say which computer this is.
 pub fn machine() -> Option<String> {
-    let mut id = [0u8; 16];
-    let wait = libc::timespec { tv_sec: 2, tv_nsec: 0 };
-    // SAFETY: `id` is the 16 bytes the call fills, and `wait` outlives it.
-    if unsafe { libc::gethostuuid(id.as_mut_ptr(), &wait) } != 0 || id == [0u8; 16] {
-        return None;
-    }
-    // SAFETY: getuid can't fail and touches no memory.
-    let uid = unsafe { libc::getuid() };
+    let id = crate::platform::computer()?;
+    let uid = crate::platform::uid();
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in b"sparekit".iter().chain(&id).chain(&uid.to_le_bytes()) {
         h ^= *b as u64;

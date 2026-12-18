@@ -6,7 +6,6 @@ use crate::util::canon;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// One file a process has open. `cwd` is its path: the working folder itself when `fd` is
 /// `cwd`, and the program it runs when `fd` is `txt`.
@@ -145,21 +144,8 @@ pub fn open_files() -> Result<Vec<CwdProc>, String> {
     looked().unwrap_or_else(|| lsof(&[]))
 }
 
-/// `lsof` can hang on a network disk that went away.
-const LSOF_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
-
 fn lsof(which: &[&str]) -> Result<Vec<CwdProc>, String> {
-    let (status, text) = crate::util::run_within(Command::new("lsof").args(["-n", "-P", "-w"]).args(which).args(["-F", "pcfn"]), LSOF_LIMIT)
-        .map_err(|e| format!("lsof: {e}"))?;
-    // lsof exits 1 when some processes can't be read; the rest is still good. With no exit
-    // code it was ended in the middle, and what it printed is not the whole list.
-    if status.code().is_none() {
-        return Err("lsof was ended before it finished".into());
-    }
-    if text.trim().is_empty() {
-        return Err("lsof listed no processes".into());
-    }
-    Ok(parse_lsof(&text))
+    crate::platform::open_files(which).map(|text| parse_lsof(&text))
 }
 
 /// Only what has a path: sockets and pipes aren't anyone's folder.

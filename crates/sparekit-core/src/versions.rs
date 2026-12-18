@@ -89,8 +89,7 @@ pub fn discover(ctx: &Ctx, repos: &[PathBuf], mut look: impl FnMut(&str, Option<
 }
 
 fn device_name(plist: &Path) -> Option<String> {
-    let o = std::process::Command::new("plutil").args(["-extract", "Device Name", "raw", "-o", "-"]).arg(plist).output().ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|s| !s.is_empty())
+    crate::platform::plist(plist, "Device Name", "raw").map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
 fn shown(kind: &str, p: &Path, name: String, why: &str) -> Item {

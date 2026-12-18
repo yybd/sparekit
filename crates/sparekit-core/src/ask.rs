@@ -519,17 +519,7 @@ pub fn system_dialog(q: &Question) -> bool {
     if all.len() > ALERT_ITEMS {
         text.push_str(&format!("\n\n+ {}", all.len() - ALERT_ITEMS));
     }
-    // The words go in as arguments, never as script.
-    let script = "on run argv\n\
-        set r to display alert (item 1 of argv) message (item 2 of argv) as critical \
-        buttons {item 3 of argv, item 4 of argv} default button 1 cancel button 1 giving up after 600\n\
-        if gave up of r then return \"\"\n\
-        return button returned of r\n\
-        end run";
-    let out = std::process::Command::new("/usr/bin/osascript")
-        .args(["-e", script, "--", &q.title, &text, q.no, q.yes])
-        .output();
-    matches!(out, Ok(o) if o.status.success() && String::from_utf8_lossy(&o.stdout).trim_end_matches('\n') == q.yes)
+    crate::platform::alert(&q.title, &text, q.no, q.yes)
 }
 
 #[cfg(test)]

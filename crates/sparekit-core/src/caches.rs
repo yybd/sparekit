@@ -199,12 +199,7 @@ fn workspace_path(plist: &Path) -> Option<String> {
     if !plist.is_file() {
         return None;
     }
-    let out = std::process::Command::new("plutil")
-        .args(["-extract", "WorkspacePath", "raw", "-o", "-"])
-        .arg(plist)
-        .output()
-        .ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
+    crate::platform::plist(plist, "WorkspacePath", "raw").map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
 fn device_support(ctx: &Ctx, xcode: &Path) -> Vec<(Item, Option<PathBuf>)> {

@@ -360,10 +360,7 @@ fn archives(dir: &Path) -> Vec<Item> {
     out
 }
 
-fn plutil(plist: &Path, key: &str, how: &str) -> Option<String> {
-    let out = Command::new("plutil").args(["-extract", key, how, "-o", "-"]).arg(plist).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-}
+use crate::platform::plist as plutil;
 
 #[cfg(test)]
 mod tests {

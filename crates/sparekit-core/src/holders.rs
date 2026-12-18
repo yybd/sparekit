@@ -7,7 +7,6 @@ use crate::classify::Ctx;
 use crate::model::Holder;
 use std::collections::HashMap;
 use std::path::Path;
-use std::process::Command;
 
 /// Every process's parent and program, to name the app or agent a process belongs to.
 #[derive(Default)]
@@ -19,10 +18,8 @@ pub struct Owners {
 
 impl Owners {
     pub fn load() -> Self {
-        let out = Command::new("ps").args(["-axo", "pid=,ppid=,comm="]).env("LC_ALL", "C").output();
-        let mut all = Self::parse(&out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default());
-        let out = Command::new("ps").args(["-axwwo", "pid=,command="]).env("LC_ALL", "C").output();
-        all.read_scripts(&out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default());
+        let mut all = Self::parse(&crate::platform::ps("pid=,ppid=,comm=").unwrap_or_default());
+        all.read_scripts(&crate::platform::ps("pid=,command=").unwrap_or_default());
         all
     }
 
