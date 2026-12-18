@@ -16,7 +16,7 @@ file and the log.
 
 What doesn't is in three places, and only these:
 
-1. **The platform** (`platform/`): every question asked of the system: 26 answers.
+1. **The platform** (`platform/`): every question asked of the system: 31 answers today.
 2. **Places**: where each provider and holder looks (a cache's folder, the Trash, an
    agent's folder). Today they are written where they are used.
 3. **Words**: texts that name the Trash, the Finder or Xcode.
