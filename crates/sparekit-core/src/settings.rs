@@ -271,7 +271,7 @@ pub fn kept<'a>(cfg: &'a Config, p: &Path) -> Option<&'a PathBuf> {
 }
 
 /// The same for everything that goes with an item.
-pub fn kept_item<'a>(cfg: &'a Config, it: &crate::model::Item) -> Option<&'a PathBuf> {
+pub fn kept_item<'a>(cfg: &'a Config, it: &crate::model::Resource) -> Option<&'a PathBuf> {
     it.path.iter().chain(&it.extra_paths).find_map(|p| kept(cfg, p))
 }
 

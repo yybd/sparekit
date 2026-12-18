@@ -12,7 +12,7 @@ use crate::config::Config;
 use crate::discover::find_one;
 use crate::git;
 use crate::items::{self, fact_en};
-use crate::model::Item;
+use crate::model::Resource;
 use crate::state::State;
 use crate::util::{free_bytes, iso, now_secs};
 use serde::Serialize;
@@ -349,7 +349,7 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
 /// The same rules for a simulator, emulator, runtime or image: kept by the scan means
 /// refused; a fresh look must find it unchanged and still removable; the removal command
 /// comes from that fresh look, never from the saved scan.
-fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item, want: Option<&str>, r: &mut ItemResult) {
+fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Resource, want: Option<&str>, r: &mut ItemResult) {
     r.path = old.path.clone();
     r.size_bytes = old.size_bytes;
     r.frees_bytes = old.frees_bytes;
@@ -464,7 +464,7 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item
     log_item(state, dry_run, r, via, old);
 }
 
-fn log_item(state: &State, dry_run: bool, r: &ItemResult, via: &str, it: &Item) {
+fn log_item(state: &State, dry_run: bool, r: &ItemResult, via: &str, it: &Resource) {
     if dry_run {
         return;
     }
@@ -473,7 +473,7 @@ fn log_item(state: &State, dry_run: bool, r: &ItemResult, via: &str, it: &Item) 
     }
 }
 
-fn try_log_item(state: &State, r: &ItemResult, via: &str, it: &Item) -> Result<(), String> {
+fn try_log_item(state: &State, r: &ItemResult, via: &str, it: &Resource) -> Result<(), String> {
     let entry = json!({
         "op": r.op,
         "time": iso(now_secs()),

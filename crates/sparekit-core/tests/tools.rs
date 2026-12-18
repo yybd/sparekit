@@ -1,7 +1,7 @@
 //! AI models, agents' data, old tool versions and Xcode archives. Everything is built in
 //! a temp dir, with a fake Trash and a fake rustup. Nothing real is touched.
 
-use sparekit_core::{remove, restore, scan, Config, Item, ScanReport};
+use sparekit_core::{remove, restore, scan, Config, Resource, ScanReport};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -56,10 +56,10 @@ impl Fx {
     }
 }
 
-fn get<'a>(r: &'a ScanReport, name: &str) -> &'a Item {
+fn get<'a>(r: &'a ScanReport, name: &str) -> &'a Resource {
     r.items.iter().find(|i| i.name == name).unwrap_or_else(|| panic!("no {name}: {:#?}", r.items))
 }
-fn codes(i: &Item) -> Vec<&str> {
+fn codes(i: &Resource) -> Vec<&str> {
     i.blockers.iter().map(|f| f.code.as_str()).collect()
 }
 

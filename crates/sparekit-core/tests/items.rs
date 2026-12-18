@@ -2,7 +2,7 @@
 //! a fake AVD folder, a fake Trash and a fake `simctl` (a shell script that reads JSON
 //! from the temp dir and records what it was asked to delete). Nothing real is touched.
 
-use sparekit_core::{remove, scan, Config, Item, ScanReport};
+use sparekit_core::{remove, scan, Config, Resource, ScanReport};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -125,7 +125,7 @@ impl Fx {
     fn scan(&self) -> ScanReport {
         scan(&self.cfg, &[self.base.join("root")]).expect("scan")
     }
-    fn item<'a>(&self, r: &'a ScanReport, kind: &str, key: &str) -> &'a Item {
+    fn item<'a>(&self, r: &'a ScanReport, kind: &str, key: &str) -> &'a Resource {
         r.items
             .iter()
             .find(|i| i.kind == kind && i.key == key)

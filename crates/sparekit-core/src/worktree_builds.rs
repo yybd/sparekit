@@ -9,7 +9,7 @@ use crate::config::Config;
 use crate::discover::find_one;
 use crate::git;
 use crate::hosts::{self, CwdProc};
-use crate::model::{Fact, Item, Worktree};
+use crate::model::{Fact, Resource, Worktree};
 use crate::size::BUILD_DIRS;
 use crate::util::{each, newest_mtime, now_secs, tilde};
 use std::fs;
@@ -70,7 +70,7 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
 
 /// The build folders of every worktree the scan keeps. One that is removable whole takes its
 /// build folders with it, so they aren't listed again.
-pub fn discover(cfg: &Config, worktrees: &[Worktree]) -> Vec<(Item, PathBuf)> {
+pub fn discover(cfg: &Config, worktrees: &[Worktree]) -> Vec<(Resource, PathBuf)> {
     let kept: Vec<&Worktree> = worktrees.iter().filter(|w| !w.removable).collect();
     if !cfg.caches || kept.is_empty() {
         return vec![];
@@ -80,7 +80,7 @@ pub fn discover(cfg: &Config, worktrees: &[Worktree]) -> Vec<(Item, PathBuf)> {
 }
 
 /// The item for this id as it is now: fresh processes, sessions and git.
-pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
+pub fn find(cfg: &Config, old: &Resource) -> Option<Resource> {
     let dir = old.path.as_ref()?;
     let top = git::run(dir.parent()?, &["rev-parse", "--show-toplevel"]).ok()?;
     let found = find_one(Path::new(top.trim())).ok()?;
@@ -96,7 +96,7 @@ fn open_files(cfg: &Config) -> OpenFiles {
     }
 }
 
-fn of(cfg: &Config, w: &Worktree, open: &OpenFiles) -> Vec<(Item, PathBuf)> {
+fn of(cfg: &Config, w: &Worktree, open: &OpenFiles) -> Vec<(Resource, PathBuf)> {
     let mut dirs = Vec::new();
     build_dirs(w.dir(), BUILD_DEPTH, &mut dirs);
     if dirs.is_empty() {
@@ -176,7 +176,7 @@ fn worktree_touched(w: &Worktree) -> Option<u64> {
     paths.iter().filter_map(|p| modified(&fs::symlink_metadata(p).ok()?)).max().max(git_touched(w))
 }
 
-fn build_item(cfg: &Config, w: &Worktree, dir: &Path, shared: &[Fact], touched: Option<u64>) -> Item {
+fn build_item(cfg: &Config, w: &Worktree, dir: &Path, shared: &[Fact], touched: Option<u64>) -> Resource {
     let now = now_secs();
     let mut it = item(KIND, dir);
     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -223,7 +223,7 @@ fn build_item(cfg: &Config, w: &Worktree, dir: &Path, shared: &[Fact], touched: 
 
 /// What is inside a build folder that no build brings back: a git repo with commits, a
 /// `.env` or a key, a finished package. It reads the whole folder, so it comes last.
-pub(crate) fn contents(cfg: &Config, root: &Path, rel: &str, it: &mut Item) {
+pub(crate) fn contents(cfg: &Config, root: &Path, rel: &str, it: &mut Resource) {
     match package_copies(&root.join(rel)) {
         None => it.blockers.push(f("nested_repo")),
         Some(0) => {}

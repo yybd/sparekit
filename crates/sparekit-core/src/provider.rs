@@ -1,7 +1,7 @@
 //! Resource providers: one for each family of things that take disk space.
 //!
 //! A provider finds things and says what is true of each one. **It removes nothing and
-//! decides nothing the engine doesn't check.** What it hands back is an `Item` with facts
+//! decides nothing the engine doesn't check.** What it hands back is a `Resource` with facts
 //! and blockers; how something is removed is one of the engine's own closed list
 //! (`Method`), carried out and recorded by the engine (`remove`).
 //!
@@ -23,11 +23,11 @@
 //! `docs/providers.md` has the interface on paper, against the two hard cases.
 
 use crate::config::Config;
-use crate::model::{Item, Method, Source, Worktree};
+use crate::model::{Resource, Method, Source, Worktree};
 use std::path::PathBuf;
 
 /// What a provider found: each item, and the folder to measure for its size.
-pub type Found = Vec<(Item, Option<PathBuf>)>;
+pub type Found = Vec<(Resource, Option<PathBuf>)>;
 
 /// What a provider is given to look with, and where it says what it looked at.
 pub struct Look<'a> {
@@ -191,7 +191,7 @@ pub struct Provider {
     pub on: fn(&Config) -> bool,
     pub discover: fn(&mut Look) -> Found,
     /// One item as it is now, for the recheck before a removal. None when it is gone.
-    pub find: fn(&Config, &Item) -> Option<Item>,
+    pub find: fn(&Config, &Resource) -> Option<Resource>,
 }
 
 /// Every provider, in the order they run: one that needs another comes after it.
@@ -250,7 +250,7 @@ pub fn admit(p: &Provider, found: &mut Found) {
     }
 }
 
-pub fn admit_one(p: &Provider, it: &mut Item) {
+pub fn admit_one(p: &Provider, it: &mut Resource) {
     let declared = p.kinds.iter().find(|k| k.id == it.kind);
     debug_assert!(declared.is_some(), "{} found a {}, which it didn't declare", p.id, it.kind);
     let allowed = declared.is_some_and(|k| k.action.methods().contains(&it.method));
@@ -283,7 +283,7 @@ pub fn discover_all(look: &mut Look) -> Found {
 }
 
 /// One item as it is now, through the provider of its kind.
-pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
+pub fn find(cfg: &Config, old: &Resource) -> Option<Resource> {
     let p = of_kind(&old.kind)?;
     let _look = crate::hosts::one_look();
     let mut it = (p.find)(cfg, old)?;
@@ -381,15 +381,15 @@ mod tests {
         const SHOWS: &[Kind] = &[show("cache", "cache")];
         const REMOVES: &[Kind] = &[trash("cache", "cache", &["recent"])];
         let shows = Provider { id: "new", kinds: SHOWS, words: &[], answers: &[], needs: &[], on: |_| true, discover: none, find: |_, _| None };
-        let mut it = Item { kind: "cache".into(), method: Method::Trash, removable: true, ..Default::default() };
+        let mut it = Resource { kind: "cache".into(), method: Method::Trash, removable: true, ..Default::default() };
         admit_one(&shows, &mut it);
         assert!(!it.removable && it.method == Method::None);
 
         let removes = Provider { kinds: REMOVES, ..shows };
-        let mut it = Item { kind: "cache".into(), method: Method::Trash, ..Default::default() };
+        let mut it = Resource { kind: "cache".into(), method: Method::Trash, ..Default::default() };
         admit_one(&removes, &mut it);
         assert!(it.removable);
-        let mut kept = Item { kind: "cache".into(), method: Method::Trash, blockers: vec![crate::model::Fact::new("recent", &[])], ..Default::default() };
+        let mut kept = Resource { kind: "cache".into(), method: Method::Trash, blockers: vec![crate::model::Fact::new("recent", &[])], ..Default::default() };
         admit_one(&removes, &mut kept);
         assert!(!kept.removable, "a blocker stays a blocker");
     }

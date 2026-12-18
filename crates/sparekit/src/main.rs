@@ -1,6 +1,6 @@
 use clap::{Parser, Subcommand};
 use sparekit_core::util::{human, human_mem, tilde};
-use sparekit_core::{fact_en, kind_en, remove, remove_approved, removed, restore, scan, stop, stop_approved, Config, Item, State, Worktree};
+use sparekit_core::{fact_en, kind_en, remove, remove_approved, removed, restore, scan, stop, stop_approved, Config, Resource, State, Worktree};
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -612,7 +612,7 @@ fn print_scan(r: &sparekit_core::ScanReport) {
     }
 }
 
-fn item_status(i: &Item) -> &'static str {
+fn item_status(i: &Resource) -> &'static str {
     if i.removable {
         return "removable";
     }

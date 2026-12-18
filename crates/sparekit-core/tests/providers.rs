@@ -3,7 +3,7 @@
 //! what every resource must carry whoever found it. A provider added without something here
 //! to find is a test to add. Everything is in a temp dir; nothing real is touched.
 
-use sparekit_core::{scan, Config, Item};
+use sparekit_core::{scan, Config, Resource};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -86,7 +86,7 @@ fn every_provider_runs_on_one_machine_and_every_resource_carries_its_evidence() 
     let cfg = machine(&base);
     let r = scan(&cfg, &[base.join("root")]).expect("scan");
 
-    let every: Vec<&Item> = r.worktrees.iter().chain(&r.items).chain(&r.processes).chain(&r.sessions).collect();
+    let every: Vec<&Resource> = r.worktrees.iter().chain(&r.items).chain(&r.processes).chain(&r.sessions).collect();
     let kinds: BTreeSet<&str> = every.iter().map(|i| i.kind.as_str()).collect();
     // One of each provider's, at least.
     for k in ["worktree", "worktree-build", "build-dir", "cache", "xcode-derived", "ai-model", "agent-temp", "android-avd", "vm"] {

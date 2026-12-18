@@ -2,7 +2,7 @@
 //! of the review of 2026-12-18. Each one scans only, and builds its own repos and its own
 //! made-up agent records in a temp dir. Nothing real is touched.
 
-use sparekit_core::{scan, Config, Item, ScanReport};
+use sparekit_core::{scan, Config, Resource, ScanReport};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -103,7 +103,7 @@ impl Fx {
     }
 }
 
-fn codes(i: &Item) -> Vec<&str> {
+fn codes(i: &Resource) -> Vec<&str> {
     i.blockers.iter().map(|f| f.code.as_str()).collect()
 }
 

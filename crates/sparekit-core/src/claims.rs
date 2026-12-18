@@ -99,7 +99,7 @@ impl Claims {
     }
 
     /// The same for everything that goes with an item.
-    pub fn on_item(&self, it: &crate::model::Item) -> Option<Fact> {
+    pub fn on_item(&self, it: &crate::model::Resource) -> Option<Fact> {
         it.path.iter().chain(&it.extra_paths).find_map(|p| self.on(p))
     }
 }

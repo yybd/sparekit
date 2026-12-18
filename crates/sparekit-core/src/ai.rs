@@ -8,7 +8,7 @@
 
 use crate::config::Config;
 use crate::hosts::{open_files, CwdProc};
-use crate::model::{Fact, Item, Source};
+use crate::model::{Fact, Resource, Source};
 use crate::util::{canon, id_for};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -19,8 +19,8 @@ fn f(code: &str) -> Fact {
     Fact::new(code, &[])
 }
 
-fn item(kind: &str, path: &Path) -> Item {
-    Item {
+fn item(kind: &str, path: &Path) -> Resource {
+    Resource {
         id: id_for(Path::new(&format!("{kind}:{}", path.display()))),
         kind: kind.into(),
         key: path.to_string_lossy().into_owned(),
@@ -72,8 +72,8 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     find: |cfg, old| discover(cfg, crate::util::now_secs(), &mut vec![]).into_iter().map(|(i, _)| i).find(|i| i.id == old.id),
 };
 
-pub fn discover(cfg: &Config, now: u64, sources: &mut Vec<Source>) -> Vec<(Item, Option<PathBuf>)> {
-    let mut models: Vec<Item> = Vec::new();
+pub fn discover(cfg: &Config, now: u64, sources: &mut Vec<Source>) -> Vec<(Resource, Option<PathBuf>)> {
+    let mut models: Vec<Resource> = Vec::new();
     let look = |sources: &mut Vec<Source>, name: &str, kind: &str, dir: &Path| {
         sources.push(dir_source("ai", kind, name, dir));
         dir.is_dir()
@@ -115,7 +115,7 @@ pub(crate) fn dir_source(by: &str, kind: &str, name: &str, dir: &Path) -> Source
     Source::new(by, kind, code, &[("name", name.into()), ("path", crate::util::tilde(dir))], format!("{name} models or data ({}): {state}", crate::util::tilde(dir)))
 }
 
-fn judge(cfg: &Config, now: u64, open: &Result<Vec<CwdProc>, String>, it: &mut Item) {
+fn judge(cfg: &Config, now: u64, open: &Result<Vec<CwdProc>, String>, it: &mut Resource) {
     let paths: Vec<PathBuf> = it.path.iter().chain(&it.extra_paths).cloned().collect();
     match open {
         Ok(list) => {
@@ -171,7 +171,7 @@ const SHARED_MARK: &str = ".huggingface-shared-blobs";
 /// One item per `models--org--name` (and `datasets--`, `spaces--`). Newer versions keep the
 /// big files in `hub/blobs`, shared by every repo that links to them: those only this repo
 /// uses go with it, and the others stay.
-fn hugging_face(hub: &Path) -> Vec<Item> {
+fn hugging_face(hub: &Path) -> Vec<Resource> {
     let store = canon(&hub.join("blobs"));
     let known = match fs::read_to_string(store.join(SHARED_MARK)) {
         Ok(v) => v.trim() == "1",
@@ -242,7 +242,7 @@ fn links_into(dir: &Path, store: &Path, depth: u32, found: &mut impl FnMut(PathB
 }
 
 /// `models/<publisher>/<model>/…`.
-fn lm_studio(dir: &Path) -> Vec<Item> {
+fn lm_studio(dir: &Path) -> Vec<Resource> {
     let mut out = Vec::new();
     for (publisher, p) in subdirs(dir) {
         for (name, m) in subdirs(&p) {
@@ -260,7 +260,7 @@ fn lm_studio(dir: &Path) -> Vec<Item> {
 }
 
 /// A folder with one file per model (OpenAI's Whisper: `medium.pt`).
-fn model_files(tool: &str, dir: &Path) -> Vec<Item> {
+fn model_files(tool: &str, dir: &Path) -> Vec<Resource> {
     let mut files: Vec<PathBuf> = fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -283,7 +283,7 @@ fn model_files(tool: &str, dir: &Path) -> Vec<Item> {
         .collect()
 }
 
-fn shown(name: &str, dir: &Path, what: &str) -> Item {
+fn shown(name: &str, dir: &Path, what: &str) -> Resource {
     let mut it = item("ai-data", dir);
     it.name = name.to_string();
     it.method = crate::model::Method::None;

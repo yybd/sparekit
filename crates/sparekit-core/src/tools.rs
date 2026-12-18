@@ -6,7 +6,7 @@
 //!   reports of a build that was shipped.
 
 use crate::caches::{recent, trash, Ctx};
-use crate::model::{Fact, Item, Source};
+use crate::model::{Fact, Resource, Source};
 use crate::size::is_build_dir;
 use crate::util::{each, id_for, newest_mtime, tilde};
 use serde_json::Value;
@@ -19,8 +19,8 @@ pub(crate) fn f(code: &str) -> Fact {
     Fact::new(code, &[])
 }
 
-pub(crate) fn item(kind: &str, path: &Path, name: String) -> Item {
-    Item {
+pub(crate) fn item(kind: &str, path: &Path, name: String) -> Resource {
+    Resource {
         id: id_for(Path::new(&format!("{kind}:{}", path.display()))),
         kind: kind.into(),
         key: path.to_string_lossy().into_owned(),
@@ -31,7 +31,7 @@ pub(crate) fn item(kind: &str, path: &Path, name: String) -> Item {
 }
 
 /// `repos` are the git repos under the scan's roots: what they ask for is kept.
-pub fn discover(ctx: &Ctx, repos: &[PathBuf], sources: &mut Vec<Source>) -> Vec<(Item, Option<PathBuf>)> {
+pub fn discover(ctx: &Ctx, repos: &[PathBuf], sources: &mut Vec<Source>) -> Vec<(Resource, Option<PathBuf>)> {
     let cfg = ctx.cfg;
     let mut out = Vec::new();
     let mut look = |name: &str, kind: &str, dir: Option<PathBuf>| {
@@ -76,7 +76,7 @@ pub(crate) fn subdirs(dir: &Path) -> Vec<(String, PathBuf)> {
     v
 }
 
-pub(crate) fn aged(ctx: &Ctx, it: &mut Item, p: &Path) {
+pub(crate) fn aged(ctx: &Ctx, it: &mut Resource, p: &Path) {
     it.last_used = newest_mtime([p]);
     it.fingerprint = format!("{:?}", it.last_used);
     it.blockers.extend(ctx.in_use(p));
@@ -95,7 +95,7 @@ struct NdkUse {
     native: bool,
 }
 
-fn ndks(ctx: &Ctx, dir: &Path, repos: &[PathBuf]) -> Vec<Item> {
+fn ndks(ctx: &Ctx, dir: &Path, repos: &[PathBuf]) -> Vec<Resource> {
     let found = subdirs(dir);
     if found.is_empty() {
         return vec![];
@@ -169,7 +169,7 @@ fn ndk_versions(text: &str) -> Vec<String> {
 
 /// Playwright records which installs use this folder in `.links`, one file with a path
 /// each, and every install lists the browser builds it needs in `browsers.json`.
-fn browsers(ctx: &Ctx, dir: &Path) -> Vec<Item> {
+fn browsers(ctx: &Ctx, dir: &Path) -> Vec<Resource> {
     let mut needed: BTreeSet<String> = BTreeSet::new();
     let mut unclear = false;
     let links: Vec<PathBuf> =
@@ -227,7 +227,7 @@ fn builds(text: &str) -> Option<Vec<String>> {
 
 // ---------- Rust ----------
 
-fn toolchains(ctx: &Ctx, home: &Path, repos: &[PathBuf]) -> Vec<Item> {
+fn toolchains(ctx: &Ctx, home: &Path, repos: &[PathBuf]) -> Vec<Resource> {
     // Custom toolchains are links to someone's own build: subdirs() skips them.
     let found = subdirs(&home.join("toolchains"));
     let settings = fs::read_to_string(home.join("settings.toml")).unwrap_or_default();
@@ -335,7 +335,7 @@ pub fn uninstall_toolchain(cmd: &[String], name: &str) -> Result<(), String> {
 
 // ---------- Xcode archives ----------
 
-fn archives(dir: &Path) -> Vec<Item> {
+fn archives(dir: &Path) -> Vec<Resource> {
     let mut out = Vec::new();
     for (_, day) in subdirs(dir) {
         for (n, p) in subdirs(&day) {

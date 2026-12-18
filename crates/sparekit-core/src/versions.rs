@@ -7,7 +7,7 @@
 //! shown, never removed: nothing on the machine tells who still needs them.
 
 use crate::caches::{trash, Ctx};
-use crate::model::{Fact, Item};
+use crate::model::{Fact, Resource};
 use crate::size::is_build_dir;
 use crate::tools::{aged, f, item, subdirs, version};
 use std::collections::BTreeSet;
@@ -29,7 +29,7 @@ struct Asks {
     node: Vec<(String, String)>,
 }
 
-pub fn discover(ctx: &Ctx, repos: &[PathBuf], mut look: impl FnMut(&str, &str, Option<PathBuf>) -> Option<PathBuf>) -> Vec<Item> {
+pub fn discover(ctx: &Ctx, repos: &[PathBuf], mut look: impl FnMut(&str, &str, Option<PathBuf>) -> Option<PathBuf>) -> Vec<Resource> {
     let cfg = ctx.cfg;
     let gradle = look("Gradle distributions", "gradle-dist", cfg.gradle_dists.clone());
     let platforms = look("Android platforms", "android-sdk-part", cfg.android_sdk.as_ref().map(|s| s.join("platforms")));
@@ -92,7 +92,7 @@ fn device_name(plist: &Path) -> Option<String> {
     crate::platform::plist(plist, "Device Name", "raw").map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-fn shown(kind: &str, p: &Path, name: String, why: &str) -> Item {
+fn shown(kind: &str, p: &Path, name: String, why: &str) -> Resource {
     let mut it = item(kind, p, name);
     it.method = crate::model::Method::None;
     it.last_used = crate::util::newest_mtime([p]);
@@ -194,7 +194,7 @@ fn newest(list: &[(String, PathBuf)], v: impl Fn(&str) -> Vec<u64>) -> Option<St
     list.iter().max_by_key(|(n, _)| v(n)).map(|(n, _)| n.clone())
 }
 
-fn gradles(ctx: &Ctx, dir: &Path, asks: &Asks) -> Vec<Item> {
+fn gradles(ctx: &Ctx, dir: &Path, asks: &Asks) -> Vec<Resource> {
     let v = |n: &str| version(n.trim_start_matches("gradle-").split('-').next().unwrap_or(""));
     let found: Vec<_> = subdirs(dir).into_iter().filter(|(n, _)| n.starts_with("gradle-")).collect();
     let top = newest(&found, v).map(|n| v(&n));
@@ -212,7 +212,7 @@ fn gradles(ctx: &Ctx, dir: &Path, asks: &Asks) -> Vec<Item> {
         .collect()
 }
 
-fn sdk(ctx: &Ctx, dir: &Path, part: &str, asks: &Asks) -> Vec<Item> {
+fn sdk(ctx: &Ctx, dir: &Path, part: &str, asks: &Asks) -> Vec<Resource> {
     let v = |n: &str| version(n.trim_start_matches("android-"));
     let found = subdirs(dir);
     let top = newest(&found, v);
@@ -254,7 +254,7 @@ fn node_default(tool: &str, dir: &Path) -> Option<String> {
     }
 }
 
-fn nodes(ctx: &Ctx, tool: &str, dir: &Path, asks: &Asks) -> Vec<Item> {
+fn nodes(ctx: &Ctx, tool: &str, dir: &Path, asks: &Asks) -> Vec<Resource> {
     let v = |n: &str| version(n.trim_start_matches('v'));
     let found: Vec<_> = subdirs(dir).into_iter().filter(|(n, _)| v(n).first().is_some_and(|m| *m > 0)).collect();
     let top = newest(&found, v);
@@ -290,7 +290,7 @@ fn nodes(ctx: &Ctx, tool: &str, dir: &Path, asks: &Asks) -> Vec<Item> {
 }
 
 /// Each version is one program file; `claude` in the user's bin folder links to the one used.
-fn claudes(ctx: &Ctx, dir: &Path) -> Vec<Item> {
+fn claudes(ctx: &Ctx, dir: &Path) -> Vec<Resource> {
     let mut found: Vec<(String, PathBuf)> = fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -319,7 +319,7 @@ fn claudes(ctx: &Ctx, dir: &Path) -> Vec<Item> {
         .collect()
 }
 
-fn done(ctx: &Ctx, mut it: Item, p: &Path, back: Fact) -> Item {
+fn done(ctx: &Ctx, mut it: Resource, p: &Path, back: Fact) -> Resource {
     aged(ctx, &mut it, p);
     it.loses.push(f("downloaded_only"));
     it.comes_back = back;

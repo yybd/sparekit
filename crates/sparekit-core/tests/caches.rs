@@ -1,7 +1,7 @@
 //! Build output and caches. Every test builds its own repos, a fake Xcode folder, a fake
 //! Trash and fake package caches in a temp dir. Nothing real is touched.
 
-use sparekit_core::{remove, scan, Config, Item, ScanReport};
+use sparekit_core::{remove, scan, Config, Resource, ScanReport};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -81,7 +81,7 @@ impl Fx {
     fn scan(&self) -> ScanReport {
         scan(&self.cfg, std::slice::from_ref(&self.root)).expect("scan")
     }
-    fn item<'a>(&self, r: &'a ScanReport, kind: &str, path: &Path) -> &'a Item {
+    fn item<'a>(&self, r: &'a ScanReport, kind: &str, path: &Path) -> &'a Resource {
         r.items
             .iter()
             .find(|i| i.kind == kind && i.path.as_deref() == Some(path))
@@ -89,7 +89,7 @@ impl Fx {
     }
 }
 
-fn codes(i: &Item) -> Vec<&str> {
+fn codes(i: &Resource) -> Vec<&str> {
     i.blockers.iter().map(|f| f.code.as_str()).collect()
 }
 

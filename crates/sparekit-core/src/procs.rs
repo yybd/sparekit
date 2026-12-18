@@ -11,7 +11,7 @@
 use crate::config::Config;
 use crate::items::fact_en;
 use crate::memory::memory_now;
-use crate::model::{Fact, Item, ProcScope};
+use crate::model::{Fact, Resource, ProcScope};
 use crate::state::State;
 use crate::util::{human_mem, id_for, iso, now_secs, parse_iso};
 use serde::Serialize;
@@ -359,7 +359,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
             h => Fact::new("session_quiet_days", &[("days", (h / 24).to_string())]),
         });
         let mem: Mem = all.iter().map(|c| memory(c.pid)).sum();
-        out.push(Item {
+        out.push(Resource {
             id: id_for(Path::new(&format!("proc-session:{}:{}", p.pid, p.start))),
             kind: "proc-session".into(),
             name: named.iter().find(|c| c.pid == p.pid).and_then(|c| c.name.clone()).unwrap_or_else(|| agent.to_string()),
@@ -578,7 +578,7 @@ fn outside_connections(t: &[Tcp], all: &[&P], procs: &[P], emulator: bool) -> us
 }
 
 /// Every candidate with what keeps it, from a snapshot alone.
-fn judge(s: &Snapshot, min_hours: u64) -> Vec<Item> {
+fn judge(s: &Snapshot, min_hours: u64) -> Vec<Resource> {
     let mut out = Vec::new();
     for p in s.procs.iter().filter(|p| p.uid == s.uid && p.pid > 1) {
         let (kind, name) = if let Some(avd) = emulator(p) {
@@ -596,7 +596,7 @@ fn judge(s: &Snapshot, min_hours: u64) -> Vec<Item> {
         };
         let all = tree(&s.procs, p.pid);
         let name_of = name.clone();
-        let mut it = Item {
+        let mut it = Resource {
             id: id_for(Path::new(&format!("{kind}:{}:{}", p.pid, p.start))),
             kind: kind.into(),
             key: p.pid.to_string(),
@@ -687,7 +687,7 @@ fn it_is_own_server(name: &str) -> bool {
 
 /// Whether it did real work between two looks: more processor time than an idle program
 /// needs. A single look can fall between two bursts.
-fn worked(old: &Item, new: &Item, secs: u64) -> bool {
+fn worked(old: &Resource, new: &Resource, secs: u64) -> bool {
     let idle = if new.kind == "proc-emulator" { EMULATOR_BUSY } else { 0.5 } / 100.0;
     match (old.cpu_secs, new.cpu_secs) {
         (Some(a), Some(b)) => b - a > 1.0 + secs as f64 * idle,
@@ -695,7 +695,7 @@ fn worked(old: &Item, new: &Item, secs: u64) -> bool {
     }
 }
 
-fn describe(it: &mut Item) {
+fn describe(it: &mut Resource) {
     let device = matches!(it.kind.as_str(), "proc-emulator" | "proc-simulator");
     it.loses.push(f(if device { "proc_device_state" } else { "proc_state" }));
     it.comes_back = f(if device { "cb_proc_device" } else { "cb_proc" });
@@ -703,7 +703,7 @@ fn describe(it: &mut Item) {
 }
 
 /// Booted simulators, and what keeps each.
-fn simulators(list: &Value, procs: &[P], now: u64, min_hours: u64) -> Vec<(Item, Vec<i32>)> {
+fn simulators(list: &Value, procs: &[P], now: u64, min_hours: u64) -> Vec<(Resource, Vec<i32>)> {
     let window = procs.iter().any(|p| p.exe.ends_with("/Simulator.app/Contents/MacOS/Simulator"));
     let tests = procs.iter().any(|p| matches!(program(p), "xcodebuild" | "xctest"));
     let mut out = Vec::new();
@@ -718,7 +718,7 @@ fn simulators(list: &Value, procs: &[P], now: u64, min_hours: u64) -> Vec<(Item,
             let booted = parse_iso(s("lastBootedAt")).max(root.map(|r| now.saturating_sub(r.elapsed)));
             // Seconds differ between two looks, so the identity is the process itself.
             let boot = root.map(|r| format!("{}|{}", r.pid, r.start)).unwrap_or_else(|| s("lastBootedAt").into());
-            let mut it = Item {
+            let mut it = Resource {
                 id: id_for(Path::new(&format!("proc-simulator:{}:{boot}", s("udid")))),
                 kind: "proc-simulator".into(),
                 key: s("udid").into(),
@@ -752,7 +752,7 @@ fn simulators(list: &Value, procs: &[P], now: u64, min_hours: u64) -> Vec<(Item,
 }
 
 /// The candidates as they are now.
-pub fn discover(cfg: &Config, scope: &mut ProcScope) -> Vec<Item> {
+pub fn discover(cfg: &Config, scope: &mut ProcScope) -> Vec<Resource> {
     scope.state = "off".into();
     if !cfg.processes {
         return vec![];
@@ -836,7 +836,7 @@ pub fn stop_approved(cfg: &Config, approved: &[(String, String)], via: &str) -> 
     stop_run(cfg, &ids, false, via)
 }
 
-fn token_of(i: &Item) -> String {
+fn token_of(i: &Resource) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in [i.id.as_str(), &i.kind, &i.key, &i.fingerprint, i.method.as_str()].iter().flat_map(|p| p.bytes().chain(std::iter::once(0))) {
         h ^= b as u64;
@@ -860,7 +860,7 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
     let mut out = Vec::new();
     // One look is enough to answer about many; before each stop there is a new one.
     let once = std::cell::OnceCell::new();
-    let now_sessions = || -> Vec<Item> { sessions(&look).to_vec() };
+    let now_sessions = || -> Vec<Resource> { sessions(&look).to_vec() };
     for (id, want) in ids {
         let id = id.trim().to_string();
         let session = scan.sessions.iter().find(|s| s.id == id).cloned();
@@ -880,7 +880,7 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
             swap_bytes: old.and_then(|i| i.swap_bytes),
             token: None,
         };
-        let why = |i: &Item| i.blockers.iter().map(fact_en).collect::<Vec<_>>().join("; ");
+        let why = |i: &Resource| i.blockers.iter().map(fact_en).collect::<Vec<_>>().join("; ");
         r.reason = match old {
             _ if !seen.insert(id.clone()) => Some("listed twice".into()),
             _ if scan.shared_id(&id) => Some("more than one thing in the last scan has this id: scan again".into()),
@@ -938,7 +938,7 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
 
 /// Stop one, and say what it held in RAM right before: what stopping it gave back. None
 /// when that couldn't be measured (a simulator, which `simctl` shuts down).
-fn stop_one(cfg: &Config, it: &Item) -> Result<Option<Mem>, String> {
+fn stop_one(cfg: &Config, it: &Resource) -> Result<Option<Mem>, String> {
     if it.method == "simctl-shutdown" {
         let (prog, pre) = cfg.simctl.as_ref().and_then(|c| c.split_first()).ok_or("simctl isn't available")?;
         let o = Command::new(prog).args(pre).args(["shutdown", &it.key]).output().map_err(|e| e.to_string())?;
@@ -990,7 +990,7 @@ fn terminate(pid: i32, start: &str, wait: Duration) -> Result<Option<Mem>, Strin
 }
 
 /// The account `explain` and every confirmation give for a process.
-pub fn describe_en(it: &Item, full: bool) -> String {
+pub fn describe_en(it: &Resource, full: bool) -> String {
     let mut s = format!("{}: {}", crate::items::kind_en(&it.kind), it.name);
     if let Some(m) = it.mem_bytes {
         s += &format!("\nIn RAM: {}", human_mem(m));
@@ -1036,12 +1036,12 @@ mod tests {
     fn snap(procs: Vec<P>) -> Snapshot {
         Snapshot { uid: 501, me: 9999, procs, tcp: Ok(vec![]), launchd: Ok(HashSet::from([2])) }
     }
-    fn one(s: &Snapshot) -> Item {
+    fn one(s: &Snapshot) -> Resource {
         let v = judge(s, 24);
         assert_eq!(v.len(), 1, "{v:#?}");
         v[0].clone()
     }
-    fn codes(i: &Item) -> Vec<&str> {
+    fn codes(i: &Resource) -> Vec<&str> {
         i.blockers.iter().map(|b| b.code.as_str()).collect()
     }
     fn npm() -> Vec<P> {
@@ -1153,10 +1153,10 @@ mod tests {
 
     #[test]
     fn work_between_the_scan_and_the_stop_is_seen() {
-        let at = |secs| Item { kind: "proc-dev".into(), cpu_secs: Some(secs), ..Default::default() };
+        let at = |secs| Resource { kind: "proc-dev".into(), cpu_secs: Some(secs), ..Default::default() };
         assert!(!worked(&at(100.0), &at(101.5), 600));
         assert!(worked(&at(100.0), &at(130.0), 600));
-        assert!(worked(&Item::default(), &at(1.0), 600), "an old scan didn't measure it");
+        assert!(worked(&Resource::default(), &at(1.0), 600), "an old scan didn't measure it");
         assert_eq!(cpu_time("3:06.98"), Some(186.98));
         assert_eq!(cpu_time("1234:00.50"), Some(74040.5));
     }

@@ -10,7 +10,7 @@
 //!   holds every image, container and volume, and no outside look can tell what matters.
 
 use crate::config::Config;
-use crate::model::{Fact, Item, Source};
+use crate::model::{Fact, Resource, Source};
 use crate::scan::frees_en;
 use crate::size::{measure, measure_all, Known, Tree};
 use crate::util::{human, id_for, newest_mtime, now_secs, parse_iso, pid_alive, processes, tilde};
@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub struct Found {
-    pub items: Vec<Item>,
+    pub items: Vec<Resource>,
     /// What the processes provider looked at: its items are among `items`.
     pub processes: crate::model::ProcScope,
     /// Worktree records whose folders are gone.
@@ -47,8 +47,8 @@ fn f(code: &str) -> Fact {
     Fact::new(code, &[])
 }
 
-fn item(kind: &str, key: &str) -> Item {
-    Item {
+fn item(kind: &str, key: &str) -> Resource {
+    Resource {
         id: id_for(Path::new(&format!("{kind}:{key}"))),
         kind: kind.into(),
         key: key.into(),
@@ -125,7 +125,7 @@ fn devices(look: &mut crate::provider::Look) -> crate::provider::Found {
     let cfg = look.cfg;
     let (sources, notes) = (&mut look.sources, &mut look.notes);
     let mut say = |kind: &str, code: &str, args: &[(&str, String)], en: String| sources.push(Source::new("devices", kind, code, args, en));
-    let mut found: Vec<(Item, Option<PathBuf>)> = Vec::new();
+    let mut found: Vec<(Resource, Option<PathBuf>)> = Vec::new();
     let ctx = Ctx {
         cfg,
         now: now_secs(),
@@ -183,14 +183,14 @@ fn devices(look: &mut crate::provider::Look) -> crate::provider::Found {
     found
 }
 
-fn can_go(it: &Item) -> bool {
+fn can_go(it: &Resource) -> bool {
     it.blockers.is_empty() && it.method != "none"
 }
 
 fn finish(
     cfg: &Config,
     known: &Known,
-    mut found: Vec<(Item, Option<PathBuf>)>,
+    mut found: Vec<(Resource, Option<PathBuf>)>,
     sources: Vec<Source>,
     mut notes: Vec<String>,
     procs: &Result<Vec<(i32, String)>, String>,
@@ -227,7 +227,7 @@ fn finish(
             it.frees_bytes = m.frees.map(|n| n + extra.iter().filter_map(|x| x.frees).sum::<u64>());
         }
     }
-    let mut items: Vec<Item> = found
+    let mut items: Vec<Resource> = found
         .into_iter()
         .map(|(i, _)| i)
         .filter(|i| !(cfg.measure_size && matches!(i.kind.as_str(), "build-dir" | "worktree-build" | "ai-model" | "ai-data" | "agent-temp" | "cache") && i.size_bytes.unwrap_or(0) < cfg.min_build_bytes))
@@ -246,11 +246,11 @@ fn finish(
 }
 
 /// The item with this id as it is now, without measuring sizes. For the recheck.
-pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
+pub fn find(cfg: &Config, old: &Resource) -> Option<Resource> {
     find_by_id(cfg, old).filter(|now| now.same(old))
 }
 
-fn find_by_id(cfg: &Config, old: &Item) -> Option<Item> {
+fn find_by_id(cfg: &Config, old: &Resource) -> Option<Resource> {
     let _look = crate::hosts::one_look();
     let cfg = Config {
         measure_size: false,
@@ -290,7 +290,7 @@ struct Device {
     size: Option<u64>,
 }
 
-fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Item, Option<PathBuf>)>, String> {
+fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Resource, Option<PathBuf>)>, String> {
     let devs: Value = serde_json::from_str(&simctl(cmd, &["list", "devices", "-j"])?)
         .map_err(|e| format!("simctl list devices: {e}"))?;
     let runtimes: Value = serde_json::from_str(&simctl(cmd, &["runtime", "list", "-j"])?)
@@ -560,7 +560,7 @@ fn avd_running(ctx: &Ctx, a: &Avd) -> Result<Option<i32>, String> {
     Ok(None)
 }
 
-fn avd_item(ctx: &Ctx, a: &Avd) -> Item {
+fn avd_item(ctx: &Ctx, a: &Avd) -> Resource {
     let mut it = item("android-avd", &a.name);
     it.name = a.display.clone();
     it.path = Some(a.dir.clone());
@@ -590,7 +590,7 @@ fn avd_item(ctx: &Ctx, a: &Avd) -> Item {
     it
 }
 
-fn images(ctx: &Ctx, sdk: &Path, avds: &[Avd]) -> Vec<(Item, Option<PathBuf>)> {
+fn images(ctx: &Ctx, sdk: &Path, avds: &[Avd]) -> Vec<(Resource, Option<PathBuf>)> {
     let mut out = Vec::new();
     let root = sdk.join("system-images");
     let dirs = |p: &Path| -> Vec<PathBuf> {
@@ -644,7 +644,7 @@ fn images(ctx: &Ctx, sdk: &Path, avds: &[Avd]) -> Vec<(Item, Option<PathBuf>)> {
 
 // ---------- VMs ----------
 
-fn vms(tool: &str, dir: &Path) -> Vec<(Item, Option<PathBuf>)> {
+fn vms(tool: &str, dir: &Path) -> Vec<(Resource, Option<PathBuf>)> {
     let label = match tool {
         "colima" => "Colima",
         "lima" => "Lima",
@@ -869,7 +869,7 @@ pub fn kind_en(kind: &str) -> &'static str {
 }
 
 /// How removal is done, in English.
-pub fn method_en(it: &Item) -> String {
+pub fn method_en(it: &Resource) -> String {
     match it.method.as_str() {
         "simctl-delete" => format!("xcrun simctl delete {}", it.key),
         "simctl-runtime-delete" => format!("xcrun simctl runtime delete {}", it.key),
@@ -880,7 +880,7 @@ pub fn method_en(it: &Item) -> String {
 }
 
 /// Plain-language account of one item from the last scan.
-pub fn explain_item(it: &Item) -> String {
+pub fn explain_item(it: &Resource) -> String {
     let mut s = String::new();
     let mut line = |x: String| {
         s.push_str(&x);
@@ -935,7 +935,7 @@ pub fn explain_item(it: &Item) -> String {
 }
 
 /// What removing `it` deletes, how, and what it costs. Every confirmation shows this.
-pub fn item_summary(it: &Item) -> String {
+pub fn item_summary(it: &Resource) -> String {
     let mut out = Vec::new();
     out.push(format!(
         "Deletes {} {}{} ({}).",
@@ -959,7 +959,7 @@ pub fn item_summary(it: &Item) -> String {
 
 /// Where each part of an item would go in the Trash, under names that aren't taken. It is
 /// logged before anything moves, so a removal cut off in the middle can be put back.
-pub fn trash_plan(cfg: &Config, it: &Item) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+pub fn trash_plan(cfg: &Config, it: &Resource) -> Result<Vec<(PathBuf, PathBuf)>, String> {
     if it.method != "trash" {
         return Ok(vec![]);
     }
@@ -988,7 +988,7 @@ fn to_trash(from: &Path, to: &Path) -> Result<(), String> {
 
 /// Run the removal for an item that passed the recheck. `plan` is from `trash_plan`.
 /// Returns (from, to) for each thing moved to the Trash.
-pub fn remove_one(cfg: &Config, it: &Item, plan: &[(PathBuf, PathBuf)]) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+pub fn remove_one(cfg: &Config, it: &Resource, plan: &[(PathBuf, PathBuf)]) -> Result<Vec<(PathBuf, PathBuf)>, String> {
     match it.method.as_str() {
         "simctl-delete" | "simctl-runtime-delete" => {
             let cmd = cfg.simctl.as_ref().ok_or("simctl isn't available")?;

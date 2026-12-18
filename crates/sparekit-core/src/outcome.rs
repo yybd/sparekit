@@ -9,7 +9,7 @@
 //! - `review`: nothing is using it and nothing is unknown, but removing it isn't
 //!   sparekit's call: a finished package, a locked worktree, a cache its own tool cleans.
 
-use crate::model::{Fact, Item, Worktree};
+use crate::model::{Fact, Resource, Worktree};
 
 /// Why something stays, in one word: the page has one line for each, with what would free
 /// it. The first that holds is the reason given, from what moves last to what passes by itself.
@@ -52,7 +52,7 @@ fn first(reasons: &[&str]) -> Option<String> {
 }
 
 /// The outcome of an item, why it stays and for how long.
-pub fn mark_item(i: &mut Item) {
+pub fn mark_item(i: &mut Resource) {
     i.outcome = of_item(i).into();
     if i.removable {
         (i.stays, i.ready_in_days) = (None, None);
@@ -112,7 +112,7 @@ pub(crate) fn missing(code: &str) -> bool {
         || matches!(code, "evidence_unread" | "wt_session_unread" | "wt_ignored_unlisted" | "wt_build_unreadable" | "hf_layout" | "rust_no_default" | "no_rustup" | "no_trash")
 }
 
-pub fn of_item(i: &Item) -> &'static str {
+pub fn of_item(i: &Resource) -> &'static str {
     if i.removable {
         return "candidate";
     }
@@ -145,13 +145,13 @@ mod tests {
     use super::*;
     use crate::model::Hold;
 
-    fn item(codes: &[&str]) -> Item {
-        Item { blockers: codes.iter().map(|c| Fact::new(c, &[])).collect(), ..Default::default() }
+    fn item(codes: &[&str]) -> Resource {
+        Resource { blockers: codes.iter().map(|c| Fact::new(c, &[])).collect(), ..Default::default() }
     }
 
     #[test]
     fn in_use_wins_over_unknown_and_unknown_over_review() {
-        assert_eq!(of_item(&Item { removable: true, ..Default::default() }), "candidate");
+        assert_eq!(of_item(&Resource { removable: true, ..Default::default() }), "candidate");
         assert_eq!(of_item(&item(&["procs_unknown_repo", "procs_in_repo"])), "protected");
         assert_eq!(of_item(&item(&["release_files", "open_unknown"])), "missing");
         assert_eq!(of_item(&item(&["release_files"])), "review");
@@ -172,7 +172,7 @@ mod tests {
     fn the_day_it_can_go_is_said_only_when_nothing_else_keeps_it() {
         let recent = |d: &str, l: &str| Fact::new("repo_recent", &[("days", d.into()), ("limit", l.into())]);
         let mark = |b: Vec<Fact>| {
-            let mut i = Item { blockers: b, ..Default::default() };
+            let mut i = Resource { blockers: b, ..Default::default() };
             mark_item(&mut i);
             (i.stays.unwrap(), i.ready_in_days)
         };

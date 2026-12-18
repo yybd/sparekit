@@ -1,7 +1,7 @@
 //! The worktree's declaration, in the format of every provider: its kind, the questions
 //! asked of it, and the facts that answer each.
 //!
-//! A worktree is an `Item` like every resource, with its git in its part. This provider runs
+//! A worktree is a `Resource` like every resource, with its git in its part. This provider runs
 //! first: it finds every worktree under the scan's folders (`discover`), judges each
 //! (`classify`) and measures it, and leaves them in `Look::worktrees` for the providers that
 //! need them. Its removal is the method `worktree`, the core's transaction in `remove.rs`, as

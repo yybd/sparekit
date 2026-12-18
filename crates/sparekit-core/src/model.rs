@@ -15,7 +15,7 @@ pub struct Proc {
     pub kind: String,
 }
 
-/// What only an agent's session has. The rest is its `Item`'s, of kind `proc-session`.
+/// What only an agent's session has. The rest is its `Resource`'s, of kind `proc-session`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct SessionParts {
     pub agent: String,
@@ -33,9 +33,9 @@ pub struct SessionParts {
     pub quiet_secs: Option<u64>,
 }
 
-/// A running agent session is a resource: an `Item` of kind `proc-session`, with its parts.
+/// A running agent session is a resource: a `Resource` of kind `proc-session`, with its parts.
 /// Only a person can stop it, in the app or on the page: no agent and no command can.
-pub type AgentSession = Item;
+pub type AgentSession = Resource;
 
 /// One agent, app or session with a claim on a folder.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -90,7 +90,7 @@ pub struct Part {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
-/// What only a worktree has: its git and its sessions. The rest is its `Item`'s.
+/// What only a worktree has: its git and its sessions. The rest is its `Resource`'s.
 pub struct WorktreeParts {
     /// The main worktree of the repo this one belongs to.
     pub repo: PathBuf,
@@ -151,8 +151,8 @@ pub struct WorktreeParts {
     /// What's worth knowing even when it is removable.
     pub notes: Vec<String>,
 }
-/// A worktree is a resource like any other: an `Item` of kind `worktree`, with its parts.
-pub type Worktree = Item;
+/// A worktree is a resource like any other: a `Resource` of kind `worktree`, with its parts.
+pub type Worktree = Resource;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Totals {
@@ -190,10 +190,10 @@ pub struct ScanReport {
     pub worktrees: Vec<Worktree>,
     /// Simulators, emulators, their images and runtimes, and VMs.
     #[serde(default)]
-    pub items: Vec<Item>,
+    pub items: Vec<Resource>,
     /// Forgotten processes. Not disk space, so outside the totals.
     #[serde(default)]
-    pub processes: Vec<Item>,
+    pub processes: Vec<Resource>,
     /// Agent sessions that are running, with the memory each holds. Shown, never stopped.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sessions: Vec<AgentSession>,
@@ -323,7 +323,7 @@ pub struct ClaimScope {
     pub unread: usize,
 }
 
-impl Item {
+impl Resource {
     /// Why it is kept, in English.
     pub fn why(&self) -> Vec<String> {
         self.blockers.iter().map(crate::items::fact_en).collect()
@@ -356,7 +356,7 @@ impl Fact {
 /// One resource, whatever its kind: a folder, a simulator, a process, a worktree, a session.
 /// What every kind has is here; what only one has is in its parts.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Item {
+pub struct Resource {
     /// Every question its kind's action asks before it may go, each with its source's state
     /// and what it found. It may go only when all were read and found nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -473,7 +473,7 @@ impl Source {
     }
 }
 
-impl Item {
+impl Resource {
     /// A worktree's own parts. Every worktree is made with them (`classify`): asking another
     /// kind for them is a bug, and stops the program before anything is removed.
     pub fn wt(&self) -> &WorktreeParts {
@@ -483,8 +483,8 @@ impl Item {
         self.worktree.as_deref_mut().expect("only a worktree has a worktree's parts")
     }
     /// A worktree with these parts and nothing else known about it yet.
-    pub fn new_worktree(parts: WorktreeParts) -> Item {
-        Item { kind: "worktree".into(), method: Method::Worktree, worktree: Some(Box::new(parts)), ..Default::default() }
+    pub fn new_worktree(parts: WorktreeParts) -> Resource {
+        Resource { kind: "worktree".into(), method: Method::Worktree, worktree: Some(Box::new(parts)), ..Default::default() }
     }
     /// An agent session's own parts, as `wt` is a worktree's.
     pub fn ses(&self) -> &SessionParts {
@@ -499,7 +499,7 @@ impl Item {
     }
 
     /// The thing the scan showed, not only something with its id.
-    pub fn same(&self, old: &Item) -> bool {
+    pub fn same(&self, old: &Resource) -> bool {
         self.id == old.id && self.kind == old.kind && self.key == old.key && self.path == old.path
     }
 }
@@ -570,6 +570,6 @@ mod method_tests {
             assert_eq!(serde_json::from_str::<Method>(&text).unwrap(), m);
         }
         assert!(serde_json::from_str::<Method>("\"shell\"").is_err());
-        assert!(serde_json::from_str::<Item>(r#"{"id":"a","kind":"k","name":"n","key":"k","method":"rm"}"#).is_err());
+        assert!(serde_json::from_str::<Resource>(r#"{"id":"a","kind":"k","name":"n","key":"k","method":"rm"}"#).is_err());
     }
 }

@@ -10,7 +10,7 @@
 
 use crate::config::Config;
 use crate::hosts::CwdProc;
-use crate::model::{Fact, Item};
+use crate::model::{Fact, Resource};
 use crate::util::id_for;
 use std::collections::HashSet;
 use std::fs;
@@ -100,7 +100,7 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
 };
 
 /// Every session folder under the configured temp folders: (item, folder to measure).
-pub fn discover(cfg: &Config, now: u64) -> Vec<(Item, Option<PathBuf>)> {
+pub fn discover(cfg: &Config, now: u64) -> Vec<(Resource, Option<PathBuf>)> {
     if !cfg.agent_temp_dirs.iter().any(|(_, d)| d.is_dir()) {
         return vec![];
     }
@@ -143,8 +143,8 @@ struct Look {
     unread: bool,
 }
 
-fn judge(cfg: &Config, now: u64, look: &Look, agent: &str, dir: &Path, name: &str, session: Option<&str>) -> Item {
-    let mut it = Item {
+fn judge(cfg: &Config, now: u64, look: &Look, agent: &str, dir: &Path, name: &str, session: Option<&str>) -> Resource {
+    let mut it = Resource {
         id: id_for(Path::new(&format!("{KIND}:{}", dir.display()))),
         kind: KIND.into(),
         name: format!("{agent} scratch folder {}", &name[..name.len().min(12)]),
@@ -187,7 +187,7 @@ fn judge(cfg: &Config, now: u64, look: &Look, agent: &str, dir: &Path, name: &st
 }
 
 /// The same folder judged again now, for `remove`.
-pub fn find(cfg: &Config, old: &Item) -> Option<Item> {
+pub fn find(cfg: &Config, old: &Resource) -> Option<Resource> {
     let mut it = discover(cfg, crate::util::now_secs()).into_iter().map(|(i, _)| i).find(|i| i.id == old.id)?;
     it.removable = it.blockers.is_empty();
     Some(it)

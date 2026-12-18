@@ -193,7 +193,7 @@ pub fn item_question(kind: &str, f: &Fact) -> String {
 
 /// The engine's own question for an item that has a place on disk: does a program have a
 /// file open in it now. Asked of every item its kind lets go, after the provider's look.
-pub fn ask_use(it: &mut crate::model::Item, open: &Result<Vec<crate::hosts::CwdProc>, String>) {
+pub fn ask_use(it: &mut crate::model::Resource, open: &Result<Vec<crate::hosts::CwdProc>, String>) {
     let removing = crate::provider::kind(&it.kind).is_some_and(|k| k.action != crate::provider::Action::Show);
     let Some(p) = it.path.clone().filter(|_| removing && it.method != crate::model::Method::None) else { return };
     if it.blockers.iter().any(|b| item_question(&it.kind, b) == "use") {
@@ -213,7 +213,7 @@ pub fn ask_use(it: &mut crate::model::Item, open: &Result<Vec<crate::hosts::CwdP
 
 /// The evidence set of an item: every question its kind's action and its provider ask,
 /// with where the answer came from and what it found.
-pub fn of_item(cfg: &crate::config::Config, it: &crate::model::Item, open: &Result<Vec<crate::hosts::CwdProc>, String>) -> Vec<Check> {
+pub fn of_item(cfg: &crate::config::Config, it: &crate::model::Resource, open: &Result<Vec<crate::hosts::CwdProc>, String>) -> Vec<Check> {
     let Some(kind) = crate::provider::kind(&it.kind) else {
         return vec![Check { q: "action".into(), state: "unread".into(), ..Default::default() }];
     };
@@ -251,7 +251,7 @@ pub fn of_item(cfg: &crate::config::Config, it: &crate::model::Item, open: &Resu
 }
 
 /// The set, and what it allows: an item stays when any question wasn't read or found something.
-pub fn settle_item(cfg: &crate::config::Config, it: &mut crate::model::Item, open: &Result<Vec<crate::hosts::CwdProc>, String>) {
+pub fn settle_item(cfg: &crate::config::Config, it: &mut crate::model::Resource, open: &Result<Vec<crate::hosts::CwdProc>, String>) {
     it.evidence = of_item(cfg, it, open);
     if it.removable && !allows(&it.evidence) {
         for c in it.evidence.iter().filter(|c| !c.clear() && c.found.is_empty()) {
@@ -280,7 +280,7 @@ pub fn item_en(c: &Check) -> String {
 }
 
 /// Both, for one item looked at again before it is removed.
-pub fn judge_item(cfg: &crate::config::Config, it: &mut crate::model::Item, open: &Result<Vec<crate::hosts::CwdProc>, String>) {
+pub fn judge_item(cfg: &crate::config::Config, it: &mut crate::model::Resource, open: &Result<Vec<crate::hosts::CwdProc>, String>) {
     ask_use(it, open);
     settle_item(cfg, it, open);
 }
@@ -312,8 +312,8 @@ mod tests {
         question(&Fact::new("something_new", &[]));
     }
 
-    fn trash_item(kind: &str, path: Option<&str>) -> crate::model::Item {
-        crate::model::Item {
+    fn trash_item(kind: &str, path: Option<&str>) -> crate::model::Resource {
+        crate::model::Resource {
             kind: kind.into(),
             name: "x".into(),
             path: path.map(std::path::PathBuf::from),

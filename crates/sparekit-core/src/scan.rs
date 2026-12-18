@@ -1,6 +1,6 @@
 use crate::classify::Ctx;
 use crate::config::Config;
-use crate::model::{Item, ScanReport, Totals, Worktree};
+use crate::model::{Resource, ScanReport, Totals, Worktree};
 use crate::size::Known;
 use crate::state::State;
 use crate::util::{canon, human, iso, now_secs, tilde};
@@ -50,15 +50,15 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     let prunable = dev.prunable;
     let mut other_notes = notes.clone();
     // Worktrees are listed apart, as the page and the CLI show them.
-    let (worktrees, items): (Vec<Item>, Vec<Item>) = std::mem::take(&mut dev.items).into_iter().partition(|i| i.kind == "worktree");
+    let (worktrees, items): (Vec<Resource>, Vec<Resource>) = std::mem::take(&mut dev.items).into_iter().partition(|i| i.kind == "worktree");
     let mut worktrees: Vec<Worktree> = worktrees;
     worktrees.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.path.cmp(&b.path)));
     dev.items = items;
     // Processes come from their provider with the rest, and are stopped, not removed: a list
     // of their own.
     let proc_scope = std::mem::take(&mut dev.processes);
-    let stops = |i: &Item| crate::provider::kind(&i.kind).is_some_and(|k| k.action == crate::provider::Action::Stop);
-    let (mut processes, items): (Vec<Item>, Vec<Item>) = std::mem::take(&mut dev.items).into_iter().partition(stops);
+    let stops = |i: &Resource| crate::provider::kind(&i.kind).is_some_and(|k| k.action == crate::provider::Action::Stop);
+    let (mut processes, items): (Vec<Resource>, Vec<Resource>) = std::mem::take(&mut dev.items).into_iter().partition(stops);
     dev.items = items;
     processes.sort_by(|a, b| b.mem_bytes.cmp(&a.mem_bytes).then(a.name.cmp(&b.name)));
     // Who depends on each folder, by name. Shown, never decided by.

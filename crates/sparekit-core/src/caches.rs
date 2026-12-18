@@ -6,7 +6,7 @@ use crate::config::Config;
 use crate::discover::{walk, ROOT_DEPTH};
 use crate::git;
 use crate::hosts::CwdProc;
-use crate::model::{Fact, Item, Source};
+use crate::model::{Fact, Resource, Source};
 use crate::util::tilde;
 use crate::size::{is_build_dir, BUILD_DIRS};
 use crate::util::each;
@@ -21,8 +21,8 @@ fn f(code: &str) -> Fact {
     Fact::new(code, &[])
 }
 
-pub(crate) fn item(kind: &str, path: &Path) -> Item {
-    Item {
+pub(crate) fn item(kind: &str, path: &Path) -> Resource {
+    Resource {
         id: id_for(Path::new(&format!("{kind}:{}", path.display()))),
         kind: kind.into(),
         key: path.to_string_lossy().into_owned(),
@@ -157,7 +157,7 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
 };
 
 /// Everything this module finds: (item, folder to measure).
-pub fn discover(ctx: &Ctx, sources: &mut Vec<Source>) -> Vec<(Item, Option<PathBuf>)> {
+pub fn discover(ctx: &Ctx, sources: &mut Vec<Source>) -> Vec<(Resource, Option<PathBuf>)> {
     let cfg = ctx.cfg;
     let mut out = Vec::new();
     let say = |sources: &mut Vec<Source>, kind: &str, code: &str, args: &[(&str, String)], en: String| sources.push(Source::new("caches", kind, code, args, en));
@@ -215,7 +215,7 @@ fn repos(cfg: &Config) -> Vec<PathBuf> {
 }
 
 /// The item for this id as it is now, found without walking everything again.
-pub fn find(ctx: &Ctx, old: &Item) -> Option<Item> {
+pub fn find(ctx: &Ctx, old: &Resource) -> Option<Resource> {
     let p = old.path.as_ref()?;
     match old.kind.as_str() {
         "build-dir" => {
@@ -240,7 +240,7 @@ pub fn find(ctx: &Ctx, old: &Item) -> Option<Item> {
 
 // ---------- Xcode ----------
 
-fn derived_data(ctx: &Ctx, dir: &Path) -> Vec<(Item, Option<PathBuf>)> {
+fn derived_data(ctx: &Ctx, dir: &Path) -> Vec<(Resource, Option<PathBuf>)> {
     let mut out = Vec::new();
     for e in fs::read_dir(dir).into_iter().flatten().flatten() {
         let p = e.path();
@@ -286,7 +286,7 @@ fn workspace_path(plist: &Path) -> Option<String> {
     crate::platform::plist(plist, "WorkspacePath", "raw").map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-fn device_support(ctx: &Ctx, xcode: &Path) -> Vec<(Item, Option<PathBuf>)> {
+fn device_support(ctx: &Ctx, xcode: &Path) -> Vec<(Resource, Option<PathBuf>)> {
     let mut out = Vec::new();
     for platform in ["iOS", "watchOS", "tvOS", "visionOS", "xrOS"] {
         let dir = xcode.join(format!("{platform} DeviceSupport"));
@@ -355,7 +355,7 @@ fn repo_touched(repo: &Path) -> Option<u64> {
     newest_mtime([g.join("index"), g.join("HEAD"), g.join("logs/HEAD")].iter().map(PathBuf::as_path))
 }
 
-pub fn build_item(ctx: &Ctx, repo: &Path, dir: &Path) -> Item {
+pub fn build_item(ctx: &Ctx, repo: &Path, dir: &Path) -> Resource {
     let mut it = item("build-dir", dir);
     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let rel = dir.strip_prefix(repo).map(|r| r.to_string_lossy().into_owned()).unwrap_or(name.clone());
@@ -398,7 +398,7 @@ pub fn build_item(ctx: &Ctx, repo: &Path, dir: &Path) -> Item {
 }
 
 /// Only what git ignores and doesn't track is build output.
-pub(crate) fn build_output_checks(repo: &Path, rel: &str, it: &mut Item) {
+pub(crate) fn build_output_checks(repo: &Path, rel: &str, it: &mut Resource) {
     if !git::ok(repo, &["check-ignore", "-q", &format!("{rel}/")]) {
         it.blockers.push(f("not_ignored"));
     }
@@ -411,7 +411,7 @@ pub(crate) fn build_output_checks(repo: &Path, rel: &str, it: &mut Item) {
 
 // ---------- Package caches ----------
 
-fn cache_item(tool: &str, dir: &Path, cmd: &str) -> Item {
+fn cache_item(tool: &str, dir: &Path, cmd: &str) -> Resource {
     let mut it = item("cache", dir);
     it.name = tool.to_string();
     it.method = crate::model::Method::None;
@@ -427,7 +427,7 @@ fn cache_item(tool: &str, dir: &Path, cmd: &str) -> Item {
 }
 
 /// It goes to the Trash: possible only when there is one, on the same disk.
-pub(crate) fn trash(cfg: &Config, it: &mut Item) {
+pub(crate) fn trash(cfg: &Config, it: &mut Resource) {
     use std::os::unix::fs::MetadataExt;
     it.method = crate::model::Method::Trash;
     it.facts.push(f("trash_note"));

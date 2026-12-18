@@ -8,7 +8,7 @@
 
 use crate::util::{human, human_mem, tilde};
 use crate::words::{self, ltr, Words};
-use crate::{remove, remove_approved, stop, stop_approved, Config, Item, ScanReport, State, Worktree};
+use crate::{remove, remove_approved, stop, stop_approved, Config, Resource, ScanReport, State, Worktree};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
@@ -397,7 +397,7 @@ fn act(cfg: &Config, req: &Request, id: &str, token: Option<&str>) -> Result<Don
 fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], kept: usize) -> Question {
     let stop = req.verb == Verb::Stop;
     let mut total = 0;
-    let sessions: Vec<Item> = scan.sessions.to_vec();
+    let sessions: Vec<Resource> = scan.sessions.to_vec();
     // What can't be taken back comes first.
     let (mut now, mut wts, mut trash, mut ends) = (vec![], vec![], vec![], vec![]);
     for id in ok {
@@ -466,7 +466,7 @@ const NOTHING_LOST: &[&str] = &[
     "session_loses", "device_empty",
 ];
 
-fn item_row(w: &Words, i: &Item) -> Row {
+fn item_row(w: &Words, i: &Resource) -> Row {
     let size = i.mem_bytes.map(human_mem).or(i.size_bytes.map(human)).unwrap_or("?".into());
     let mut lines = vec![];
     if let Some(p) = i.path.as_deref().map(tilde).filter(|p| *p != i.name) {
@@ -580,7 +580,7 @@ pub(crate) mod tests {
     /// the user's own is marked.
     #[test]
     fn the_question_is_grouped_by_what_happens() {
-        let item = |id: &str, method: &str, loses: &str| Item {
+        let item = |id: &str, method: &str, loses: &str| Resource {
             id: id.into(),
             name: format!("thing {id}"),
             method: *crate::model::Method::ALL.iter().find(|m| **m == method).expect("a method"),
