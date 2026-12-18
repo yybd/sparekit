@@ -146,7 +146,7 @@ by settings), `skipped` (not needed: something else already keeps it) or `unread
 
 | What | Waits for |
 |---|---|
-| **An evidence set for every kind**, declared by its provider, over a floor of questions the engine sets for each way of removing | The owner's word |
+| **An action and an evidence set for every kind.** A provider declares for each kind what it offers: show only, remove (to the Trash, by the vendor's tool, or the worktree transaction) or stop. The engine sets a floor of questions for each action, and the provider may add to it, never take from it. Show only has no questions and nothing of it can be removed. Moving a kind from showing to removing is one line in a declaration, and needs the owner's word. The support matrix is built from the declarations | The owner's word |
 | Worktrees as a provider, and one structure for items and worktrees | The interface holding through the families above |
 | Docs for contributors and a support matrix built from the code | A first contributor |
 | A second platform | A machine that needs it |
