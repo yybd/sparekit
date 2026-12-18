@@ -20,7 +20,7 @@ impl CwdProc {
 /// The first process, sparekit's own aside, with something under `dir` open.
 pub fn using<'a>(open: &'a [CwdProc], dir: &Path) -> Option<&'a CwdProc> {
     let real = canon(dir);
-    open.iter().find(|p| (p.cwd.starts_with(dir) || p.cwd.starts_with(&real)) && !p.ours())
+    open.iter().find(|p| (crate::util::inside(&p.cwd, dir) || crate::util::inside(&p.cwd, &real)) && !p.ours())
 }
 
 #[derive(Clone, Debug)]

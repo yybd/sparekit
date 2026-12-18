@@ -169,7 +169,7 @@ fn worktree_touched(w: &Worktree) -> Option<u64> {
             }
             // A deleted file shows only in the folder it was in.
             let full = w.dir().join(p);
-            paths.extend(full.ancestors().take_while(|a| a.starts_with(w.dir())).find(|a| fs::symlink_metadata(a).is_ok()).map(Path::to_path_buf));
+            paths.extend(full.ancestors().take_while(|a| crate::util::inside(a, w.dir())).find(|a| fs::symlink_metadata(a).is_ok()).map(Path::to_path_buf));
         }
     }
     // A link counts by its own date, not by what it points at.

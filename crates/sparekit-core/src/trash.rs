@@ -52,7 +52,7 @@ pub fn look(dir: &Path) -> InTrash {
     let Ok(all) = items(dir) else { return InTrash::default() };
     let mut lock = SIZES.lock().unwrap();
     let sizes = lock.get_or_insert_default();
-    sizes.known.retain(|k, _| all.contains(k) || !k.0.starts_with(dir));
+    sizes.known.retain(|k, _| all.contains(k) || !crate::util::inside(&k.0, dir));
     let new: Vec<Key> = all.iter().filter(|k| !sizes.known.contains_key(*k)).cloned().collect();
     let out = InTrash {
         bytes: Some(all.iter().filter_map(|k| sizes.known.get(k)).sum()),

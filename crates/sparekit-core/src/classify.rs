@@ -127,7 +127,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     match &ctx.procs {
         Ok(procs) => {
             let me = std::process::id() as i32;
-            for pr in procs.iter().filter(|pr| pr.cwd.starts_with(p) && pr.pid != me) {
+            for pr in procs.iter().filter(|pr| crate::util::inside(&pr.cwd, p) && pr.pid != me) {
                 if !w.wt().in_use.iter().any(|x| x.pid == pr.pid) {
                     let desktop = pr.command.starts_with("disclaim");
                     w.wt_mut().in_use.push(Proc {
@@ -147,7 +147,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     match &ctx.open {
         Ok(open) => {
             // Started from a folder in it, or holding a file of it open.
-            for pr in open.iter().filter(|pr| pr.cwd.starts_with(p) && !pr.ours()) {
+            for pr in open.iter().filter(|pr| crate::util::inside(&pr.cwd, p) && !pr.ours()) {
                 if !w.wt().in_use.iter().any(|x| x.pid == pr.pid) {
                     w.wt_mut().in_use.push(Proc {
                         pid: pr.pid,
@@ -162,7 +162,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     }
     // sparekit's own server stands where the agent that started it does: name the agent.
     w.wt_mut().in_use.sort_by_key(|x| x.command.starts_with("sparekit"));
-    for cp in ctx.hosts.claude_procs.iter().filter(|c| c.cwd.starts_with(p)) {
+    for cp in ctx.hosts.claude_procs.iter().filter(|c| crate::util::inside(&c.cwd, p)) {
         match w.wt_mut().in_use.iter_mut().find(|x| x.pid == cp.pid) {
             Some(x) => {
                 x.session = cp.name.clone();
@@ -221,7 +221,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
             ));
         }
     }
-    for th in ctx.hosts.threads.iter().filter(|t| t.cwd.starts_with(p)) {
+    for th in ctx.hosts.threads.iter().filter(|t| crate::util::inside(&t.cwd, p)) {
         covered = true;
         if lease.is_none() && sessions.is_empty() {
             w.wt_mut().source = th.agent.into();

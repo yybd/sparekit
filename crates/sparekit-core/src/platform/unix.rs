@@ -65,3 +65,13 @@ pub fn ask_to_end(pid: i32) {
     // SAFETY: sends a signal to a pid the caller checked.
     unsafe { libc::kill(pid, libc::SIGTERM) };
 }
+
+/// A resolved path is already in its one form here.
+pub fn one_form(p: PathBuf) -> PathBuf {
+    p
+}
+
+/// `p` is `dir` or inside it, folder by folder: spelling and case count.
+pub fn inside(p: &Path, dir: &Path) -> bool {
+    p.starts_with(dir)
+}

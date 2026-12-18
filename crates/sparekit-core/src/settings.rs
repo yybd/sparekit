@@ -267,7 +267,7 @@ pub fn kept<'a>(cfg: &'a Config, p: &Path) -> Option<&'a PathBuf> {
         return None;
     }
     let real = crate::util::canon(p);
-    cfg.keep.iter().find(|k| [p, &real].iter().any(|p| p.starts_with(k) || k.starts_with(p)))
+    cfg.keep.iter().find(|k| [p, &real].iter().any(|p| crate::util::inside(p, k) || crate::util::inside(k, p)))
 }
 
 /// The same for everything that goes with an item.

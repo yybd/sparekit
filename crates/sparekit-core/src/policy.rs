@@ -136,7 +136,7 @@ pub fn chosen<'a>(p: &Policy, offered: impl Iterator<Item = &'a Resource>, now: 
     let old = now.saturating_sub(p.older_than_days as u64 * 86_400);
     let mut v: Vec<&Resource> = offered
         .filter(|i| i.removable && p.kinds.contains(&i.kind))
-        .filter(|i| i.path.as_deref().is_some_and(|d| p.roots.iter().any(|r| crate::util::canon(d).starts_with(r))))
+        .filter(|i| i.path.as_deref().is_some_and(|d| p.roots.iter().any(|r| crate::util::inside(&crate::util::canon(d), r))))
         // Not known to be old is not old.
         .filter(|i| i.last_used.is_some_and(|t| t <= old))
         .collect();
@@ -152,7 +152,7 @@ pub fn run(cfg: &Config, path: &Path, owner: u32, dry_run: bool) -> Result<Run, 
     let mut look = Config { caches: true, ai: true, measure_size: true, ..cfg.clone() };
     // Never less than the user's own rules.
     look.at_least_days(p.older_than_days);
-    look.agent_temp_dirs.retain(|(_, d)| p.roots.iter().any(|r| crate::util::canon(d).starts_with(r)));
+    look.agent_temp_dirs.retain(|(_, d)| p.roots.iter().any(|r| crate::util::inside(&crate::util::canon(d), r)));
     let report = crate::scan::scan(&look, &p.roots)?;
     let via = format!("policy:{}", p.hash);
     let mut out = Run { policy: p.clone(), dry_run, removed: vec![], over_cap: vec![], refused: vec![], freed_bytes: 0 };

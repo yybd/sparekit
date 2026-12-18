@@ -308,7 +308,7 @@ fn claudes(ctx: &Ctx, dir: &Path) -> Vec<Resource> {
             let mut it = item("claude-version", p, format!("Claude Code {n}"));
             match &current {
                 None => it.blockers.push(Fact::new("version_unclear", &[("tool", "Claude Code".into())])),
-                Some(c) if c.starts_with(crate::util::canon(p)) => {
+                Some(c) if crate::util::inside(c, &crate::util::canon(p)) => {
                     it.blockers.push(Fact::new("version_default", &[("tool", "Claude Code".into())]))
                 }
                 _ if Some(n) == top.as_ref() => it.blockers.push(f("version_newest")),

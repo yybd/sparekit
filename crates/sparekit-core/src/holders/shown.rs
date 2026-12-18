@@ -118,7 +118,7 @@ fn days_ago(secs: u64) -> u64 {
 pub fn of(ctx: &Ctx, owners: &Owners, dir: &Path) -> Vec<Holder> {
     let mut out: Vec<Holder> = Vec::new();
     let me = std::process::id() as i32;
-    for c in ctx.hosts.claude_procs.iter().filter(|c| c.cwd.starts_with(dir)) {
+    for c in ctx.hosts.claude_procs.iter().filter(|c| crate::util::inside(&c.cwd, dir)) {
         out.push(Holder {
             who: "Claude Code".into(),
             what: "session".into(),
@@ -130,7 +130,7 @@ pub fn of(ctx: &Ctx, owners: &Owners, dir: &Path) -> Vec<Holder> {
         });
     }
     if let Ok(procs) = &ctx.procs {
-        for p in procs.iter().filter(|p| p.cwd.starts_with(dir) && p.pid != me) {
+        for p in procs.iter().filter(|p| crate::util::inside(&p.cwd, dir) && p.pid != me) {
             if out.iter().any(|h| h.pid == Some(p.pid)) {
                 continue;
             }
@@ -146,7 +146,7 @@ pub fn of(ctx: &Ctx, owners: &Owners, dir: &Path) -> Vec<Holder> {
             });
         }
     }
-    for (path, lease) in ctx.hosts.leases.iter().filter(|(path, _)| path.starts_with(dir)) {
+    for (path, lease) in ctx.hosts.leases.iter().filter(|(path, _)| crate::util::inside(path, dir)) {
         let _ = path;
         let Some(s) = &lease.session else { continue };
         let days = s.last_activity_ms.map(|ms| days_ago(ms / 1000));
@@ -160,7 +160,7 @@ pub fn of(ctx: &Ctx, owners: &Owners, dir: &Path) -> Vec<Holder> {
             more: 0,
         });
     }
-    for th in ctx.hosts.threads.iter().filter(|t| t.cwd.starts_with(dir)) {
+    for th in ctx.hosts.threads.iter().filter(|t| crate::util::inside(&t.cwd, dir)) {
         let days = th.updated_secs.map(days_ago);
         out.push(Holder {
             who: crate::holders::name(th.agent).into(),

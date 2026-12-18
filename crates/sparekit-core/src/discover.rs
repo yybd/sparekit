@@ -87,8 +87,8 @@ pub fn discover(cfg: &Config, roots: &[PathBuf]) -> (Vec<Found>, Vec<String>, us
             }
             let path = canon(&e.path);
             seen_paths.insert(path.clone());
-            let agent = agents.iter().find(|(_, d)| path.starts_with(d));
-            let wanted = roots.iter().any(|r| path.starts_with(r))
+            let agent = agents.iter().find(|(_, d)| crate::util::inside(&path, d));
+            let wanted = roots.iter().any(|r| crate::util::inside(&path, r))
                 || agent.is_some()
                 || agent_set.contains(&path);
             if !wanted {
@@ -96,7 +96,7 @@ pub fn discover(cfg: &Config, roots: &[PathBuf]) -> (Vec<Found>, Vec<String>, us
             }
             let source = match agent {
                 Some((name, _)) => name.clone(),
-                None if path.to_string_lossy().contains("/.claude/worktrees/") => "claude".into(),
+                None if crate::util::passes(&path, &[".claude", "worktrees"]) => "claude".into(),
                 None => "git".into(),
             };
             found.push(Found {
@@ -154,7 +154,7 @@ pub fn find_one(path: &Path) -> Result<Found, String> {
         .skip(1)
         .find(|e| canon(&e.path) == path)
         .ok_or("git no longer lists it as a worktree")?;
-    let source = if path.to_string_lossy().contains("/.claude/worktrees/") {
+    let source = if crate::util::passes(&path, &[".claude", "worktrees"]) {
         "claude"
     } else {
         "git"

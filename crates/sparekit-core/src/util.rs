@@ -174,9 +174,24 @@ pub fn tilde(p: &Path) -> String {
     }
 }
 
-/// Canonical form, or the path as given when it can't be resolved.
+/// The one form a path is compared in: resolved, or as given when it can't be. Every path
+/// that comes from outside (git, a process, an agent's record, the settings) passes through
+/// here before it is compared with another.
 pub fn canon(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+    crate::platform::one_form(std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()))
+}
+
+/// Is `p` the folder `dir`, or inside it? Asked of paths in one form (`canon`). Never
+/// compare paths as text, or with `starts_with` directly: on some systems two spellings
+/// name one folder, and a missed match makes a folder in use look free.
+pub fn inside(p: &Path, dir: &Path) -> bool {
+    crate::platform::inside(p, dir)
+}
+
+/// Does the path pass through these folders, one right after the other?
+pub fn passes(p: &Path, names: &[&str]) -> bool {
+    let parts: Vec<_> = p.components().map(|c| c.as_os_str()).collect();
+    parts.windows(names.len()).any(|w| w.iter().zip(names).all(|(a, b)| *a == std::ffi::OsStr::new(b)))
 }
 
 /// This computer and this user, as a number that says nothing else about them. A scan is
@@ -206,6 +221,18 @@ pub fn id_for(p: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_path_is_inside_a_folder_by_its_folders_not_its_letters() {
+        use super::{inside, passes};
+        use std::path::Path;
+        let p = Path::new("/w/repo/.claude/worktrees/a");
+        assert!(inside(p, Path::new("/w/repo")) && inside(p, p));
+        assert!(!inside(Path::new("/w/repo-2"), Path::new("/w/repo")), "a longer name is another folder");
+        assert!(passes(p, &[".claude", "worktrees"]));
+        assert!(!passes(Path::new("/w/x.claude/worktrees/a"), &[".claude", "worktrees"]));
+        assert!(!passes(Path::new("/w/.claude/x/worktrees"), &[".claude", "worktrees"]));
+    }
+
     #[test]
     fn a_command_that_never_ends_is_given_up_on() {
         use std::process::Command;

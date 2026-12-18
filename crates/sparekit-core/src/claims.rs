@@ -94,7 +94,7 @@ impl Claims {
     /// holds one. Or a claim that couldn't be read, which may say any of these.
     pub fn on(&self, p: &Path) -> Option<Fact> {
         let real = canon(p);
-        let hit = self.list.iter().find(|(_, a, b)| [a, b].iter().any(|c| [p, &real].iter().any(|p| p.starts_with(c) || c.starts_with(p))));
+        let hit = self.list.iter().find(|(_, a, b)| [a, b].iter().any(|c| [p, &real].iter().any(|p| crate::util::inside(p, c) || crate::util::inside(c, p))));
         hit.map(|(by, _, written)| Fact::new("claimed", &[("by", by.clone()), ("path", tilde(written))])).or_else(|| self.unread.first().cloned())
     }
 

@@ -231,7 +231,7 @@ fn links_into(dir: &Path, store: &Path, depth: u32, found: &mut impl FnMut(PathB
         let Ok(t) = e.file_type() else { continue };
         if t.is_symlink() {
             if let Ok(to) = fs::canonicalize(e.path()) {
-                if to.starts_with(store) && to.is_file() {
+                if crate::util::inside(&to, store) && to.is_file() {
                     found(to);
                 }
             }
