@@ -138,7 +138,7 @@ fn build_folder_of_a_repo_worked_on_recently_is_kept() {
     assert!(!it.removable);
     assert_eq!(codes(it), ["repo_recent"]);
     assert!(it.size_bytes.unwrap_or(0) > 0, "listed with its size");
-    assert_eq!(s.scope.devices.caches.repos_recent, 1);
+    assert_eq!(s.scope.sources.iter().find(|x| x.code == "s_build").expect("the build folders source").args["r"], "1");
     let rep = remove(&fx.cfg, std::slice::from_ref(&it.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "refused");
     assert!(r.join("node_modules/pkg/index.js").is_file());
@@ -320,7 +320,7 @@ fn small_build_folders_are_not_listed() {
     fx.age_repo(&r);
     let s = fx.scan();
     assert!(!s.items.iter().any(|i| i.kind == "build-dir"));
-    assert_eq!(s.scope.devices.caches.repos_checked, 1);
+    assert_eq!(s.scope.sources.iter().find(|x| x.code == "s_build").expect("the build folders source").args["n"], "1");
 }
 
 fn derived(fx: &Fx, name: &str, workspace: &Path) -> PathBuf {

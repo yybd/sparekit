@@ -6,7 +6,8 @@ use crate::config::Config;
 use crate::discover::{walk, ROOT_DEPTH};
 use crate::git;
 use crate::hosts::CwdProc;
-use crate::model::{AgentDir, CacheScope, Fact, Item};
+use crate::model::{Fact, Item, Source};
+use crate::util::tilde;
 use crate::size::{is_build_dir, BUILD_DIRS};
 use crate::util::each;
 use crate::util::{canon, id_for, newest_mtime};
@@ -102,39 +103,47 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     on: |cfg| cfg.caches,
     discover: |look| {
         let ctx = Ctx::new(look.cfg, look.now);
-        look.scope.caches.processes_checked = ctx.cwd.as_ref().ok().map(Vec::len);
-        if let Err(e) = &ctx.cwd {
-            look.notes.push(format!("Couldn't list running processes ({e}), so no build folder is marked removable."));
+        match &ctx.cwd {
+            Ok(p) => look.sources.push(Source::new("caches", "build-dir", "s_lsofBuild", &[("n", p.len().to_string())], format!("Processes working in a repo (lsof): {} checked", p.len()))),
+            Err(e) => {
+                look.sources.push(Source::new("caches", "build-dir", "s_psFail", &[], "Processes working in a repo (lsof): couldn't run".into()));
+                look.notes.push(format!("Couldn't list running processes ({e}), so no build folder is marked removable."));
+            }
         }
-        discover(&ctx, &mut look.scope.caches)
+        discover(&ctx, &mut look.sources)
     },
     find: |cfg, old| find(&Ctx::new(cfg, crate::util::now_secs()), old),
 };
 
 /// Everything this module finds: (item, folder to measure).
-pub fn discover(ctx: &Ctx, scope: &mut CacheScope) -> Vec<(Item, Option<PathBuf>)> {
+pub fn discover(ctx: &Ctx, sources: &mut Vec<Source>) -> Vec<(Item, Option<PathBuf>)> {
     let cfg = ctx.cfg;
     let mut out = Vec::new();
-    scope.state = "read".into();
-    scope.xcode_dir = cfg.xcode_dir.clone();
-    scope.xcode_found = cfg.xcode_dir.as_ref().is_some_and(|d| d.is_dir());
+    let say = |sources: &mut Vec<Source>, kind: &str, code: &str, args: &[(&str, String)], en: String| sources.push(Source::new("caches", kind, code, args, en));
+    match &cfg.xcode_dir {
+        Some(x) if x.is_dir() => say(sources, "xcode-derived", "s_xcode", &[("path", tilde(x))], format!("Xcode's DerivedData and device support files ({})", tilde(x))),
+        Some(x) => say(sources, "xcode-derived", "s_xcodeMissing", &[("path", tilde(x))], format!("Xcode's DerivedData ({}): not on this machine", tilde(x))),
+        None => {}
+    }
     if let Some(x) = cfg.xcode_dir.as_ref().filter(|d| d.is_dir()) {
         out.extend(derived_data(ctx, &x.join("DerivedData")));
         out.extend(device_support(ctx, x));
     }
-    scope.build_roots = cfg.build_roots.clone();
-    scope.build_stale_days = cfg.build_stale_days;
-    scope.worktree_build_days = cfg.worktree_build_days;
-    scope.min_build_bytes = cfg.min_build_bytes;
     let repos = repos(cfg);
-    scope.repos_checked = repos.len();
-    for repo in &repos {
-        // A repo worked on recently keeps its build folders (`build_item` says so), but they
-        // are listed with their size: they are often the largest thing on the disk.
-        if recent(ctx.now, repo_touched(repo), cfg.build_stale_days, "repo_recent").is_some() {
-            scope.repos_recent += 1;
-        }
-    }
+    // A repo worked on recently keeps its build folders (`build_item` says so), but they
+    // are listed with their size: they are often the largest thing on the disk.
+    let recent_repos = repos.iter().filter(|r| recent(ctx.now, repo_touched(r), cfg.build_stale_days, "repo_recent").is_some()).count();
+    let (mb, d) = (cfg.min_build_bytes / (1024 * 1024), cfg.build_stale_days);
+    say(
+        sources,
+        "build-dir",
+        "s_build",
+        &[("n", repos.len().to_string()), ("r", recent_repos.to_string()), ("mb", mb.to_string()), ("d", d.to_string())],
+        format!(
+            "Build folders (node_modules, target, .build…) of {mb} MB or more in {} repo(s) under the folders above; the {recent_repos} worked on in the last {d} days keep theirs; kept too if a process works in the repo or git tracks anything in them",
+            repos.len()
+        ),
+    );
     let dirs = each(&repos, |repo| {
         let mut dirs = Vec::new();
         build_dirs(repo, BUILD_DEPTH, &mut dirs);
@@ -142,9 +151,10 @@ pub fn discover(ctx: &Ctx, scope: &mut CacheScope) -> Vec<(Item, Option<PathBuf>
     });
     let dirs: Vec<(&PathBuf, PathBuf)> = repos.iter().zip(dirs).flat_map(|(r, d)| d.into_iter().map(move |d| (r, d))).collect();
     out.extend(each(&dirs, |(repo, d)| (build_item(ctx, repo, d), Some(d.clone()))));
-    out.extend(crate::tools::discover(ctx, &repos, scope));
+    out.extend(crate::tools::discover(ctx, &repos, sources));
     for (tool, dir, cmd) in &cfg.cache_dirs {
-        scope.cache_dirs.push(AgentDir { name: tool.clone(), path: dir.clone(), found: dir.is_dir() });
+        let (code, state) = if dir.is_dir() { ("s_cache", "measured, never removed") } else { ("s_cacheMissing", "not on this machine") };
+        say(sources, "cache", code, &[("name", tool.clone()), ("path", tilde(dir))], format!("{tool} cache ({}): {state}", tilde(dir)));
         if dir.is_dir() {
             out.push((cache_item(tool, dir, cmd), Some(dir.clone())));
         }
@@ -181,8 +191,7 @@ pub fn find(ctx: &Ctx, old: &Item) -> Option<Item> {
         }
         // Whether a project needs a version is read again from every repo.
         "android-ndk" | "playwright-browser" | "rust-toolchain" | "gradle-dist" | "android-sdk-part" | "node-version" | "claude-version" => {
-            let mut scope = CacheScope::default();
-            crate::tools::discover(ctx, &repos(ctx.cfg), &mut scope).into_iter().map(|(i, _)| i).find(|i| i.id == old.id)
+            crate::tools::discover(ctx, &repos(ctx.cfg), &mut vec![]).into_iter().map(|(i, _)| i).find(|i| i.id == old.id)
         }
         _ => None,
     }

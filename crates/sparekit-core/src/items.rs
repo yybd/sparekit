@@ -10,7 +10,7 @@
 //!   holds every image, container and volume, and no outside look can tell what matters.
 
 use crate::config::Config;
-use crate::model::{AgentDir, DeviceScope, Fact, Item};
+use crate::model::{Fact, Item, Source};
 use crate::scan::frees_en;
 use crate::size::{measure, measure_all, Known, Tree};
 use crate::util::{human, id_for, newest_mtime, now_secs, parse_iso, pid_alive, processes, tilde};
@@ -22,7 +22,7 @@ use std::process::Command;
 
 pub struct Found {
     pub items: Vec<Item>,
-    pub scope: DeviceScope,
+    pub sources: Vec<Source>,
     pub notes: Vec<String>,
 }
 
@@ -58,7 +58,7 @@ pub fn discover(cfg: &Config, known: &Known, worktrees: &[crate::model::Worktree
     let mut look = crate::provider::Look::new(cfg, worktrees);
     let found = crate::provider::discover_all(&mut look);
     let procs = look.procs.clone();
-    finish(cfg, known, found, look.scope, look.notes, &procs)
+    finish(cfg, known, found, look.sources, look.notes, &procs)
 }
 
 /// Simulators, emulators, the images and runtimes they boot from, and VMs.
@@ -82,33 +82,44 @@ pub const DEVICES: crate::provider::Provider = crate::provider::Provider {
 
 fn devices(look: &mut crate::provider::Look) -> crate::provider::Found {
     let cfg = look.cfg;
-    let (scope, notes) = (&mut look.scope, &mut look.notes);
+    let (sources, notes) = (&mut look.sources, &mut look.notes);
+    let mut say = |kind: &str, code: &str, args: &[(&str, String)], en: String| sources.push(Source::new("devices", kind, code, args, en));
     let mut found: Vec<(Item, Option<PathBuf>)> = Vec::new();
     let ctx = Ctx {
         cfg,
         now: now_secs(),
         procs: if cfg.check_processes { processes() } else { Ok(vec![]) },
     };
-    scope.ps_checked = ctx.procs.as_ref().ok().map(Vec::len);
-
     match &cfg.simctl {
-        None => {}
+        None => say("sim-device", "s_simctl_off", &[], "iOS simulators: not on this machine".into()),
         Some(cmd) => match simulators(&ctx, cmd) {
             Ok(v) => {
-                scope.simctl = "read".into();
+                say("sim-device", "s_simctl_read", &[], "iOS simulators and runtimes (xcrun simctl)".into());
                 found.extend(v);
             }
             Err(e) => {
-                scope.simctl = "unavailable".into();
+                say("sim-device", "s_simctl_unavailable", &[], "iOS simulators and runtimes (xcrun simctl): couldn't read".into());
                 notes.push(format!("Couldn't read the iOS simulators ({e})."));
             }
         },
     }
-
-    scope.avd_home = cfg.avd_home.clone();
-    scope.avd_home_found = cfg.avd_home.as_ref().is_some_and(|d| d.is_dir());
-    scope.android_sdk = cfg.android_sdk.clone();
-    scope.android_sdk_found = cfg.android_sdk.as_ref().is_some_and(|d| d.is_dir());
+    let place = |p: &Path| if p.is_dir() { tilde(p) } else { format!("{}, not on this machine", tilde(p)) };
+    if let Some(d) = &cfg.avd_home {
+        let code = if d.is_dir() { "s_avd" } else { "s_avdMissing" };
+        say("android-avd", code, &[("path", tilde(d))], format!("Android emulators ({})", place(d)));
+    }
+    if let Some(d) = &cfg.android_sdk {
+        let code = if d.is_dir() { "s_sdk" } else { "s_sdkMissing" };
+        say("android-image", code, &[("path", tilde(d))], format!("Android system images ({}/system-images)", place(d)));
+    }
+    match &ctx.procs {
+        Ok(p) => say("android-avd", "s_ps", &[("n", p.len().to_string())], format!("Running processes, for emulators: {} checked", p.len())),
+        Err(_) => say("android-avd", "s_psFail", &[], "Running processes, for emulators: couldn't list".into()),
+    }
+    if cfg.device_days > 0 {
+        let d = cfg.device_days;
+        say("sim-device", "s_devRecent", &[("d", d.to_string())], format!("Simulators, emulators and runtimes used in the last {d} days are kept"));
+    }
     let avds = match &cfg.avd_home {
         Some(d) if d.is_dir() => read_avds(d),
         _ => vec![],
@@ -121,11 +132,8 @@ fn devices(look: &mut crate::provider::Look) -> crate::provider::Found {
     }
 
     for (tool, dir) in &cfg.vm_dirs {
-        scope.vm_dirs.push(AgentDir {
-            name: tool.clone(),
-            path: dir.clone(),
-            found: dir.is_dir(),
-        });
+        let (code, state) = if dir.is_dir() { ("s_vm", "measured, never removed") } else { ("s_vmMissing", "not on this machine") };
+        say("vm", code, &[("name", tool.clone()), ("path", tilde(dir))], format!("{tool} VM disks ({}): {state}", tilde(dir)));
         if dir.is_dir() {
             found.extend(vms(tool, dir));
         }
@@ -142,7 +150,7 @@ fn finish(
     cfg: &Config,
     known: &Known,
     mut found: Vec<(Item, Option<PathBuf>)>,
-    scope: DeviceScope,
+    sources: Vec<Source>,
     mut notes: Vec<String>,
     procs: &Result<Vec<(i32, String)>, String>,
 ) -> Found {
@@ -191,7 +199,7 @@ fn finish(
             "Couldn't list running processes ({e}), so no Android emulator is marked removable."
         ));
     }
-    Found { items, scope, notes }
+    Found { items, sources, notes }
 }
 
 /// The item with this id as it is now, without measuring sizes. For the recheck.

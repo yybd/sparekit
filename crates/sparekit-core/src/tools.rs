@@ -6,7 +6,7 @@
 //!   reports of a build that was shipped.
 
 use crate::caches::{recent, trash, Ctx};
-use crate::model::{AgentDir, CacheScope, Fact, Item};
+use crate::model::{Fact, Item, Source};
 use crate::size::is_build_dir;
 use crate::util::{each, id_for, newest_mtime, tilde};
 use serde_json::Value;
@@ -31,25 +31,32 @@ pub(crate) fn item(kind: &str, path: &Path, name: String) -> Item {
 }
 
 /// `repos` are the git repos under the scan's roots: what they ask for is kept.
-pub fn discover(ctx: &Ctx, repos: &[PathBuf], scope: &mut CacheScope) -> Vec<(Item, Option<PathBuf>)> {
+pub fn discover(ctx: &Ctx, repos: &[PathBuf], sources: &mut Vec<Source>) -> Vec<(Item, Option<PathBuf>)> {
     let cfg = ctx.cfg;
     let mut out = Vec::new();
-    let mut look = |name: &str, dir: Option<PathBuf>| {
+    let mut look = |name: &str, kind: &str, dir: Option<PathBuf>| {
         let dir = dir?;
         let found = dir.is_dir();
-        scope.tool_dirs.push(AgentDir { name: name.into(), path: dir.clone(), found });
+        let shown = crate::provider::kind(kind).is_some_and(|k| k.action == crate::provider::Action::Show);
+        let (code, state) = match (found, shown) {
+            (false, _) => ("s_toolMissing", "not on this machine"),
+            (true, true) => ("s_archives", "measured, never removed"),
+            (true, false) => ("s_tool", "versions no project needs"),
+        };
+        let en = format!("{name} ({}): {state}", tilde(&dir));
+        sources.push(Source::new("caches", kind, code, &[("name", name.into()), ("path", tilde(&dir))], en));
         found.then_some(dir)
     };
-    if let Some(d) = look("Android NDK", cfg.android_sdk.as_ref().map(|s| s.join("ndk"))) {
+    if let Some(d) = look("Android NDK", "android-ndk", cfg.android_sdk.as_ref().map(|s| s.join("ndk"))) {
         out.extend(ndks(ctx, &d, repos));
     }
-    if let Some(d) = look("Playwright", cfg.playwright_dir.clone()) {
+    if let Some(d) = look("Playwright", "playwright-browser", cfg.playwright_dir.clone()) {
         out.extend(browsers(ctx, &d));
     }
-    if let Some(d) = look("Rust", cfg.rustup_home.clone()) {
+    if let Some(d) = look("Rust", "rust-toolchain", cfg.rustup_home.clone()) {
         out.extend(toolchains(ctx, &d, repos));
     }
-    if let Some(d) = look("Xcode archives", cfg.xcode_dir.as_ref().map(|x| x.join("Archives"))) {
+    if let Some(d) = look("Xcode archives", "xcode-archive", cfg.xcode_dir.as_ref().map(|x| x.join("Archives"))) {
         out.extend(archives(&d));
     }
     out.extend(crate::versions::discover(ctx, repos, look));

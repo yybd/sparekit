@@ -75,7 +75,7 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     on: |cfg| cfg.ai && !cfg.agent_temp_dirs.is_empty(),
     discover: |look| {
         for (agent, dir) in &look.cfg.agent_temp_dirs {
-            look.scope.ai.dirs.push(crate::model::AgentDir { name: format!("{agent} scratch folders"), path: dir.clone(), found: dir.is_dir() });
+            look.sources.push(crate::ai::dir_source("agent-temp", KIND, &format!("{agent} scratch folders"), dir));
         }
         discover(look.cfg, look.now)
     },

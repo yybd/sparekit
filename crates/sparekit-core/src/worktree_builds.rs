@@ -34,7 +34,17 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     kinds: &[crate::provider::trash(KIND, &["use", "recent", "work"])],
     needs: &["worktrees"],
     on: |cfg| cfg.caches,
-    discover: |look| discover(look.cfg, look.worktrees).into_iter().map(|(i, p)| (i, Some(p))).collect(),
+    discover: |look| {
+        let (mb, d) = (look.cfg.min_build_bytes / (1024 * 1024), look.cfg.worktree_build_days);
+        look.sources.push(crate::model::Source::new(
+            "worktree-builds",
+            KIND,
+            "s_wtBuild",
+            &[("mb", mb.to_string()), ("d", d.to_string())],
+            format!("Build folders of {mb} MB or more inside the worktrees that stay: offered once nobody has worked there, and the session holding it has been quiet, for {d} days"),
+        ));
+        discover(look.cfg, look.worktrees).into_iter().map(|(i, p)| (i, Some(p))).collect()
+    },
     find,
 };
 

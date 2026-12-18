@@ -465,38 +465,14 @@ function sources(r) {
   if (s.claims && (s.claims.active || s.claims.expired || s.claims.unread)) out.push(t("s_claims", { path: tilde(s.claims.dir), n: s.claims.active, old: s.claims.expired }));
   return out.map(x => rich(x));
 }
-function devScope(r) { return r.scope && r.scope.devices; }
-function devOn(r) { const d = devScope(r); return d && d.simctl && (d.simctl !== "off" || d.avd_home || d.android_sdk || (d.vm_dirs || []).length); }
-function sourcesDev(r) {
-  const d = devScope(r);
-  if (!devOn(r)) return [rich(t("s_devOff"))];
-  const out = [t("s_simctl_" + d.simctl)];
-  if (d.avd_home) out.push(t(d.avd_home_found ? "s_avd" : "s_avdMissing", { path: tilde(d.avd_home) }));
-  if (d.android_sdk) out.push(t(d.android_sdk_found ? "s_sdk" : "s_sdkMissing", { path: tilde(d.android_sdk) }));
-  out.push(d.ps_checked == null ? t("s_psFail") : t("s_ps", { n: d.ps_checked }));
-  const dd = (r.rules || []).find(x => x.key === "device_days")?.value;
-  if (dd > 0) out.push(t("s_devRecent", { d: dd }));
-  return out.map(x => rich(x));
+// What each provider looked at, beside the items of its kinds. A tab with none wasn't looked at.
+const TAB_OFF = { dev: "s_devOff", build: "s_buildOff", ai: "s_aiOff", vm: "s_devOff" };
+function provided(r, tab) {
+  const v = ((r.scope && r.scope.sources) || []).filter(s => tabOf({ kind: s.kind }) === tab);
+  if (!v.length) return [rich(t(TAB_OFF[tab]))];
+  return v.map(s => rich(t(s.code, s.args || {})));
 }
-function sourcesBuild(r) {
-  const c = devScope(r) && devScope(r).caches;
-  if (!c || c.state !== "read") return [rich(t("s_buildOff"))];
-  const out = [];
-  if (c.xcode_dir) out.push(t(c.xcode_found ? "s_xcode" : "s_xcodeMissing", { path: tilde(c.xcode_dir) }));
-  out.push(t("s_build", { n: c.repos_checked, r: c.repos_recent || 0, mb: Math.round(c.min_build_bytes / 1048576), d: c.build_stale_days }));
-  if (c.worktree_build_days) out.push(t("s_wtBuild", { mb: Math.round(c.min_build_bytes / 1048576), d: c.worktree_build_days }));
-  out.push(c.processes_checked == null ? t("s_psFail") : t("s_lsofBuild", { n: c.processes_checked }));
-  for (const d of c.cache_dirs || []) out.push(t(d.found ? "s_cache" : "s_cacheMissing", { name: d.name, path: tilde(d.path) }));
-  for (const d of c.tool_dirs || []) out.push(t(!d.found ? "s_toolMissing" : d.name === "Xcode archives" ? "s_archives" : "s_tool", { name: d.name, path: tilde(d.path) }));
-  return out.map(x => rich(x));
-}
-function sourcesAi(r) {
-  const a = devScope(r) && devScope(r).ai;
-  if (!a || a.state !== "read") return [rich(t("s_aiOff"))];
-  const out = a.dirs.map(d => t(d.found ? "s_aiModels" : "s_aiMissing", { name: d.name, path: tilde(d.path) }));
-  if (itemsOf(r, "ai").some(i => i.kind === "ai-model")) out.push(t(a.open_files_checked ? "s_openFiles" : "s_openFilesFail"));
-  return out.map(x => rich(x));
-}
+const sourcesDev = r => provided(r, "dev"), sourcesBuild = r => provided(r, "build"), sourcesAi = r => provided(r, "ai");
 // Memory is counted in 1024s, as Activity Monitor and "24 GB of memory" do.
 const mem = n => n == null ? human(n) : human(n / 1.073741824);
 function procScope(r) { return r.scope && r.scope.processes; }
@@ -505,11 +481,7 @@ function sourcesProcs(r) {
   if (!p || p.state !== "read") return [rich(t("s_procsOff"))];
   return [t("s_procs", { n: p.checked }), t(p.network_checked ? "s_procsNet" : "s_procsNetFail"), t(p.services_checked ? "s_procsSvc" : "s_procsSvcFail")].map(x => rich(x));
 }
-function sourcesVm(r) {
-  const d = devScope(r);
-  if (!devOn(r)) return [rich(t("s_devOff"))];
-  return (d.vm_dirs || []).map(v => rich(t(v.found ? "s_vm" : "s_vmMissing", { name: v.name, path: tilde(v.path) })));
-}
+const sourcesVm = r => provided(r, "vm");
 function pageNotes(r) {
   if (!r.scope || !r.scope.roots || !r.scope.roots.length) return (r.notes || []).map(x => [x]);
   const out = [];

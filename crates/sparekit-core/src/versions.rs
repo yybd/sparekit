@@ -29,12 +29,12 @@ struct Asks {
     node: Vec<(String, String)>,
 }
 
-pub fn discover(ctx: &Ctx, repos: &[PathBuf], mut look: impl FnMut(&str, Option<PathBuf>) -> Option<PathBuf>) -> Vec<Item> {
+pub fn discover(ctx: &Ctx, repos: &[PathBuf], mut look: impl FnMut(&str, &str, Option<PathBuf>) -> Option<PathBuf>) -> Vec<Item> {
     let cfg = ctx.cfg;
-    let gradle = look("Gradle distributions", cfg.gradle_dists.clone());
-    let platforms = look("Android platforms", cfg.android_sdk.as_ref().map(|s| s.join("platforms")));
-    let tools = look("Android build tools", cfg.android_sdk.as_ref().map(|s| s.join("build-tools")));
-    let node: Vec<_> = cfg.node_dirs.iter().filter_map(|(t, d)| Some((t.clone(), look(t, Some(d.clone()))?))).collect();
+    let gradle = look("Gradle distributions", "gradle-dist", cfg.gradle_dists.clone());
+    let platforms = look("Android platforms", "android-sdk-part", cfg.android_sdk.as_ref().map(|s| s.join("platforms")));
+    let tools = look("Android build tools", "android-sdk-part", cfg.android_sdk.as_ref().map(|s| s.join("build-tools")));
+    let node: Vec<_> = cfg.node_dirs.iter().filter_map(|(t, d)| Some((t.clone(), look(t, "node-version", Some(d.clone()))?))).collect();
     let mut asks = Asks::default();
     if gradle.is_some() || platforms.is_some() || tools.is_some() || !node.is_empty() {
         let each_repo = crate::util::each(repos, |r| {
@@ -71,13 +71,13 @@ pub fn discover(ctx: &Ctx, repos: &[PathBuf], mut look: impl FnMut(&str, Option<
     for (tool, d) in node {
         out.extend(nodes(ctx, &tool, &d, &asks));
     }
-    if let Some(d) = look("Claude Code", cfg.claude_versions.clone()) {
+    if let Some(d) = look("Claude Code", "claude-version", cfg.claude_versions.clone()) {
         out.extend(claudes(ctx, &d));
     }
-    if let Some(d) = look("pyenv", cfg.pyenv_versions.clone()) {
+    if let Some(d) = look("pyenv", "python-version", cfg.pyenv_versions.clone()) {
         out.extend(subdirs(&d).into_iter().map(|(v, p)| shown("python-version", &p, format!("Python {v}"), "python_report_only")));
     }
-    if let Some(d) = look("iOS backups", cfg.ios_backups.clone()) {
+    if let Some(d) = look("iOS backups", "ios-backup", cfg.ios_backups.clone()) {
         out.extend(subdirs(&d).into_iter().map(|(n, p)| {
             let device = fs::read(p.join("Info.plist")).ok().and_then(|_| device_name(&p.join("Info.plist")));
             let mut it = shown("ios-backup", &p, device.unwrap_or(n), "backup_report_only");

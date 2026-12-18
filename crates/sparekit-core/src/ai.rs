@@ -8,7 +8,7 @@
 
 use crate::config::Config;
 use crate::hosts::{open_files, CwdProc};
-use crate::model::{AgentDir, AiScope, Fact, Item};
+use crate::model::{Fact, Item, Source};
 use crate::util::{canon, id_for};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -37,23 +37,23 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     needs: &[],
     on: |cfg| cfg.ai,
     discover: |look| {
-        let found = discover(look.cfg, look.now, &mut look.scope.ai);
-        if !look.scope.ai.open_files_checked && found.iter().any(|(i, _)| i.kind == "ai-model") {
+        let found = discover(look.cfg, look.now, &mut look.sources);
+        if look.sources.iter().any(|s| s.code == "s_openFilesFail") {
             look.notes.push("Couldn't check which files are open, so no AI model is marked removable.".into());
         }
         found
     },
-    find: |cfg, old| discover(cfg, crate::util::now_secs(), &mut Default::default()).into_iter().map(|(i, _)| i).find(|i| i.id == old.id),
+    find: |cfg, old| discover(cfg, crate::util::now_secs(), &mut vec![]).into_iter().map(|(i, _)| i).find(|i| i.id == old.id),
 };
 
-pub fn discover(cfg: &Config, now: u64, scope: &mut AiScope) -> Vec<(Item, Option<PathBuf>)> {
+pub fn discover(cfg: &Config, now: u64, sources: &mut Vec<Source>) -> Vec<(Item, Option<PathBuf>)> {
     let mut models: Vec<Item> = Vec::new();
-    let mut look = |name: &str, dir: &Path| {
-        scope.dirs.push(AgentDir { name: name.into(), path: dir.to_path_buf(), found: dir.is_dir() });
+    let look = |sources: &mut Vec<Source>, name: &str, kind: &str, dir: &Path| {
+        sources.push(dir_source("ai", kind, name, dir));
         dir.is_dir()
     };
     for (tool, dir) in &cfg.model_dirs {
-        if !look(tool, dir) {
+        if !look(sources, tool, "ai-model", dir) {
             continue;
         }
         match tool.as_str() {
@@ -65,7 +65,10 @@ pub fn discover(cfg: &Config, now: u64, scope: &mut AiScope) -> Vec<(Item, Optio
     let mut out = Vec::new();
     if !models.is_empty() {
         let open = if cfg.check_processes { open_files() } else { Ok(vec![]) };
-        scope.open_files_checked = open.is_ok();
+        sources.push(match open {
+            Ok(_) => Source::new("ai", "ai-model", "s_openFiles", &[], "Model files open in a program (lsof): checked".into()),
+            Err(_) => Source::new("ai", "ai-model", "s_openFilesFail", &[], "Model files open in a program (lsof): couldn't run".into()),
+        });
         for mut it in models {
             judge(cfg, now, &open, &mut it);
             let p = it.path.clone();
@@ -73,12 +76,17 @@ pub fn discover(cfg: &Config, now: u64, scope: &mut AiScope) -> Vec<(Item, Optio
         }
     }
     for (name, dir, what) in &cfg.ai_data {
-        if look(name, dir) {
+        if look(sources, name, "ai-data", dir) {
             out.push((shown(name, dir, what), Some(dir.clone())));
         }
     }
-    scope.state = "read".into();
     out
+}
+
+/// A folder of models or of an agent's data, looked in.
+pub(crate) fn dir_source(by: &str, kind: &str, name: &str, dir: &Path) -> Source {
+    let (code, state) = if dir.is_dir() { ("s_aiModels", "read") } else { ("s_aiMissing", "not on this machine") };
+    Source::new(by, kind, code, &[("name", name.into()), ("path", crate::util::tilde(dir))], format!("{name} models or data ({}): {state}", crate::util::tilde(dir)))
 }
 
 fn judge(cfg: &Config, now: u64, open: &Result<Vec<CwdProc>, String>, it: &mut Item) {

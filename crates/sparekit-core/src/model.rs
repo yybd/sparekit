@@ -250,7 +250,7 @@ pub struct Totals {
 }
 
 /// Raised whenever a reader of an older report would get a newer one wrong.
-pub const REPORT_VERSION: u32 = 3;
+pub const REPORT_VERSION: u32 = 4;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ScanReport {
@@ -361,9 +361,9 @@ pub struct Scope {
     /// Processes checked with lsof; None when lsof couldn't run.
     pub processes_checked: Option<usize>,
     pub recent_days: u32,
-    /// Where simulators, emulators and VMs were looked for.
+    /// What every provider looked at.
     #[serde(default)]
-    pub devices: DeviceScope,
+    pub sources: Vec<Source>,
     #[serde(default)]
     pub processes: ProcScope,
     #[serde(default)]
@@ -510,26 +510,6 @@ pub struct Item {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct DeviceScope {
-    /// read, unavailable (no simctl) or off.
-    pub simctl: String,
-    pub android_sdk: Option<PathBuf>,
-    pub android_sdk_found: bool,
-    pub avd_home: Option<PathBuf>,
-    pub avd_home_found: bool,
-    /// (tool, folder, found).
-    pub vm_dirs: Vec<AgentDir>,
-    /// Processes listed with ps to tell whether an emulator is running; None if ps failed.
-    pub ps_checked: Option<usize>,
-    /// Build output and caches.
-    #[serde(default)]
-    pub caches: CacheScope,
-    /// Local AI models and agents' data.
-    #[serde(default)]
-    pub ai: AiScope,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ProcScope {
     /// read, unreadable or off.
     pub state: String,
@@ -541,38 +521,25 @@ pub struct ProcScope {
     pub swap_used_bytes: u64,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct AiScope {
-    /// read or off.
-    pub state: String,
-    pub dirs: Vec<AgentDir>,
-    /// Whether lsof could say which model files are open.
-    pub open_files_checked: bool,
+/// One thing a provider looked at, said once for every surface: the page words it by
+/// `code` with `args`, the CLI and MCP by `en`. A new provider adds sources, not fields.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Source {
+    /// The provider that looked.
+    pub by: String,
+    /// The kind of item it is about: the page shows it beside those items.
+    pub kind: String,
+    pub code: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, String>,
+    pub en: String,
 }
 
-/// Where build output and caches were looked for.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct CacheScope {
-    /// read or off.
-    pub state: String,
-    pub xcode_dir: Option<PathBuf>,
-    pub xcode_found: bool,
-    pub build_roots: Vec<PathBuf>,
-    pub repos_checked: usize,
-    /// Repos worked on within `build_stale_days`: their build folders are listed as kept.
-    #[serde(default)]
-    pub repos_recent: usize,
-    pub build_stale_days: u32,
-    #[serde(default)]
-    pub worktree_build_days: u32,
-    pub min_build_bytes: u64,
-    pub cache_dirs: Vec<AgentDir>,
-    /// NDKs, Playwright, Rust and Xcode's archives.
-    #[serde(default)]
-    pub tool_dirs: Vec<AgentDir>,
-    /// Processes checked with lsof for build folders; None when lsof couldn't run.
-    #[serde(default)]
-    pub processes_checked: Option<usize>,
+impl Source {
+    pub fn new(by: &str, kind: &str, code: &str, args: &[(&str, String)], en: String) -> Self {
+        let args = args.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        Self { by: by.into(), kind: kind.into(), code: code.into(), args, en }
+    }
 }
 
 impl Item {

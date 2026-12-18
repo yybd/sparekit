@@ -288,7 +288,7 @@ fn simulator_shut_down_goes_with_simctl_delete_and_one_with_apps_is_the_users_to
     device(&fx, "UDID-1", "iPhone Test", "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Shutdown", &[]);
     device(&fx, "UDID-2", "iPhone Mine", "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Shutdown", &["MyApp", "Other"]);
     let r = fx.scan();
-    assert_eq!(r.scope.devices.simctl, "read");
+    assert!(r.scope.sources.iter().any(|s| s.by == "devices" && s.code == "s_simctl_read"), "{:?}", r.scope.sources);
     let mine = fx.item(&r, "sim-device", "UDID-2");
     assert_eq!(codes(&mine.blockers), ["device_yours"]);
     assert_eq!(mine.outcome, "review");
@@ -422,7 +422,7 @@ fn a_broken_simctl_is_reported_and_keeps_nothing_else_from_working() {
     let mut fx = fx();
     fx.cfg.simctl = Some(vec![fx.base.join("no-such-simctl").to_string_lossy().into_owned()]);
     let r = fx.scan();
-    assert_eq!(r.scope.devices.simctl, "unavailable");
+    assert!(r.scope.sources.iter().any(|s| s.by == "devices" && s.code == "s_simctl_unavailable"), "{:?}", r.scope.sources);
     assert!(r.notes.iter().any(|n| n.contains("iOS simulators")));
     assert!(r.items.iter().any(|i| i.kind == "android-avd"));
 }
@@ -433,7 +433,8 @@ fn devices_off_finds_none() {
     fx.cfg.devices = false;
     let r = fx.scan();
     assert!(r.items.is_empty());
-    assert_eq!(r.scope.devices.simctl, "off");
+    // A provider that is off looked at nothing, and says nothing.
+    assert!(!r.scope.sources.iter().any(|s| s.by == "devices"), "{:?}", r.scope.sources);
 }
 
 /// An `.ini` is a text file that can name any folder.

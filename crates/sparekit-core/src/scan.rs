@@ -196,88 +196,8 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             cfg.recent_days
         ));
     }
-    if cfg.devices {
-        let d = &dev.scope;
-        sources.push(match d.simctl.as_str() {
-            "read" => "iOS simulators and runtimes (xcrun simctl)".to_string(),
-            "unavailable" => "iOS simulators and runtimes (xcrun simctl): couldn't read".to_string(),
-            _ => "iOS simulators: not on this machine".to_string(),
-        });
-        let where_ = |p: &Option<PathBuf>, found: bool| match p {
-            Some(p) if found => tilde(p),
-            Some(p) => format!("{}, not on this machine", tilde(p)),
-            None => "not set".into(),
-        };
-        sources.push(format!("Android emulators ({})", where_(&d.avd_home, d.avd_home_found)));
-        sources.push(format!(
-            "Android system images ({}/system-images)",
-            where_(&d.android_sdk, d.android_sdk_found)
-        ));
-        for v in &d.vm_dirs {
-            sources.push(format!(
-                "{} VM disks ({}): {}",
-                v.name,
-                tilde(&v.path),
-                if v.found { "measured, never removed" } else { "not on this machine" }
-            ));
-        }
-        if cfg.device_days > 0 {
-            sources.push(format!(
-                "Simulators, emulators and runtimes used in the last {} days are kept",
-                cfg.device_days
-            ));
-        }
-    }
-
-    if cfg.caches {
-        let c = &dev.scope.caches;
-        sources.push(match &c.xcode_dir {
-            Some(x) if c.xcode_found => format!("Xcode's DerivedData and device support files ({})", tilde(x)),
-            Some(x) => format!("Xcode's DerivedData ({}): not on this machine", tilde(x)),
-            None => "Xcode's DerivedData: not set".into(),
-        });
-        sources.push(format!(
-            "Build folders (node_modules, target, .build…) of {} MB or more in {} repo(s) under the folders above; the {} worked on in the last {} days keep theirs; kept too if a process works in the repo or git tracks anything in them",
-            c.min_build_bytes / (1024 * 1024),
-            c.repos_checked,
-            c.repos_recent,
-            c.build_stale_days
-        ));
-        sources.push(format!(
-            "Build folders of {} MB or more inside the worktrees that stay: offered once nobody has worked there, and the session holding it has been quiet, for {} days",
-            c.min_build_bytes / (1024 * 1024),
-            c.worktree_build_days
-        ));
-        for d in &c.cache_dirs {
-            sources.push(format!(
-                "{} cache ({}): {}",
-                d.name,
-                tilde(&d.path),
-                if d.found { "measured, never removed" } else { "not on this machine" }
-            ));
-        }
-    }
-
-    if cfg.caches {
-        for d in &dev.scope.caches.tool_dirs {
-            sources.push(format!(
-                "{} ({}): {}",
-                d.name,
-                tilde(&d.path),
-                if !d.found { "not on this machine" } else if d.name == "Xcode archives" { "measured, never removed" } else { "versions no project needs" }
-            ));
-        }
-    }
-    if cfg.ai {
-        for d in &dev.scope.ai.dirs {
-            sources.push(format!(
-                "{} models or data ({}): {}",
-                d.name,
-                tilde(&d.path),
-                if d.found { "read" } else { "not on this machine" }
-            ));
-        }
-    }
+    // What every provider looked at, in its own words.
+    sources.extend(dev.sources.iter().map(|s| s.en.clone()));
     if cfg.processes {
         sources.push(match proc_scope.state.as_str() {
             "read" => format!("Running processes ({} checked): emulators and simulators, and dev servers, MCP servers and agents' shells whose starter has ended", proc_scope.checked),
@@ -332,7 +252,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         claude_sessions_running: ctx.hosts.claude_procs.len(),
         processes_checked: ctx.procs.as_ref().ok().map(Vec::len),
         recent_days: cfg.recent_days,
-        devices: dev.scope.clone(),
+        sources: dev.sources.clone(),
         processes: proc_scope,
     };
     if let Err(e) = &ctx.procs {

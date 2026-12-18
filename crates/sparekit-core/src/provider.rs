@@ -23,7 +23,7 @@
 //! `docs/providers.md` has the interface on paper, against the two hard cases.
 
 use crate::config::Config;
-use crate::model::{DeviceScope, Item, Method, Worktree};
+use crate::model::{Item, Method, Source, Worktree};
 use std::path::PathBuf;
 
 /// What a provider found: each item, and the folder to measure for its size.
@@ -36,7 +36,7 @@ pub struct Look<'a> {
     /// The worktrees as the engine judged them, for a provider that `needs` them.
     pub worktrees: &'a [Worktree],
     /// What was looked at, for the scan's list of sources.
-    pub scope: DeviceScope,
+    pub sources: Vec<Source>,
     pub notes: Vec<String>,
     /// The list of processes, when a provider read it: an error there is said once.
     pub procs: Result<Vec<(i32, String)>, String>,
@@ -44,10 +44,7 @@ pub struct Look<'a> {
 
 impl<'a> Look<'a> {
     pub fn new(cfg: &'a Config, worktrees: &'a [Worktree]) -> Self {
-        let mut scope = DeviceScope { simctl: "off".into(), ..Default::default() };
-        scope.caches.state = "off".into();
-        scope.ai.state = "off".into();
-        Self { cfg, now: crate::util::now_secs(), worktrees, scope, notes: Vec::new(), procs: Ok(vec![]) }
+        Self { cfg, now: crate::util::now_secs(), worktrees, sources: Vec::new(), notes: Vec::new(), procs: Ok(vec![]) }
     }
 }
 
