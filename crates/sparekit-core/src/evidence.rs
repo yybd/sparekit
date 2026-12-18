@@ -21,21 +21,15 @@ pub const QUESTIONS: &[&str] = &["changes", "processes", "sessions", "desktop", 
 pub fn question(f: &Fact) -> (&'static str, String) {
     let c = f.code.as_str();
     let agent = || f.args.get("agent").cloned().unwrap_or_default();
-    let q = match c {
-        _ if c.starts_with("tree_dirty") => "changes",
-        _ if c.starts_with("tree_proc") => "processes",
-        "unread_sessions" => "sessions",
-        "unread_desktop" | "wt_session_unread" => "desktop",
-        _ if c.starts_with("tree_held_desktop") || c == "tree_quiet_desktop" => "desktop",
-        _ if c.starts_with("tree_held_chat") || c == "tree_quiet_chat" || c == "unread_chat" => return ("chat", agent()),
-        "tree_held_recent" => "recent",
-        "claimed" | "unread_claim" => "claims",
-        "kept_by_you" => "keep",
-        "tree_locked" | "tree_locked_reason" | "tree_detached" | "tree_no_head" => "git",
-        "tree_ignored" | "tree_release" | "tree_release_unknown" | "wt_ignored_unlisted" | "wt_build_unreadable" | "wt_nested_repo" => "files",
-        _ => "other",
-    };
-    (q, String::new())
+    // As the worktree provider declares it, or the core for its own questions.
+    match crate::provider::answers("worktree", c) {
+        Some("chat") => ("chat", agent()),
+        Some(q) => (q, String::new()),
+        None => {
+            debug_assert!(false, "a worktree has the fact {c}, which nobody declares");
+            ("other", String::new())
+        }
+    }
 }
 
 /// What `hold` says as a reason: the same words the worktree's own reason uses.
@@ -308,7 +302,14 @@ mod tests {
             let (q, _) = question(&Fact::new(c, &[]));
             assert!(QUESTIONS.contains(&q), "{c} answers no question");
         }
-        assert_eq!(question(&Fact::new("something_new", &[])).0, "other");
+    }
+
+    /// A fact nobody declared stops a test build; in a release it is a question of its own,
+    /// which keeps the worktree.
+    #[test]
+    #[should_panic(expected = "nobody declares")]
+    fn a_worktree_fact_nobody_declares_stops_a_test_build() {
+        question(&Fact::new("something_new", &[]));
     }
 
     fn trash_item(kind: &str, path: Option<&str>) -> crate::model::Item {

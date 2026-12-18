@@ -95,7 +95,7 @@ impl Action {
     pub fn engine_asks(self) -> &'static [&'static str] {
         match self {
             Action::Show => &[],
-            Action::Worktree => crate::evidence::QUESTIONS,
+            Action::Worktree => &["processes", "claims", "keep"],
             Action::Trash | Action::Vendor => ENGINE_ASKS,
             Action::Stop => &["keep"],
         }
@@ -188,12 +188,14 @@ pub const ALL: &[&Provider] = &[
 /// What every process is asked before it is stopped.
 pub const STOP: &[&str] = &["use", "recent", "made_by"];
 
-/// The family the engine judges itself and that isn't a provider yet: a worktree is its own
-/// structure.
-pub const BUILT_IN: &[Kind] = &[Kind { id: "worktree", name: "worktree", action: Action::Worktree, asks: &[] }];
+/// Every provider's declaration: those that run, and the worktree's, whose resources the
+/// engine's own pass still finds.
+pub fn every() -> impl Iterator<Item = &'static Provider> {
+    ALL.iter().copied().chain([&crate::worktrees::PROVIDER])
+}
 
 pub fn of_kind(kind: &str) -> Option<&'static Provider> {
-    ALL.iter().copied().find(|p| p.kinds.iter().any(|k| k.id == kind))
+    every().find(|p| p.kinds.iter().any(|k| k.id == kind))
 }
 
 /// A fact in the words of the provider that says it, if one does.
@@ -214,7 +216,7 @@ pub fn words(f: &crate::model::Fact) -> Option<String> {
 
 /// Every kind there is, whoever finds it.
 pub fn kinds() -> impl Iterator<Item = &'static Kind> {
-    ALL.iter().flat_map(|p| p.kinds.iter()).chain(BUILT_IN.iter())
+    every().flat_map(|p| p.kinds.iter())
 }
 
 /// The declaration of a kind, whoever finds it.
@@ -308,21 +310,22 @@ mod tests {
     #[test]
     fn every_kind_asks_questions_there_are_and_each_has_its_answers() {
         for k in kinds() {
-            for q in k.asks {
-                assert!(crate::evidence::ITEM_QUESTIONS.contains(q), "{} asks {q}, which isn't a question", k.id);
+            let there_are = if k.action == Action::Worktree { crate::evidence::QUESTIONS } else { crate::evidence::ITEM_QUESTIONS };
+            for q in k.questions() {
+                assert!(there_are.contains(&q), "{} asks {q}, which isn't a question", k.id);
             }
             assert!(k.action != Action::Show || k.asks.is_empty(), "{} is only shown and asks nothing", k.id);
         }
         // Every question a provider answers is one its kinds ask, or the engine's, or why a
         // kind is only shown; and every question a kind asks has an answer declared.
-        for p in ALL {
+        for p in every() {
             for (q, codes) in p.answers {
-                assert!(*q == "action" || ENGINE_ASKS.contains(q) || p.kinds.iter().any(|k| k.asks.contains(q)), "{} answers {q}, which none of its kinds asks", p.id);
+                assert!(*q == "action" || p.kinds.iter().any(|k| k.questions().contains(q)), "{} answers {q}, which none of its kinds asks", p.id);
                 assert!(!codes.is_empty(), "{} answers {q} with nothing", p.id);
             }
             for k in p.kinds {
                 for q in k.asks {
-                    assert!(ENGINE_ASKS.contains(q) || p.answers.iter().any(|(a, _)| a == q), "{} asks {q} and declares no answer", k.id);
+                    assert!(p.answers.iter().any(|(a, _)| a == q), "{} asks {q} and declares no answer", k.id);
                 }
             }
         }

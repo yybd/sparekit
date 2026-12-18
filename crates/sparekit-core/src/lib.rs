@@ -44,6 +44,7 @@ pub mod util;
 pub mod web;
 pub mod words;
 mod worktree_builds;
+mod worktrees;
 
 pub use config::Config;
 pub use items::{fact_en, kind_en, method_en};
