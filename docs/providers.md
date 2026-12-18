@@ -147,6 +147,10 @@ by settings), `skipped` (not needed: something else already keeps it) or `unread
 | What | Waits for |
 |---|---|
 | **An action and an evidence set for every kind.** A provider declares for each kind what it offers: show only, remove (to the Trash, by the vendor's tool, or the worktree transaction) or stop. The engine sets a floor of questions for each action, and the provider may add to it, never take from it. Show only has no questions and nothing of it can be removed. Moving a kind from showing to removing is one line in a declaration, and needs the owner's word. The support matrix is built from the declarations | The owner's word |
+| **What a provider looked at, in one shape.** Today `DeviceScope` has fields for each provider, read by code of its own in `scan` and the page: a new provider adds fields there. Each provider will return its sources (name, path, state, counts) and the page will show them all the same way | Stage 3 |
+| **A provider's words with the provider.** The English of every reason is in one central function and every kind in one central list; the ten languages' keys will be prefixed by provider | Stage 3 |
+| **Claude in the agent format.** It has three things the format has no place for: a registry of the worktrees its sessions hold, the sessions running now, and scratch folders. They will be optional parts of every agent's file, so another agent with any of them is a file too | Stage 3 |
+| **A contract test kit** every provider and every agent has to pass, like the one every conversation list passes today | Stage 3 |
 | Worktrees as a provider, and one structure for items and worktrees | The interface holding through the families above |
 | Docs for contributors and a support matrix built from the code | A first contributor |
 | A second platform | A machine that needs it |
