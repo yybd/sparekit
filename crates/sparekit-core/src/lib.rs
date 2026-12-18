@@ -18,6 +18,7 @@ mod hosts;
 mod items;
 mod list;
 mod local_files;
+mod platform;
 mod memory;
 mod model;
 mod procs;

@@ -246,7 +246,7 @@ pub struct Totals {
 }
 
 /// Raised whenever a reader of an older report would get a newer one wrong.
-pub const REPORT_VERSION: u32 = 2;
+pub const REPORT_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ScanReport {
@@ -330,8 +330,11 @@ pub struct DesktopRegistry {
 /// archived. One per agent whose list sparekit knows how to read.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ChatRecord {
-    /// The agent's name in codes and keys: codex, antigravity, cursor.
+    /// The agent's id: codex, antigravity, cursor.
     pub agent: String,
+    /// The agent's name as people know it.
+    #[serde(default)]
+    pub name: String,
     /// read, absent, unreadable or off.
     pub state: String,
     pub path: Option<PathBuf>,

@@ -402,7 +402,7 @@ fn handle(
                 "disk_bytes": disk.map(|d| d.1),
                 "memory": memory_now(),
                 "trash": crate::trash::look(&home().join(".Trash")),
-                "agents": crate::agents::links(&home(), &mcp_server()),
+                "agents": crate::agents::link::links(&home(), &mcp_server()),
                 // Whether this page can ask for removals, and where its last request stands.
                 "can_act": doer.key.is_some(),
                 "act": st.act,

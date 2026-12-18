@@ -11,15 +11,9 @@ pub struct Config {
     pub claude_desktop_dir: Option<PathBuf>,
     /// `~/.claude/sessions`: one file per running Claude Code process, with its cwd.
     pub claude_sessions_dir: Option<PathBuf>,
-    /// Codex's data folder (`~/.codex`). Its `state_<n>.sqlite` lists each thread's folder
-    /// and whether it is archived.
-    pub codex_dir: Option<PathBuf>,
-    /// Antigravity's data folder (`~/.gemini`). Each `conversation_summaries.db` under it
-    /// lists the folders its conversations work in.
-    pub antigravity_dir: Option<PathBuf>,
-    /// Cursor's data folder. `User/globalStorage/state.vscdb` in it lists its chats.
-    pub cursor_dir: Option<PathBuf>,
-    /// Folders where agents keep worktrees outside the repo (Cursor, Codex, Antigravity).
+    /// Where each agent that lists its conversations keeps its data, by the agent's id
+    /// (`agents`). One that is there and can't be read keeps every worktree.
+    pub chat_dirs: Vec<(String, PathBuf)>,
     pub agent_dirs: Vec<(String, PathBuf)>,
     /// A worktree no host record covers counts as held if it was touched this recently, and
     /// so does a scratch folder. 0 turns the rule off (tests only).
@@ -115,6 +109,12 @@ pub struct Config {
 }
 
 impl Config {
+    /// Read this agent's list of conversations from `dir`.
+    pub fn chat_dir(&mut self, agent: &str, dir: PathBuf) {
+        self.chat_dirs.retain(|(a, _)| a != agent);
+        self.chat_dirs.push((agent.into(), dir));
+    }
+
     /// The real machine: state in Application Support, host data from the usual places.
     pub fn from_env() -> Self {
         let home = home();
@@ -125,14 +125,8 @@ impl Config {
             state_dir,
             claude_desktop_dir: Some(home.join("Library/Application Support/Claude")),
             claude_sessions_dir: Some(home.join(".claude/sessions")),
-            codex_dir: Some(home.join(".codex")),
-            antigravity_dir: Some(home.join(".gemini")),
-            cursor_dir: Some(home.join("Library/Application Support/Cursor")),
-            agent_dirs: vec![
-                ("cursor".into(), home.join(".cursor/worktrees")),
-                ("codex".into(), home.join(".codex/worktrees")),
-                ("antigravity".into(), home.join(".gemini/antigravity/worktrees")),
-            ],
+            chat_dirs: crate::agents::chat_dirs(&home),
+            agent_dirs: crate::agents::worktree_dirs(&home),
             recent_days: 7,
             device_days: 7,
             tool_days: 7,
@@ -239,18 +233,17 @@ impl Config {
                 ("LM Studio".into(), home.join(".lmstudio/models")),
                 ("Whisper".into(), home.join(".cache/whisper")),
             ],
-            ai_data: [
-                ("Claude Code", ".claude/projects", "chats"),
-                ("Claude", "Library/Application Support/Claude/vm_bundles", "app"),
-                ("Codex", ".codex/sessions", "chats"),
-                ("Gemini and Antigravity", ".gemini", "app"),
-                ("Cursor", "Library/Application Support/Cursor/User", "app"),
-                ("AnythingLLM", "Library/Application Support/anythingllm-desktop/storage", "app"),
-                ("Ollama", ".ollama/models", "ollama"),
-            ]
-            .iter()
-            .map(|(t, p, w)| (t.to_string(), home.join(p), w.to_string()))
-            .collect(),
+            ai_data: crate::agents::data(&home)
+                .into_iter()
+                .chain(
+                    [
+                        ("AnythingLLM", "Library/Application Support/anythingllm-desktop/storage", "app"),
+                        ("Ollama", ".ollama/models", "ollama"),
+                    ]
+                    .iter()
+                    .map(|(t, p, w)| (t.to_string(), home.join(p), w.to_string())),
+                )
+                .collect(),
             // SAFETY: getuid can't fail and touches no memory.
             agent_temp_dirs: vec![("Claude Code".into(), PathBuf::from(format!("/private/tmp/claude-{}", unsafe { libc::getuid() })))],
             model_idle_days: 30,
@@ -272,9 +265,7 @@ impl Config {
             state_dir,
             claude_desktop_dir: None,
             claude_sessions_dir: None,
-            codex_dir: None,
-            antigravity_dir: None,
-            cursor_dir: None,
+            chat_dirs: vec![],
             agent_dirs: vec![],
             recent_days: 0,
             device_days: 0,

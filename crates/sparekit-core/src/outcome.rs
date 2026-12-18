@@ -163,7 +163,7 @@ mod tests {
         for c in PROTECTED.iter().filter(|c| !["wt_changes_stay", "wt_session_stays"].contains(c)) {
             assert!(!["yours", "unchecked"].contains(&stays(c)), "{c}");
         }
-        for c in ["open_unknown", "age_unknown", "ndk_unclear", "unread_codex"] {
+        for c in ["open_unknown", "age_unknown", "ndk_unclear", "unread_chat"] {
             assert_eq!(stays(c), "unchecked");
         }
     }
@@ -200,7 +200,7 @@ mod tests {
         assert_eq!(of_worktree(&Worktree { locked: Some(String::new()), ..clean.clone() }), "review");
         assert_eq!(of_worktree(&Worktree { dirty: None, ..clean.clone() }), "missing");
         assert_eq!(of_worktree(&Worktree { dirty: Some(2), in_use_unknown: true, ..clean.clone() }), "protected");
-        let unread = Worktree { kept_by: vec![Fact::new("unread_codex", &[])], ..clean };
+        let unread = Worktree { kept_by: vec![Fact::new("unread_chat", &[])], ..clean };
         assert_eq!(of_worktree(&unread), "missing");
     }
 }

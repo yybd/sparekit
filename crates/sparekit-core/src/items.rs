@@ -784,9 +784,14 @@ pub fn fact_en(x: &Fact) -> String {
             a("v")
         ),
         "unread_desktop" => "the Claude desktop app's worktree registry couldn't be read, so sparekit can't tell whether a session there uses this worktree".into(),
-        "unread_codex" => "Codex's thread list couldn't be read, so sparekit can't tell whether a thread there uses this worktree".into(),
-        "unread_antigravity" => "Antigravity's conversation list couldn't be read, so sparekit can't tell whether a conversation there uses this worktree".into(),
-        "unread_cursor" => "Cursor's chat list couldn't be read, so sparekit can't tell whether a chat there uses this worktree".into(),
+        "unread_chat" if a("how") == "version" => format!(
+            "{} keeps its conversations in a format sparekit doesn't read, so it can't tell whether one of them uses this worktree",
+            a("agent")
+        ),
+        "unread_chat" => format!(
+            "{}'s conversation list couldn't be read, so sparekit can't tell whether a conversation there uses this worktree",
+            a("agent")
+        ),
         "unread_sessions" => "the list of running Claude Code sessions couldn't be read, so sparekit can't tell whether one of them uses this worktree".into(),
         "wt_ignored_unlisted" => "couldn't list its git-ignored files, which removing it deletes".into(),
         "wt_build_unreadable" => format!("couldn't read all of {}, which may hold files no build brings back", a("dir")),
@@ -807,10 +812,7 @@ pub fn fact_en(x: &Fact) -> String {
             let ago = if x.args.contains_key("d") { format!(", last active {} day(s) ago", a("d")) } else { String::new() };
             match who {
                 "desktop" => format!("leased by the open Claude desktop session \"{}\"{ago}", a("s")),
-                "codex" => format!("the open Codex thread \"{}\" works in it{ago}", a("s")),
-                "cursor" => format!("the open Cursor chat \"{}\" works in it{ago}", a("s")),
-                "antigravity" => format!("the open Antigravity conversation \"{}\" works in it{ago}", a("s")),
-                other => format!("an open {other} session \"{}\" works in it{ago}", a("s")),
+                _ => format!("the open {} conversation \"{}\" works in it{ago}", a("agent"), a("s")),
             }
         }
         "tree_locked" => "locked in git".into(),

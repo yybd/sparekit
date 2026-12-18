@@ -70,20 +70,7 @@ impl Owners {
 
 /// A coding agent that runs as a command-line program, by the program's name.
 pub fn cli_agent(comm: &str) -> Option<&'static str> {
-    Some(match comm.rsplit('/').next().unwrap_or(comm) {
-        "claude" => "Claude Code",
-        "codex" => "Codex",
-        "gemini" => "Gemini CLI",
-        "aider" => "Aider",
-        "opencode" => "opencode",
-        "amp" => "Amp",
-        "cursor-agent" => "Cursor",
-        "agy" => "Antigravity",
-        "copilot" => "GitHub Copilot CLI",
-        // What runs the agents of Antigravity's own window. Other editors have one of this name.
-        n if n.starts_with("language_server") && comm.contains("/Antigravity") => "Antigravity",
-        _ => return None,
-    })
+    crate::agents::of_program(comm).map(|a| a.name)
 }
 
 /// An agent that is a script: the process is `node` or `python`, and the agent's name is in
@@ -93,24 +80,7 @@ fn script_agent<'a>(exe: &str, mut args: impl Iterator<Item = &'a str>) -> Optio
     if !matches!(run, "node" | "bun" | "deno") && !run.to_lowercase().starts_with("python") {
         return None;
     }
-    let script = args.find(|a| !a.starts_with('-'))?;
-    // Cursor's command brings its own `node`, and runs an `index.js` beside it.
-    if script.contains("/cursor-agent/versions/") {
-        return Some("Cursor");
-    }
-    let package = |p: &str| script.contains(&format!("/node_modules/{p}/"));
-    cli_agent(script).or_else(|| {
-        [
-            ("@google/gemini-cli", "Gemini CLI"),
-            ("@openai/codex", "Codex"),
-            ("@anthropic-ai/claude-code", "Claude Code"),
-            ("@github/copilot", "GitHub Copilot CLI"),
-            ("@sourcegraph/amp", "Amp"),
-        ]
-        .into_iter()
-        .find(|(p, _)| package(p))
-        .map(|x| x.1)
-    })
+    crate::agents::of_script(args.find(|a| !a.starts_with('-'))?).map(|a| a.name)
 }
 
 /// The agent a process is, by its program or by the script it runs.
@@ -132,17 +102,11 @@ fn name(comm: &str) -> Option<String> {
     // The outermost bundle: a helper inside "Cursor.app/…/Cursor Helper.app" is Cursor.
     let end = comm.find(".app/")?;
     let app = comm[..end].rsplit('/').next()?;
-    Some(
-        match app {
-            "Visual Studio Code" => "VS Code",
-            "Claude" => "Claude desktop app",
-            // Its name since 2026-11-30.
-            "Grok Build" => "Cursor",
-            "iTerm" => "iTerm",
-            x => x,
-        }
-        .to_string(),
-    )
+    // An agent's app by the agent's name, whatever the app is called this year.
+    if let Some(a) = crate::agents::of_app(app) {
+        return Some(a.name.into());
+    }
+    Some(if app == "Visual Studio Code" { "VS Code" } else { app }.to_string())
 }
 
 /// The checkout a path belongs to: the nearest folder above it with a `.git`.
@@ -203,12 +167,7 @@ pub fn of(ctx: &Ctx, owners: &Owners, dir: &Path) -> Vec<Holder> {
     for th in ctx.hosts.threads.iter().filter(|t| t.cwd.starts_with(dir)) {
         let days = th.updated_secs.map(days_ago);
         out.push(Holder {
-            who: match th.agent {
-                "codex" => "Codex",
-                "cursor" => "Cursor",
-                _ => "Antigravity",
-            }
-            .into(),
+            who: crate::agents::name(th.agent).into(),
             what: "thread".into(),
             state: record_state(false, days),
             detail: (!th.title.is_empty()).then(|| th.title.clone()),

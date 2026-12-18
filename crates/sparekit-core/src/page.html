@@ -426,12 +426,16 @@ function tilde(p) { return data.home && p && p.startsWith(data.home + "/") ? "~"
 function base(p) { return p.split("/").filter(Boolean).pop() || p; }
 function ltr(text, cls) { return el("span", { dir: "ltr", class: cls == null ? "mono" : cls }, text); }
 
-// Agents that list their conversations by folder.
-const CHATS = { codex: "Codex", antigravity: "Antigravity", cursor: "Cursor" };
 
 // Why a worktree stays comes as facts from the engine, like every other item's reasons.
 function wtFact(w, re) { return (w.blockers || []).find(f => re.test(f.code)); }
 function heldText(w) { const f = wtFact(w, /^tree_(held|quiet)_/); return f ? fx(f) : null; }
+// Who made a worktree: Claude and git have words of their own, an agent has its name.
+function sourceName(id) {
+  if (T[lang]["src_" + id] || T.en["src_" + id]) return t("src_" + id);
+  const c = ((data && data.report && data.report.scope && data.report.scope.chats) || []).find(c => c.agent === id);
+  return (c && c.name) || id;
+}
 function blockers(w) { return (w.blockers || []).map(fx); }
 function notesFor(w) {
   const n = [];
@@ -453,7 +457,7 @@ function sources(r) {
   for (const a of s.agent_dirs) out.push(t(a.found ? "s_agentFound" : "s_agentMissing", { name: a.name, path: tilde(a.path) }));
   if (s.desktop && s.desktop.state && s.desktop.state !== "off") out.push(t("s_desktop_" + s.desktop.state, { path: tilde(s.desktop.path || ""), leased: s.desktop.leased, open: s.desktop.open }));
   for (const c of s.chats || []) {
-    if (CHATS[c.agent] && c.state !== "off") out.push(t("s_" + c.agent + "_" + c.state, { path: tilde(c.path || ""), n: c.threads, open: c.open }));
+    if (c.state !== "off") out.push(t("s_chat_" + c.state, { agent: c.name || c.agent, path: tilde(c.path || ""), n: c.threads, open: c.open }));
   }
   if (s.claude_sessions_dir) out.push(t("s_sessions", { path: tilde(s.claude_sessions_dir), n: s.claude_sessions_running }));
   out.push(s.processes_checked == null ? t("s_lsofFail") : t("s_lsof", { n: s.processes_checked }));
@@ -1249,7 +1253,7 @@ function detail(w) {
     : p.kind === "desktop-session" ? t("v_desktopSession") : p.command) + " (pid " + p.pid + ")").join(", ") : t("v_none"));
   add("k_session", heldText(w) || t("v_noSession"));
   add("k_touched", w.last_touched ? ago(w.last_touched) : null);
-  add("k_source", t("src_" + w.source));
+  add("k_source", sourceName(w.source));
   add("k_repo", ltr(tilde(w.repo)));
   box.append(kv);
   const one = w.removable && oneButton(w.id, false);

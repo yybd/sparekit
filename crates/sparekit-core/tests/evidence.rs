@@ -255,7 +255,7 @@ fn newer_codex_and_quiet_claude() {
     let (mut f, w) = old();
     let cd = f.base.join("codex");
     codex_db(&cd, &[(&w, "right now", 0)]);
-    f.cfg.codex_dir = Some(cd);
+    f.cfg.chat_dir("codex", cd);
     let control = state(&f, &w, "A: Recent Codex alone");
     f.lease(&w, Some(1_577_836_800_000));
     let both = state(&f, &w, "B: Plus quiet Claude");
@@ -270,7 +270,7 @@ fn unreadable_codex() {
     let cd = f.base.join("codex");
     fs::create_dir_all(&cd).unwrap();
     fs::write(cd.join("state_5.sqlite"), "not SQLite").unwrap();
-    f.cfg.codex_dir = Some(cd);
+    f.cfg.chat_dir("codex", cd);
     let s = state(&f, &w, "C: Unreadable Codex");
     assert!(
         !s.0 && !s.1,
@@ -291,7 +291,7 @@ fn conflicting_antigravity() {
         &gem.join("antigravity-cli"),
         &[("abc", &uri, "Active in CLI", 0)],
     );
-    f.cfg.antigravity_dir = Some(gem.clone());
+    f.cfg.chat_dir("antigravity", gem.clone());
     let control = state(&f, &w, "D: Live CLI only");
     antigravity_db(
         &gem.join("antigravity"),
@@ -316,7 +316,7 @@ fn codex_unknown_time_and_quiet_session() {
     codex_db(&cd, &[(&w, "unknown", 0), (&w, "quiet", 0)]);
     let out=Command::new("sqlite3").arg(cd.join("state_5.sqlite")).arg("update threads set updated_at=case title when 'unknown' then 'unknown' else 1577836800 end;").output().unwrap();
     assert!(out.status.success());
-    f.cfg.codex_dir = Some(cd);
+    f.cfg.chat_dir("codex", cd);
     let both = state(&f, &w, "F: unknown timestamp with quiet session");
     assert!(!both.1);
 }
@@ -330,7 +330,7 @@ fn codex_committed_wal() {
     let d = f.base.join("codex");
     fs::create_dir(&d).unwrap();
     let db = d.join("state_5.sqlite");
-    f.cfg.codex_dir = Some(d);
+    f.cfg.chat_dir("codex", d);
     assert_ne!(
         std::env::var("USER").as_deref(),
         Ok("root"),
@@ -385,7 +385,7 @@ fn antigravity_equal_instants_with_different_offsets() {
         w.display().to_string().replace("'", "''")
     );
     antigravity_db(&dir, &[("stamp", &uri, "recent", 0)]);
-    f.cfg.antigravity_dir = Some(home);
+    f.cfg.chat_dir("antigravity", home);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()

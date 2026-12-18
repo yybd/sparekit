@@ -578,7 +578,7 @@ fn an_open_codex_thread_holds_its_worktree_and_an_archived_one_does_not() {
     let archived = f.add("codex-done");
     let codex = f.tmp.path().join("codex");
     codex_db(&codex, &[(&open, "Fix the parser", 0), (&archived, "Old task", 1)]);
-    f.cfg.codex_dir = Some(codex);
+    f.cfg.chat_dir("codex", codex);
 
     let r = f.scan();
     assert_eq!(r.scope.chat("codex").unwrap().state, "read");
@@ -598,14 +598,14 @@ fn an_unreadable_codex_record_is_reported_and_keeps_every_worktree() {
     let codex = f.tmp.path().join("codex");
     fs::create_dir_all(&codex).unwrap();
     fs::write(codex.join("state_5.sqlite"), "not a database").unwrap();
-    f.cfg.codex_dir = Some(codex);
+    f.cfg.chat_dir("codex", codex);
     let r = f.scan();
     assert_eq!(r.scope.chat("codex").unwrap().state, "unreadable");
     assert!(r.notes.iter().chain(&r.other_notes).any(|n| n.contains("Codex")), "{:?} {:?}", r.notes, r.other_notes);
     // A thread in it may work in this worktree: what couldn't be checked counts as in use.
     let w = find(&r, &wt);
     assert!(!w.removable);
-    assert!(w.why().iter().any(|b| b.contains("Codex's thread list couldn't be read")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("Codex's conversation list couldn't be read")), "{:?}", w.blockers);
 }
 
 /// `rows`: conversation, folders as Antigravity writes them, title, archived.
@@ -647,7 +647,7 @@ fn an_open_antigravity_conversation_holds_its_worktree_and_an_archived_one_does_
             .unwrap();
         assert!(out.status.success());
     }
-    f.cfg.antigravity_dir = Some(home.clone());
+    f.cfg.chat_dir("antigravity", home.clone());
 
     let r = f.scan();
     assert_eq!(r.scope.chat("antigravity").unwrap().state, "read");
@@ -703,7 +703,7 @@ fn an_open_cursor_chat_holds_its_worktree_and_an_archived_one_does_not() {
         ("e", "{}".into(), within("", &empty), 0),
     ];
     cursor_db(&home, &rows);
-    f.cfg.cursor_dir = Some(home.clone());
+    f.cfg.chat_dir("cursor", home.clone());
 
     let r = f.scan();
     assert_eq!((r.scope.chat("cursor").unwrap().state.as_str(), r.scope.chat("cursor").unwrap().threads, r.scope.chat("cursor").unwrap().open), ("read", 5, 4));
@@ -741,7 +741,7 @@ fn chats_of_a_cursor_sparekit_does_not_read_keep_every_worktree() {
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     };
     sql("create table cursorDiskKV (key text unique on conflict replace, value blob);");
-    f.cfg.cursor_dir = Some(home);
+    f.cfg.chat_dir("cursor", home);
     let r = f.scan();
     assert_eq!(r.scope.chat("cursor").unwrap().state, "read");
     assert!(find(&r, &wt).removable, "{:?}", find(&r, &wt).blockers);
@@ -765,7 +765,7 @@ fn everyone_who_depends_on_a_worktree_is_named_and_done_is_told_from_working() {
         wt.display()
     );
     assert!(Command::new("sqlite3").arg(codex.join("state_5.sqlite")).arg(sql).status().unwrap().success());
-    f.cfg.codex_dir = Some(codex);
+    f.cfg.chat_dir("codex", codex);
     f.cfg.check_processes = true;
     let mut child = Command::new("sleep").arg("30").current_dir(&wt).spawn().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(300));

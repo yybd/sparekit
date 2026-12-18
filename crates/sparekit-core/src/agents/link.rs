@@ -31,7 +31,7 @@ struct Server {
 
 /// What an agent's settings say of sparekit.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Found {
+pub enum Found {
     Yes,
     No,
     /// It is in there, but its program is gone.
@@ -39,57 +39,32 @@ enum Found {
     Unknown,
 }
 
-/// Claude Code always, and the others when they are on this machine.
-pub fn links(home: &Path, server: &Path) -> Vec<AgentLink> {
-    let path = server.to_string_lossy();
-    let quoted = crate::web::shell_word(&path);
-    let connected = |found| match found {
-        Found::Yes => Some(true),
-        Found::No | Found::Stale => Some(false),
-        Found::Unknown => None,
-    };
-    let (found, _) = json(&home.join(".claude.json"));
-    let add = format!("claude mcp add --scope user sparekit -- {quoted}");
-    let how = if found == Found::Stale { format!("claude mcp remove --scope user sparekit && {add}") } else { add };
-    let mut out = vec![AgentLink { name: "Claude Code", connected: connected(found), how, file: None, among: false }];
-
-    if home.join(".codex").is_dir() {
-        out.push(codex(home, &path, connected));
-    }
-    let antigravity = [".gemini/config", ".gemini/antigravity", ".gemini/antigravity-cli", ".gemini/antigravity-ide"];
-    for (name, here, file) in [
-        ("Antigravity", antigravity.iter().any(|d| home.join(d).is_dir()), "~/.gemini/config/mcp_config.json"),
-        ("Cursor (Grok Build)", home.join(".cursor").is_dir(), "~/.cursor/mcp.json"),
-    ] {
-        if here {
-            let (found, among) = json(&home.join(&file[2..]));
-            let entry = serde_json::json!({"command": path});
-            let how = if among { format!("\"sparekit\": {entry},") } else { serde_json::json!({"mcpServers": {"sparekit": entry}}).to_string() };
-            out.push(AgentLink { name, connected: connected(found), how, file: Some(file), among });
+impl Found {
+    pub fn connected(self) -> Option<bool> {
+        match self {
+            Found::Yes => Some(true),
+            Found::No | Found::Stale => Some(false),
+            Found::Unknown => None,
         }
     }
-    out
 }
 
-/// Codex may be the app alone, with no `codex` in the terminal: what is offered writes the
-/// same lines `codex mcp add` does, and needs no such command. Only where adding lines at the
-/// end can't break the file, and by hand otherwise.
-fn codex(home: &Path, path: &str, connected: impl Fn(Found) -> Option<bool>) -> AgentLink {
-    let text = read(&home.join(".codex/config.toml"));
-    let found = text.as_ref().map_or(Found::Unknown, |t| t.as_deref().map_or(Found::No, toml));
-    let inline = text.iter().flatten().flat_map(|t| t.lines()).map(str::trim).any(|l| l.starts_with("mcp_servers") || l.starts_with("[mcp_servers]"));
-    let plain = path.chars().all(|c| c.is_alphanumeric() || "/._-+@ ".contains(c));
-    let file = "~/.codex/config.toml";
-    let link = |how, file| AgentLink { name: "Codex", connected: connected(found), how, file, among: false };
-    if found == Found::No && !inline && plain {
-        link(format!(r#"printf '\n[mcp_servers.sparekit]\ncommand = "{path}"\n' >> {file}"#), None)
-    } else {
-        link(format!("[mcp_servers.sparekit]\ncommand = {}", serde_json::Value::from(path)), Some(file))
-    }
+/// Every agent that can be connected and is on this machine, in the agents' own order.
+pub fn links(home: &Path, server: &Path) -> Vec<AgentLink> {
+    let path = server.to_string_lossy();
+    super::ALL.iter().filter_map(|a| a.link?(home, &path)).collect()
+}
+
+/// An agent whose settings are a JSON file with `mcpServers` in it.
+pub fn in_json(name: &'static str, home: &Path, file: &'static str, path: &str) -> AgentLink {
+    let (found, among) = json(&home.join(&file[2..]));
+    let entry = serde_json::json!({"command": path});
+    let how = if among { format!("\"sparekit\": {entry},") } else { serde_json::json!({"mcpServers": {"sparekit": entry}}).to_string() };
+    AgentLink { name, connected: found.connected(), how, file: Some(file), among }
 }
 
 /// None when it couldn't be read, and nothing inside when there is no such file.
-fn read(path: &Path) -> Option<Option<String>> {
+pub fn read(path: &Path) -> Option<Option<String>> {
     match std::fs::read_to_string(path) {
         Ok(t) => Some(Some(t)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(None),
@@ -98,7 +73,7 @@ fn read(path: &Path) -> Option<Option<String>> {
 }
 
 /// Also whether other servers are listed there.
-fn json(path: &Path) -> (Found, bool) {
+pub fn json(path: &Path) -> (Found, bool) {
     let text = match read(path) {
         None => return (Found::Unknown, false),
         Some(None) => return (Found::No, false),
@@ -111,7 +86,7 @@ fn json(path: &Path) -> (Found, bool) {
 }
 
 /// The tables of `[mcp_servers.<name>]` and the `command` of each: all that is needed of it.
-fn toml(text: &str) -> Found {
+pub fn toml(text: &str) -> Found {
     let mut servers: Vec<(String, Option<String>)> = Vec::new();
     let mut inside = false;
     for line in text.lines().map(str::trim) {

@@ -212,11 +212,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         let title = if th.title.is_empty() { "untitled".to_string() } else { th.title.clone() };
         sessions.push(Hold {
             by: th.agent.into(),
-            detail: match th.agent {
-                "codex" => format!("the open Codex thread \"{title}\" works in it{ago}"),
-                "cursor" => format!("the open Cursor chat \"{title}\" works in it{ago}"),
-                _ => format!("the open Antigravity conversation \"{title}\" works in it{ago}"),
-            },
+            detail: format!("the open {} conversation \"{title}\" works in it{ago}", crate::agents::name(th.agent)),
             session: Some(title),
             days,
         });
@@ -332,16 +328,18 @@ fn verdict(w: &mut Worktree, cfg: &Config) {
         b.push(Fact::new("tree_procs_unknown", &[]));
     }
     if let Some(h) = &w.held {
-        let who = if h.by == "claude-desktop" { "desktop" } else { h.by.as_str() };
+        // The desktop app's lease has words of its own; every other agent shares one text.
+        let who = if h.by == "claude-desktop" { "desktop" } else { "chat" };
         let s = ("s", h.session.clone().unwrap_or_default());
+        let agent = ("agent", crate::agents::name(&h.by).to_string());
         b.push(match h.days {
             d if h.by == "recent" => Fact::new(
                 "tree_held_recent",
                 &[("d", d.map_or("?".into(), |d| d.to_string())), ("limit", cfg.recent_days.to_string())],
             ),
-            Some(d) if d >= QUIET_DAYS => Fact::new(&format!("tree_quiet_{who}"), &[s, ("d", d.to_string())]),
-            Some(d) => Fact::new(&format!("tree_held_{who}"), &[s, ("d", d.to_string())]),
-            None => Fact::new(&format!("tree_held_{who}_nodays"), &[s]),
+            Some(d) if d >= QUIET_DAYS => Fact::new(&format!("tree_quiet_{who}"), &[s, agent, ("d", d.to_string())]),
+            Some(d) => Fact::new(&format!("tree_held_{who}"), &[s, agent, ("d", d.to_string())]),
+            None => Fact::new(&format!("tree_held_{who}_nodays"), &[s, agent]),
         });
     }
     if let Some(r) = &w.locked {
