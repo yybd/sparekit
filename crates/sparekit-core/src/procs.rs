@@ -810,9 +810,13 @@ pub struct StopResult {
     /// What keeps it, as data, when that is the reason.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub because: Vec<crate::model::Fact>,
-    /// What it took at the scan.
+    /// What it held in RAM: measured right before it was asked to end when it was stopped,
+    /// and at the scan otherwise. What stopping it gave back, at most.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mem_bytes: Option<u64>,
+    /// The rest of its memory, compressed or in swap, measured with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swap_bytes: Option<u64>,
     /// What a dry run saw, to hand back to `stop_approved`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
@@ -873,6 +877,7 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
             reason: None,
             because: vec![],
             mem_bytes: old.and_then(|i| i.mem_bytes),
+            swap_bytes: old.and_then(|i| i.swap_bytes),
             token: None,
         };
         let why = |i: &Item| i.blockers.iter().map(fact_en).collect::<Vec<_>>().join("; ");
@@ -902,8 +907,11 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
                     None
                 }
                 Some(n) => match stop_one(cfg, &n) {
-                    Ok(()) => {
+                    Ok(m) => {
                         r.outcome = "stopped".into();
+                        if let Some(m) = m {
+                            (r.mem_bytes, r.swap_bytes) = (Some(m.ram), Some(m.swapped));
+                        }
                         None
                     }
                     Err(e) => {
@@ -917,7 +925,7 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
             let entry = json!({
                 "time": iso(now_secs()), "via": via, "id": r.id, "outcome": r.outcome, "reason": r.reason,
                 "kind": old.map(|i| &i.kind), "key": old.map(|i| &i.key), "name": r.name, "mem_bytes": r.mem_bytes,
-                "swap_bytes": old.and_then(|i| i.swap_bytes),
+                "swap_bytes": r.swap_bytes,
             });
             if let Err(e) = state.append_log(&entry) {
                 eprintln!("sparekit: {e}");
@@ -928,11 +936,13 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
     Ok(out)
 }
 
-fn stop_one(cfg: &Config, it: &Item) -> Result<(), String> {
+/// Stop one, and say what it held in RAM right before: what stopping it gave back. None
+/// when that couldn't be measured (a simulator, which `simctl` shuts down).
+fn stop_one(cfg: &Config, it: &Item) -> Result<Option<Mem>, String> {
     if it.method == "simctl-shutdown" {
         let (prog, pre) = cfg.simctl.as_ref().and_then(|c| c.split_first()).ok_or("simctl isn't available")?;
         let o = Command::new(prog).args(pre).args(["shutdown", &it.key]).output().map_err(|e| e.to_string())?;
-        return if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) };
+        return if o.status.success() { Ok(None) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) };
     }
     let (pid, start) = it.fingerprint.split_once('|').ok_or("no process")?;
     terminate(pid.parse().map_err(|_| "no process")?, start, Duration::from_secs(10))
@@ -940,7 +950,7 @@ fn stop_one(cfg: &Config, it: &Item) -> Result<(), String> {
 
 /// Ask a process to end, then whatever is left of the ones under it. Each is looked up by
 /// pid and start time right before, so a reused pid is never signalled. Nothing is killed.
-fn terminate(pid: i32, start: &str, wait: Duration) -> Result<(), String> {
+fn terminate(pid: i32, start: &str, wait: Duration) -> Result<Option<Mem>, String> {
     let procs = ps()?;
     let uid = crate::platform::uid();
     let family: Vec<(i32, String)> =
@@ -963,6 +973,7 @@ fn terminate(pid: i32, start: &str, wait: Duration) -> Result<(), String> {
             std::thread::sleep(Duration::from_millis(250));
         }
     };
+    let held: Mem = family.iter().map(|(p, _)| memory(*p)).sum();
     ask(pid);
     if !settle(&family[..1])?.is_empty() {
         return Err("it was asked to stop and is still running; sparekit doesn't force it".into());
@@ -972,7 +983,7 @@ fn terminate(pid: i32, start: &str, wait: Duration) -> Result<(), String> {
     }
     let left = settle(&family[1..])?;
     if left.is_empty() {
-        Ok(())
+        Ok(Some(held))
     } else {
         Err(format!("it stopped, but {} process(es) it had started are still running", left.len()))
     }
@@ -1252,7 +1263,9 @@ mod tests {
         let start = ps().unwrap().into_iter().find(|p| p.pid == pid).unwrap().start;
         assert!(terminate(pid, "another start", Duration::from_secs(1)).is_err());
         assert!(c.try_wait().unwrap().is_none());
-        terminate(pid, &start, Duration::from_secs(5)).unwrap();
+        // What it held right before is what stopping it gave back.
+        let held = terminate(pid, &start, Duration::from_secs(5)).unwrap().unwrap();
+        assert!(held.ram > 0);
         c.wait().unwrap();
     }
 }

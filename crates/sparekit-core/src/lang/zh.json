@@ -311,6 +311,7 @@
     "go_trashed": "其中 {n} 项已移到废纸篓：清空即可释放空间。",
     "go_allTrashed": "已移到废纸篓：{n}。清空即可释放空间。",
     "go_stopped": "已停止：{n}。",
+    "go_stoppedRam": "停止前它们占用 {size} 内存；最多释放了这么多。",
     "go_kept": "保留：{n}，因为：",
     "prompt_procs": "请使用 sparekit 停止它指出可以停止的被遗忘进程，共 {n} 个：{ids}。停止之前，先向我展示每一个是什么，并且只停止我确认的。",
     "f_model_open": "{command}（pid {pid}）正打开着它",

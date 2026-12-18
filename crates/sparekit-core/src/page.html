@@ -784,7 +784,7 @@ function renderSaid() {
   let line = "";
   if (says.state === "done") {
     const n = done.length;
-    if (n) line = back ? t("go_back", { n }) : proc ? t("go_stopped", { n }) : says.trashed === n ? t("go_allTrashed", { n }) : t("go_removed", { n, size: human(says.freed) }) + (says.trashed ? " " + t("go_trashed", { n: says.trashed }) : "");
+    if (n) line = back ? t("go_back", { n }) : proc ? t("go_stopped", { n }) + (says.freed ? " " + t("go_stoppedRam", { size: mem(says.freed) }) : "") : says.trashed === n ? t("go_allTrashed", { n }) : t("go_removed", { n, size: human(says.freed) }) + (says.trashed ? " " + t("go_trashed", { n: says.trashed }) : "");
     if (kept.length) line += (line ? " " : "") + t("go_kept", { n: kept.length });
   } else line = t("go_" + says.state, { ...says, why: said(says.why) });
   const x = el("button", { class: "link", "data-k": "hide" }, t("hide"));

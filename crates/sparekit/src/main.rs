@@ -279,6 +279,10 @@ fn main() -> ExitCode {
                     let why = r.reason.as_ref().map(|w| format!(": {w}")).unwrap_or_default();
                     println!("{}  {}  {}{why}", r.outcome.replace('-', " "), r.id, r.name);
                 }
+                let gave: u64 = res.iter().filter(|r| r.outcome == "stopped").filter_map(|r| r.mem_bytes).sum();
+                if gave > 0 {
+                    println!("They held {} of RAM right before; that much came back, at most.", human_mem(gave));
+                }
             }
             if res.iter().any(|r| r.outcome == "refused" || r.outcome == "failed") {
                 return ExitCode::from(1);

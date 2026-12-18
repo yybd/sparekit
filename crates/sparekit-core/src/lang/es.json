@@ -311,6 +311,7 @@
     "go_trashed": "{n} fueron a la papelera: vacíala para liberar su espacio.",
     "go_allTrashed": "Movidos a la papelera: {n}. Vacíala para liberar el espacio.",
     "go_stopped": "Detenidos: {n}.",
+    "go_stoppedRam": "Justo antes ocupaban {size} de RAM; como mucho, eso es lo que volvió.",
     "go_kept": "Se conservaron: {n}, porque:",
     "prompt_procs": "Usa sparekit para detener los {n} proceso(s) olvidado(s) que dice que se pueden detener: {ids}. Antes de detenerlos, muéstrame qué es cada uno y detén solo lo que yo confirme.",
     "f_model_open": "{command} (pid {pid}) lo tiene abierto",

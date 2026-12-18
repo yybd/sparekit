@@ -344,7 +344,11 @@ impl Server {
             ok.iter().filter_map(|r| r.token.clone().map(|t| (r.id.clone(), t))).collect();
         match stop_approved(&self.cfg, &chosen, "mcp") {
             Ok(res) => {
-                let t: Vec<String> = res.iter().chain(kept).map(line).collect();
+                let mut t: Vec<String> = res.iter().chain(kept).map(line).collect();
+                let gave: u64 = res.iter().filter(|r| r.outcome == "stopped").filter_map(|r| r.mem_bytes).sum();
+                if gave > 0 {
+                    t.push(format!("They held {} of RAM right before; that much came back, at most.", human_mem(gave)));
+                }
                 text(t.join("\n"), res.iter().any(|r| r.outcome != "stopped"))
             }
             Err(e) => text(e, true),

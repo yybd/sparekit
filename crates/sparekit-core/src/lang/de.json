@@ -311,6 +311,7 @@
     "go_trashed": "Davon {n} im Papierkorb: Leeren gibt den Platz frei.",
     "go_allTrashed": "In den Papierkorb gelegt: {n}. Leeren gibt den Platz frei.",
     "go_stopped": "Gestoppt: {n}.",
+    "go_stoppedRam": "Direkt davor belegten sie {size} RAM; höchstens so viel ist zurück.",
     "go_kept": "Geblieben: {n}, weil:",
     "prompt_procs": "Nutze sparekit, um die vergessenen Prozesse zu stoppen, die es als stoppbar nennt (Anzahl: {n}): {ids}. Zeig mir vor dem Stoppen, was jeder davon ist, und stoppe nur, was ich bestätige.",
     "f_model_open": "{command} (pid {pid}) hat es geöffnet",

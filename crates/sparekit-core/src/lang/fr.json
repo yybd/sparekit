@@ -311,6 +311,7 @@
     "go_trashed": "{n} sont dans la corbeille : videz-la pour libérer leur place.",
     "go_allTrashed": "Mis à la corbeille : {n}. Videz-la pour libérer la place.",
     "go_stopped": "Arrêtés : {n}.",
+    "go_stoppedRam": "Juste avant, ils occupaient {size} de RAM ; c'est au plus ce qui a été rendu.",
     "go_kept": "Restés : {n}, car :",
     "prompt_procs": "Utilise sparekit pour arrêter les {n} processus oubliés qu’il dit pouvoir être arrêtés : {ids}. Avant d’arrêter, montre-moi ce qu’est chacun, et n’arrête que ce que je confirme.",
     "f_model_open": "{command} (pid {pid}) l’a ouvert",

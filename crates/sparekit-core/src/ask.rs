@@ -381,7 +381,8 @@ fn act(cfg: &Config, req: &Request, id: &str, token: Option<&str>) -> Result<Don
         }
         Verb::Stop => {
             let r = stop_approved(cfg, &[(id.to_string(), token.to_string())], req.via)?.remove(0);
-            (r.outcome, r.reason, Done { freed: 0, trashed: false })
+            let ram = r.mem_bytes.unwrap_or(0) as i64;
+            (r.outcome, r.reason, Done { freed: ram, trashed: false })
         }
         Verb::Restore => return Err("restore has its own path".into()),
     };
