@@ -152,7 +152,9 @@ tool lowers a rule, and every scan says what you changed.
 A tool of your own that sparekit doesn't know (a private agent, a nightly script) can
 say it is using a folder: it writes a small JSON file into `claims/` in the state folder,
 and takes it away when it is done. A claim can only keep something, never free it.
-The format, and how to add a provider or an agent, are in
+How sparekit is built is in [docs/architecture.md](docs/architecture.md). How to add a
+resource provider (something new to find) or a resource holder (a program that uses
+resources), step by step, is in [docs/adding.md](docs/adding.md); the formats are in
 [docs/providers.md](docs/providers.md).
 
 State (the last scan, the removal log, the lock, and copies of git-ignored files from

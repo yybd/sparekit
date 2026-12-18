@@ -641,7 +641,7 @@ Windows is not part of this; what it needs is in [windows.md](windows.md).
 
 ## Build output and caches
 
-| Item | Kept when | Removed with | Comes back |
+| Resource | Kept when | Removed with | Comes back |
 |---|---|---|---|
 | Build folder (`node_modules`, `target`, `.build`, `.venv`, `Pods`…) in a repo under the scan roots | the repo was worked on in the last 30 days (its index, HEAD, HEAD reflog or the folder's upper levels), a process works in the repo or has a file in the folder open, git doesn't ignore the folder, git tracks a file in it, or it holds a git repo, a file no build makes, or a finished package (below) | Trash | the next install or build |
 | Xcode DerivedData, per project | in use, or built or opened in the last 7 days | Trash | the next Xcode build |
@@ -673,7 +673,7 @@ Windows is not part of this; what it needs is in [windows.md](windows.md).
 
 ### Old tool versions and Xcode archives
 
-| Item | Kept when | Removed with | Comes back |
+| Resource | Kept when | Removed with | Comes back |
 |---|---|---|---|
 | Android NDK (`<sdk>/ndk/<version>`) | a Gradle file of a repo under the scan roots names the version; a repo builds native code without naming one; it is the newest; installed in the last 7 days | Trash | SDK Manager |
 | Playwright browser | an install listed in Playwright's own `.links` folder asks for that build in its `browsers.json`; there are no links, or one can't be read; recent | Trash | `npx playwright install` |
@@ -692,7 +692,7 @@ scan keeps it. Toolchains that are links to someone's own build aren't listed.
 
 ## AI models and agents' data
 
-| Item | Kept when | Removed with |
+| Resource | Kept when | Removed with |
 |---|---|---|
 | A model in the Hugging Face hub, LM Studio or Whisper's folder | a process has one of its files open (`lsof`), that couldn't be checked, or a file in it was read or written in the last 30 days (`model_idle_days`). A model in LM Studio's folder is only shown: nothing there tells a download from a model the user converted or trained | Trash |
 | Conversations and data of Claude Code, the Claude app, Codex, Gemini, Cursor and AnythingLLM; Ollama's models | always: shown only | never |

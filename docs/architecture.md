@@ -1,8 +1,9 @@
 # Architecture
 
 How sparekit is built, and where each rule lives. The safety rules are in
-[design.md](design.md#safety-rules--every-module-keeps-them); a provider's format in detail
-is in [providers.md](providers.md).
+[design.md](design.md#safety-rules--every-module-keeps-them); every field of a provider and
+a holder is in [providers.md](providers.md); adding one, step by step, is in
+[adding.md](adding.md).
 
 ## The rule
 
@@ -15,14 +16,29 @@ removal or carry one out.
 ## Four parts
 
 ```
-          interfaces:  the page · the CLI · the MCP server
-                                |
-   core:  closed lists · its four questions · the verdict · removing
-                |                               |
-           providers                         holders
-   what is there, what it takes,       who uses it, and how
-   what to check and the checks
+ interfaces       the page          the CLI          the MCP server
+                      \                |                 /
+                       ask for a scan, show it, ask a person, ask to remove
+                                        |
+ core        closed lists · four questions · the verdict · removing
+              ^                        ^                        |
+              | resources, with        | who uses               | only the core
+              | what to check          | each one               | removes
+              | and the answers        |                        v
+ resource providers               resource holders          the disk, the
+ worktrees · caches and builds    Claude · Codex · Cursor    processes
+ AI models · agents' scratch      Antigravity · Xcode …      (by a method of
+ devices and VMs · worktree       claims: a file, no code    the closed list)
+ builds · processes
 ```
+
+- A **resource** is anything that takes disk or memory: a folder, a simulator, a process,
+  a worktree. Every one has the same structure (`Resource`, `model.rs`).
+- A **resource provider** finds resources of the kinds it declares, says what to check
+  about each, and checks. In code, a `Provider`.
+- A **resource holder** is a program that uses resources, and says which. In code, a
+  `Holder`. A **claim** is a holder that declares itself in a file, with no code.
+- The **core** decides whether a resource may go, and is the only part that removes.
 
 ### The core
 
@@ -51,9 +67,9 @@ It holds four things, and nothing else:
    doesn't keep, write the intent, `git worktree remove`, check what happened. It is how a
    worktree is removed, as moving to the Trash is how a folder is; it decides nothing.
 
-### Providers
+### Resource providers
 
-A provider finds resources and is the authority on them (`provider::ALL`, one file each):
+A resource provider finds resources and is the authority on them (`provider::ALL`, one file each):
 worktrees, which run first and leave what they found for the providers that read them,
 caches and build output, AI models and agents' data, agents' scratch folders, simulators,
 emulators and VMs, the build folders of worktrees, and running processes.
@@ -67,9 +83,9 @@ For each kind it finds, it declares:
 Its code does the checking: `discover` finds, `find` looks again at one resource before it
 is removed. It adds `Source`s for what it looked at. It never decides and never removes.
 
-### Holders
+### Resource holders
 
-A holder is a program that uses resources: Claude, Codex, Xcode, a private tool
+A resource holder is a program that uses resources: Claude, Codex, Xcode, a private tool
 (`holders::ALL`, one file each in `holders/`). Its file says how to tell it (the programs
 and apps it runs as) and how to ask it what it uses. Every part is optional: where it makes
 worktrees, its list of conversations, a registry of the worktrees its sessions hold, its
@@ -93,10 +109,10 @@ Beside the four parts, **the platform** (`platform.rs`) is every question asked 
 
 ## One structure for every resource
 
-Every resource is an `Item` (`model.rs`): its id, kind, name and key, its place on disk or
+Every resource is a `Resource` (`model.rs`): its id, kind, name and key, its place on disk or
 its memory, its blockers, facts and evidence set, its method and its verdict. What only one
 kind has is in its part: `worktree` (its git and its sessions) or `session` (an agent's
-running session). `Worktree` and `AgentSession` are names for an `Item` of those kinds.
+running session). `Worktree` and `AgentSession` are names for a `Resource` of those kinds.
 
 A resource is named the same way whatever its kind: its `key` names it for good (a path, a
 simulator's UDID, a process's pid and start time), its `id` is a short hash of its kind and
@@ -147,12 +163,14 @@ and a mistake in one would permit a removal.
 
 ## Adding
 
-**A provider.** A file with a `Provider`: its kinds (name, action, questions), the facts
+Step by step, with a whole example of each: [adding.md](adding.md). In short:
+
+**A resource provider.** A file with a `Provider`: its kinds (name, action, questions), the facts
 that answer each question and their English, `discover` and `find`. A line in
 `provider::ALL`, and the words in `lang/*.json`. Its kinds start as show. The tests say what
 is missing.
 
-**A holder.** A file in `holders/` with a `Holder`: id, name, the programs and apps it runs
+**A resource holder.** A file in `holders/` with a `Holder`: id, name, the programs and apps it runs
 as, and whichever parts it has. A line in `holders::ALL`. No text in any language names it.
 A tool that wants no code writes a claim instead.
 
@@ -173,6 +191,7 @@ this machine, whether sparekit is connected to it, and how to connect it; a line
 | How a holder is told and asked | its file in `holders/` | `a_list_that_is_not_there_is_absent_and_one_that_is_broken_is_unreadable` |
 | MCP clients | `interfaces/mcp.rs`, `CLIENTS` | |
 | Every declared fact, kind, question and source in all ten languages; no retired word | | `contract.rs` |
+| What every resource carries, whoever found it: every provider run together on one made-up machine | | `tests/providers.rs` |
 
 ## Words
 
@@ -180,10 +199,10 @@ One word for each thing, in code, documents and the page.
 
 | Word | What it is | Not |
 |---|---|---|
-| **resource** | Something that takes disk or memory: a folder, a simulator, a process, a worktree | thing, entry |
+| **resource** | Something that takes disk or memory: a folder, a simulator, a process, a worktree. `Resource` in code; on the page, where a person reads it, an "item" | thing, entry |
 | **kind** | A family of resources under the same rules: `build-dir`, `sim-device` | category, type |
-| **provider** | Finds resources of the kinds it declares, says what to check, and checks | module, scanner |
-| **holder** | A program that uses resources | adapter; agent, except where it is one |
+| **resource provider** | Finds resources of the kinds it declares, says what to check, and checks. `Provider` in code; "provider" for short | module, scanner, source |
+| **resource holder** | A program that uses resources. `Holder` in code; "holder" for short | adapter; agent, except where it is one |
 | **claim** | A holder that declares itself in a file, with no code | lock |
 | **interface** | How sparekit is talked to: the page, the CLI, the MCP server | link, connection |
 | **action** | What may be done with a kind: show, trash, vendor, stop, worktree | method |
@@ -198,11 +217,7 @@ One word for each thing, in code, documents and the page.
 
 So that this page says what is, not what will be:
 
-- **The contract is checked from the declarations** (`contract.rs`): every declared fact,
-  kind, question and source in all ten languages, and the retired words kept out of the
-  code and the documents. Running every provider on fixtures is still each provider's own
-  tests, not one kit.
 - A worktree's facts are worded with the core's, not in its provider's file: some need more
   than a template can say.
-- Names that still say "agent" where the word is holder (the `agent-temp` kind,
-  `AgentDir`), and the report's `Item`, which is a resource.
+- Removal on a machine with no screen, by a policy the owner approved beforehand: decided,
+  not designed yet. Today a person approves every removal.
