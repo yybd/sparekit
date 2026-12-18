@@ -9,6 +9,7 @@ mod agents;
 mod ai;
 pub mod ask;
 mod caches;
+pub mod claims;
 mod classify;
 mod config;
 pub mod contact;

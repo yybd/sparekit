@@ -386,6 +386,13 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Item
         log_item(state, dry_run, r, via, old);
         return;
     }
+    // A claim may have come since the scan.
+    if let Some(f) = crate::claims::load(cfg).on_item(&fresh) {
+        r.reason = Some(format!("not safe now: {}", fact_en(&f)));
+        r.because = vec![f];
+        log_item(state, dry_run, r, via, old);
+        return;
+    }
     let place = fresh.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let token = token_of(&[&fresh.id, &fresh.kind, &fresh.key, &place, &fresh.fingerprint, fresh.method.as_str()]);
     if want.is_some_and(|w| w != token) {

@@ -319,6 +319,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
     }
     let Ok(procs) = ps() else { return vec![] };
     let named = crate::hosts::load(cfg).claude_procs;
+    let claims = crate::claims::load(cfg);
     let dirs = if cfg.measure_size { crate::hosts::cwd_processes().unwrap_or_default() } else { vec![] };
     let open = crate::hosts::open_desktop_sessions(cfg).unwrap_or_default();
     let by_pid: HashMap<i32, &P> = procs.iter().map(|p| (p.pid, p)).collect();
@@ -368,6 +369,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
         if let Some(k) = cwd.as_deref().and_then(|c| crate::settings::kept(cfg, c)) {
             blockers.push(Fact::new("kept_by_you", &[("path", crate::util::tilde(k))]));
         }
+        blockers.extend(cwd.as_deref().and_then(|c| claims.on(c)));
         out.push(crate::model::AgentSession {
             id: id_for(Path::new(&format!("proc-session:{}:{}", p.pid, p.start))),
             kind: "proc-session".into(),

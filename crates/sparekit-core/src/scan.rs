@@ -111,8 +111,13 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             it.holders = crate::holders::of(&ctx, &owners, &crate::util::canon(root));
         }
     }
-    // The user's own "always keep" covers every kind of item that has a place on disk.
+    // The user's own "always keep" covers every kind of item that has a place on disk, and
+    // so does a claim from a tool sparekit doesn't know.
     for it in dev.items.iter_mut() {
+        if let Some(f) = ctx.claims.on_item(it) {
+            it.blockers.insert(0, f);
+            it.removable = false;
+        }
         if let Some(k) = crate::settings::kept_item(cfg, it) {
             it.blockers.insert(0, crate::model::Fact::new("kept_by_you", &[("path", tilde(k))]));
             it.removable = false;
@@ -304,6 +309,20 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     }
 
     notes.extend(ctx.hosts.notes.iter().cloned());
+    for f in &ctx.claims.unread {
+        notes.push(format!(
+            "Couldn't read the claim file {}: it may name anything, so nothing with a place on disk is offered for removal until it is fixed or taken away.",
+            f.args.get("file").map(String::as_str).unwrap_or("")
+        ));
+    }
+    if ctx.claims.count() > 0 || ctx.claims.expired > 0 {
+        sources.push(format!(
+            "Claims from other tools ({}): {} in force, {} past their time",
+            tilde(&ctx.claims.dir),
+            ctx.claims.count(),
+            ctx.claims.expired
+        ));
+    }
     notes.extend(discover_notes);
     notes.extend(dev.notes.iter().cloned());
     other_notes.extend(dev.notes.iter().cloned());
@@ -326,6 +345,12 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             .collect(),
         desktop: ctx.hosts.desktop.clone(),
         chats: ctx.hosts.chats.clone(),
+        claims: crate::model::ClaimScope {
+            dir: ctx.claims.dir.clone(),
+            active: ctx.claims.count(),
+            expired: ctx.claims.expired,
+            unread: ctx.claims.unread.len(),
+        },
         claude_sessions_dir: cfg.claude_sessions_dir.clone(),
         claude_sessions_running: ctx.hosts.claude_procs.len(),
         processes_checked: ctx.procs.as_ref().ok().map(Vec::len),

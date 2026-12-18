@@ -17,6 +17,8 @@ pub struct Ctx<'a> {
     /// Every file open on the machine: a program can use a folder it doesn't stand in.
     pub open: Result<Vec<CwdProc>, String>,
     pub hosts: HostData,
+    /// What tools sparekit doesn't know say they are using.
+    pub claims: crate::claims::Claims,
 }
 
 impl<'a> Ctx<'a> {
@@ -32,6 +34,7 @@ impl<'a> Ctx<'a> {
             procs,
             open,
             hosts: hosts::load(cfg),
+            claims: crate::claims::load(cfg),
         }
     }
 }
@@ -243,6 +246,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     if let Some(k) = crate::settings::kept(ctx.cfg, p) {
         unchecked.push(crate::model::Fact::new("kept_by_you", &[("path", crate::util::tilde(k))]));
     }
+    unchecked.extend(ctx.claims.on(p));
     // A build folder is named for what a tool puts in it, and may hold a key or a `.env`
     // someone put there. Reading them all is slow: only when nothing else keeps the worktree.
     if unchecked.is_empty() && !build_rel.is_empty() {

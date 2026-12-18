@@ -796,6 +796,8 @@ pub fn fact_en(x: &Fact) -> String {
         "wt_ignored_unlisted" => "couldn't list its git-ignored files, which removing it deletes".into(),
         "wt_build_unreadable" => format!("couldn't read all of {}, which may hold files no build brings back", a("dir")),
         "kept_by_you" => format!("your settings always keep {}", a("path")),
+        "claimed" => format!("{} says it is using {}", a("by"), a("path")),
+        "unread_claim" => format!("the claim file {} couldn't be read, and it may name this", a("file")),
         "tree_dirty_unknown" => "couldn't check for uncommitted changes".into(),
         "tree_dirty" => format!("{} uncommitted or untracked change(s)", a("n")),
         "tree_proc_claude" if !a("s").is_empty() => format!("Claude Code session \"{}\" is running in it (pid {})", a("s"), a("pid")),

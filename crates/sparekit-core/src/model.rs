@@ -362,6 +362,18 @@ pub struct Scope {
     pub devices: DeviceScope,
     #[serde(default)]
     pub processes: ProcScope,
+    #[serde(default)]
+    pub claims: ClaimScope,
+}
+
+/// Claims from tools sparekit doesn't know (`claims`): how many hold now, how many are past
+/// their time, and how many files couldn't be read.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ClaimScope {
+    pub dir: PathBuf,
+    pub active: usize,
+    pub expired: usize,
+    pub unread: usize,
 }
 
 impl Worktree {

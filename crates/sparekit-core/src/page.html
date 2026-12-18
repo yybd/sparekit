@@ -462,6 +462,7 @@ function sources(r) {
   if (s.claude_sessions_dir) out.push(t("s_sessions", { path: tilde(s.claude_sessions_dir), n: s.claude_sessions_running }));
   out.push(s.processes_checked == null ? t("s_lsofFail") : t("s_lsof", { n: s.processes_checked }));
   if (s.recent_days > 0) out.push(t("s_recent", { d: s.recent_days }));
+  if (s.claims && (s.claims.active || s.claims.expired || s.claims.unread)) out.push(t("s_claims", { path: tilde(s.claims.dir), n: s.claims.active, old: s.claims.expired }));
   return out.map(x => rich(x));
 }
 function devScope(r) { return r.scope && r.scope.devices; }

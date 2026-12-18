@@ -824,3 +824,52 @@ fn a_repo_inside_a_build_folder_keeps_the_worktree() {
     assert_eq!(find(&r, &wt).kept_by[0].code, "wt_nested_repo");
     assert!(!find(&r, &wt).removable);
 }
+
+/// A tool sparekit doesn't know says it uses a folder: `claims/*.json` in the state folder.
+fn claim(f: &Fx, name: &str, text: &str) {
+    let d = f.cfg.state_dir.join("claims");
+    fs::create_dir_all(&d).unwrap();
+    fs::write(d.join(name), text).unwrap();
+}
+
+#[test]
+fn a_claim_from_outside_keeps_the_worktree_and_only_that_one() {
+    let f = fx();
+    let (mine, other) = (f.add("claimed"), f.add("free"));
+    claim(&f, "job.json", &format!(r#"{{"v":1,"by":"night-job","paths":["{}"]}}"#, mine.display()));
+    let r = f.scan();
+    let w = find(&r, &mine);
+    assert!(!w.removable);
+    assert!(w.why().iter().any(|b| b.contains("night-job says it is using")), "{:?}", w.blockers);
+    assert!(find(&r, &other).removable, "{:?}", find(&r, &other).blockers);
+    assert_eq!((r.scope.claims.active, r.scope.claims.unread), (1, 0));
+
+    // Its time passes, and nothing else changed: the worktree is free again.
+    claim(&f, "job.json", &format!(r#"{{"v":1,"by":"night-job","paths":["{}"],"until":1}}"#, mine.display()));
+    assert!(find(&f.scan(), &mine).removable);
+}
+
+#[test]
+fn a_claim_made_after_the_scan_stops_the_removal() {
+    let f = fx();
+    let wt = f.add("late");
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert!(w.removable, "{:?}", w.blockers);
+    claim(&f, "job.json", &format!(r#"{{"v":1,"by":"night-job","paths":["{}"]}}"#, wt.display()));
+    let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused", "{:?}", rep.results[0]);
+    assert!(wt.exists());
+}
+
+#[test]
+fn a_claim_that_cant_be_read_keeps_every_worktree() {
+    let f = fx();
+    let wt = f.add("any");
+    claim(&f, "broken.json", "{ half a file");
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert!(!w.removable && w.blockers.iter().any(|b| b.code == "unread_claim"), "{:?}", w.blockers);
+    assert_eq!(w.outcome, "missing", "something wasn't read: it isn't said to be in use");
+    assert!(r.notes.iter().any(|n| n.contains("broken.json")));
+}
