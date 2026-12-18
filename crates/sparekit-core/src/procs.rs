@@ -743,6 +743,7 @@ pub struct StopResult {
 /// Stop processes by id from the last scan. Each is judged again right before, and must be
 /// the same process, still with nothing that keeps it.
 pub fn stop(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<Vec<StopResult>, String> {
+    crate::platform::can_change()?;
     let ids: Vec<(String, Option<String>)> = ids.iter().map(|i| (i.clone(), None)).collect();
     stop_run(cfg, &ids, dry_run, via)
 }
@@ -750,6 +751,7 @@ pub fn stop(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<Ve
 /// Stop what the user was asked about: each id with the token its dry run gave. A process
 /// that isn't what they were shown any more (another scan ran, it got busy) is left running.
 pub fn stop_approved(cfg: &Config, approved: &[(String, String)], via: &str) -> Result<Vec<StopResult>, String> {
+    crate::platform::can_change()?;
     let ids: Vec<(String, Option<String>)> = approved.iter().map(|(i, t)| (i.clone(), Some(t.clone()))).collect();
     stop_run(cfg, &ids, false, via)
 }

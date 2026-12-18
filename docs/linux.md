@@ -1,12 +1,31 @@
 # What Linux needs
 
 The plan and its order are in [systems.md](systems.md). This is Linux's table: each
-question `platform` asks, and its answer. **None of it is built**; `platform/linux.rs`
-holds only the four answers the code already had. *seen* was looked at in an Ubuntu 24.04
-arm64 container; *check* is an assumption.
+question `platform` asks, and its answer.
 
-Already answered, shared with macOS in `platform/unix.rs`: a file's numbers (`meta`),
-`symlink`, `private`, `only_mine`, `path_of`, `pid_alive`, `uid`, `ADMIN`, `ask_to_end`.
+**Written, and not yet run on Linux.** `platform/procfs.rs` reads `/proc` and has tests on
+a made-up `/proc`, which pass on macOS; `platform/linux.rs` answers the rest. Neither has
+been compiled for Linux or run on a Linux machine, so on Linux sparekit refuses to remove,
+stop, restore or run a policy (`platform::can_change`): it only scans. *seen* was looked
+at in an Ubuntu 24.04 arm64 container; *check* is an assumption.
+
+Shared with macOS in `platform/unix.rs`: a file's numbers (`meta`), `symlink`, `private`,
+`only_mine`, `path_of`, `pid_alive`, `uid`, `ADMIN`, `ask_to_end`, `one_form`, `inside`,
+and `sqlite_rows` (the `sqlite3` program, where it is installed).
+
+## Before anything is removed or stopped on Linux
+
+Known to be open, beyond trying it all on a real machine:
+
+- **How busy a process is.** `cpu` is the share of a processor over the process's whole
+  life, as Linux's `ps` counts it; on macOS it is how busy it is now. A process that sat
+  idle for days and started working a minute ago reads as idle. `stop` must not open on
+  Linux until this is two readings a moment apart.
+- **A process in a container** shows a path in the container's own view (*check*).
+- **`XDG_CACHE_HOME` and `XDG_CONFIG_HOME`** aren't read: `{caches}` is `~/.cache` and
+  `{app}` is `~/.config`.
+- **Yarn's cache** is `~/.cache/yarn` on Linux, and the shared table looks for
+  `{caches}/Yarn`: it isn't found.
 
 ## The one that decides safety: who works inside a folder
 
@@ -36,11 +55,11 @@ default (*seen*).
 | `private_bytes` | APFS private size | none at first, so what a removal frees is a lower bound (answered). ext4 shares no blocks; on btrfs and XFS, `FIEMAP` marks shared extents (*check*) |
 | `computer` | `gethostuuid` | `/etc/machine-id`, 32 hex digits (*seen*) |
 | `os_version` | `sw_vers` | `VERSION_ID` of `/etc/os-release` |
-| `state_dir` | `~/Library/Application Support/sparekit` | `$XDG_STATE_HOME/sparekit`, else `~/.local/state/sparekit` (answered) |
+| `state_dir` | `~/Library/Application Support/sparekit` | `$XDG_STATE_HOME/sparekit`, else `~/.local/state/sparekit` |
 | `sqlite_rows` | the `sqlite3` program | not installed by default (*seen*): S4 |
 | `plist` | `plutil` | not asked: no Xcode |
 | `local_snapshots` | `tmutil` | 0. btrfs and Timeshift snapshots hold space the same way: later |
-| `alert` | `osascript` | `zenity` or `kdialog` when there is a screen and one is installed; else it refuses, as today when no dialog can be shown |
+| `alert` | `osascript` | it refuses, for now: a person answers in the terminal. Later `zenity` or `kdialog`, when there is a screen and one is installed |
 | `show` | `open` | `xdg-open` |
 
 ## Places

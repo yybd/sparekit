@@ -4,6 +4,7 @@
 use std::fs::{self, Metadata, OpenOptions};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// The administrator, whose file a policy has to be.
 pub const ADMIN: u32 = 0;
@@ -74,4 +75,30 @@ pub fn one_form(p: PathBuf) -> PathBuf {
 /// `p` is `dir` or inside it, folder by folder: spelling and case count.
 pub fn inside(p: &Path, dir: &Path) -> bool {
     p.starts_with(dir)
+}
+
+/// A query's rows. Opened read-only, and if that fails (the folder can't take a lock file)
+/// as the file stands, without its write-ahead log: only when that log holds nothing. What
+/// is in it and not yet in the file may be the one open conversation, so a file read without
+/// it is not a list that was read.
+pub fn sqlite_rows(db: &Path, sql: &str) -> Option<Vec<serde_json::Value>> {
+    let run = |uri: String| -> Option<Vec<serde_json::Value>> {
+        let out = Command::new("sqlite3").args(["-readonly", "-json", &uri, sql]).output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        if text.trim().is_empty() {
+            return Some(vec![]);
+        }
+        serde_json::from_str(&text).ok()
+    };
+    let p = db.to_string_lossy();
+    run(format!("file:{p}?mode=ro")).or_else(|| {
+        let waiting = match std::fs::metadata(format!("{p}-wal")) {
+            Ok(m) => m.len() > 0,
+            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        };
+        if waiting { None } else { run(format!("file:{p}?immutable=1")) }
+    })
 }

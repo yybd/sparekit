@@ -1,0 +1,370 @@
+//! Linux's answers that are files: `/proc`, and two under `/etc`. Each takes the folder to
+//! read as `root`, so the tests run on a made-up one in a temp dir, on any system. Nothing
+//! here runs a program: `lsof` and `ps` aren't always installed, and `ps` cuts a program's
+//! name short.
+
+use super::{Mem, Open, Process, Socket};
+use crate::memory::Memory;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// The pids under `root`. Err when it can't be read at all.
+fn pids(root: &Path) -> Result<Vec<i32>, String> {
+    let rd = fs::read_dir(root).map_err(|e| format!("{} can't be read: {e}", root.display()))?;
+    let v: Vec<i32> = rd.flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).collect();
+    if v.is_empty() {
+        return Err(format!("{} lists no processes", root.display()));
+    }
+    Ok(v)
+}
+
+fn text(p: PathBuf) -> Option<String> {
+    fs::read(p).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// A number after `key` on a line of its own, as `status` and `meminfo` write them.
+fn field(text: &str, key: &str) -> Option<u64> {
+    text.lines().find_map(|l| l.strip_prefix(key)?.split_whitespace().next()?.parse().ok())
+}
+
+/// `stat`'s fields after the name. The name is in brackets and may hold anything, brackets
+/// and spaces included, so the line is cut at the last one.
+fn stat(root: &Path, pid: i32) -> Option<(String, Vec<String>)> {
+    let s = text(root.join(pid.to_string()).join("stat"))?;
+    let (open, close) = (s.find('(')?, s.rfind(')')?);
+    Some((s[open + 1..close].to_string(), s[close + 1..].split_whitespace().map(str::to_string).collect()))
+}
+
+/// Every process. `hz` is the kernel's clock ticks a second. Err when `/proc` can't be read.
+pub fn processes(root: &Path, hz: u64) -> Result<Vec<Process>, String> {
+    let hz = hz.max(1) as f64;
+    let up: f64 = text(root.join("uptime")).and_then(|s| s.split_whitespace().next()?.parse().ok()).ok_or("how long the system is up can't be read")?;
+    let boot = text(root.join("stat")).and_then(|s| field(&s, "btime")).ok_or("when the system started can't be read")?;
+    let mut out = vec![];
+    for pid in pids(root)? {
+        // One that ended between the listing and now is simply not there.
+        let Some((comm, f)) = stat(root, pid) else { continue };
+        let num = |i: usize| f.get(i).and_then(|v| v.parse::<u64>().ok());
+        let (Some(ppid), Some(tty), Some(user), Some(sys), Some(started)) = (num(1), f.get(4).and_then(|v| v.parse::<i64>().ok()), num(11), num(12), num(19)) else { continue };
+        let dir = root.join(pid.to_string());
+        let Some(uid) = text(dir.join("status")).and_then(|s| field(&s, "Uid:")) else { continue };
+        let cpu_secs = (user + sys) as f64 / hz;
+        let elapsed = (up - started as f64 / hz).max(0.0);
+        // The program's own path; a process of another user, or the kernel's, gives only its name.
+        let name = fs::read_link(dir.join("exe")).ok().map(|p| p.to_string_lossy().trim_end_matches(" (deleted)").to_string()).unwrap_or_else(|| comm.clone());
+        let command = text(dir.join("cmdline")).map(|c| c.split('\0').filter(|a| !a.is_empty()).collect::<Vec<_>>().join(" ")).filter(|c| !c.is_empty()).unwrap_or_else(|| comm.clone());
+        out.push(Process {
+            pid,
+            ppid: ppid as i32,
+            uid: uid as u32,
+            ended: f.first().is_some_and(|s| s == "Z"),
+            // Ticks since the system started, and when it started: no other process ever has both.
+            start: format!("{boot}+{started}"),
+            elapsed: elapsed as u64,
+            // Over its whole life, as Linux's own `ps` counts it.
+            cpu: if elapsed > 0.0 { 100.0 * cpu_secs / elapsed } else { 0.0 },
+            cpu_secs,
+            tty: tty != 0,
+            name,
+            command,
+        });
+    }
+    if out.is_empty() {
+        return Err(format!("{} lists no processes", root.display()));
+    }
+    Ok(out)
+}
+
+/// The system's own files are most of the list, and nothing there is ever offered.
+const SYSTEM: &[&str] = &["/usr/lib/", "/usr/lib64/", "/lib/", "/lib64/", "/dev/", "/proc/", "/sys/", "/memfd:"];
+
+/// The files processes have open, or only each one's working folder: `cwd` for that, `txt`
+/// for the program, `mem` for a file mapped into memory, the number for the rest. A process
+/// of another user can't be read and isn't in the list. Err when not one process could be:
+/// the caller must then treat every folder as possibly in use.
+pub fn open_files(root: &Path, only_cwd: bool) -> Result<Vec<Open>, String> {
+    let (mut out, mut read) = (vec![], 0);
+    for pid in pids(root)? {
+        let dir = root.join(pid.to_string());
+        let Ok(cwd) = fs::read_link(dir.join("cwd")) else { continue };
+        read += 1;
+        let command = stat(root, pid).map(|s| s.0).unwrap_or_default();
+        let mut seen = HashSet::new();
+        let mut add = |path: PathBuf, fd: &str| {
+            let s = path.to_string_lossy();
+            // A file that was deleted while open is no one's folder any more.
+            if !s.starts_with('/') || s.ends_with(" (deleted)") || (fd != "cwd" && SYSTEM.iter().any(|d| s.starts_with(d))) {
+                return;
+            }
+            if seen.insert((path.clone(), fd == "cwd")) {
+                out.push(Open { pid, command: command.clone(), cwd: path, fd: fd.to_string() });
+            }
+        };
+        add(cwd, "cwd");
+        if only_cwd {
+            continue;
+        }
+        if let Ok(exe) = fs::read_link(dir.join("exe")) {
+            add(exe, "txt");
+        }
+        for e in fs::read_dir(dir.join("fd")).into_iter().flatten().flatten() {
+            if let Ok(to) = fs::read_link(e.path()) {
+                add(to, &e.file_name().to_string_lossy());
+            }
+        }
+        for l in text(dir.join("maps")).unwrap_or_default().lines() {
+            // address perms offset dev inode path: the path is the rest, and may hold spaces.
+            if let Some(at) = l.find('/') {
+                add(PathBuf::from(&l[at..]), "mem");
+            }
+        }
+    }
+    if read == 0 {
+        return Err(format!("no process's working folder could be read under {}", root.display()));
+    }
+    Ok(out)
+}
+
+/// An address as `/proc/net/tcp` writes it: the bytes in hex, each four in the machine's
+/// order, then the port.
+fn address(s: &str) -> Option<(String, u16)> {
+    let (hex, port) = s.split_once(':')?;
+    let port = u16::from_str_radix(port, 16).ok()?;
+    let mut bytes = vec![];
+    for word in hex.as_bytes().chunks(8) {
+        let n = u32::from_str_radix(std::str::from_utf8(word).ok()?, 16).ok()?;
+        bytes.extend(n.to_ne_bytes());
+    }
+    let host = match bytes.len() {
+        4 if bytes == [0; 4] => "*".to_string(),
+        4 => std::net::Ipv4Addr::new(bytes[0], bytes[1], bytes[2], bytes[3]).to_string(),
+        16 if bytes == [0; 16] => "*".to_string(),
+        16 => format!("[{}]", std::net::Ipv6Addr::from(<[u8; 16]>::try_from(bytes).ok()?)),
+        _ => return None,
+    };
+    Some((host, port))
+}
+
+/// Who listens on the network and who is connected, of the processes that can be read.
+/// Err when the list of sockets can't be read.
+pub fn sockets(root: &Path) -> Result<Vec<Socket>, String> {
+    let mut owner: HashMap<String, i32> = HashMap::new();
+    for pid in pids(root)? {
+        for e in fs::read_dir(root.join(pid.to_string()).join("fd")).into_iter().flatten().flatten() {
+            if let Some(inode) = fs::read_link(e.path()).ok().and_then(|to| Some(to.to_str()?.strip_prefix("socket:[")?.strip_suffix(']')?.to_string())) {
+                owner.entry(inode).or_insert(pid);
+            }
+        }
+    }
+    let v4 = text(root.join("net/tcp")).ok_or("the list of sockets can't be read")?;
+    let v6 = text(root.join("net/tcp6")).unwrap_or_default();
+    let mut out = vec![];
+    for l in v4.lines().skip(1).chain(v6.lines().skip(1)) {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        let (Some(local), Some(remote), Some(state), Some(inode)) = (f.get(1), f.get(2), f.get(3), f.get(9)) else { continue };
+        let (Some(&pid), Some((host, port))) = (owner.get(*inode), address(local)) else { continue };
+        match *state {
+            "0A" => out.push(Socket { pid, name: format!("{host}:{port}"), connected: false }),
+            "01" => {
+                let Some((to, to_port)) = address(remote) else { continue };
+                out.push(Socket { pid, name: format!("{host}:{port}->{to}:{to_port}"), connected: true });
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// The processes systemd keeps running as services: those whose control group is a
+/// service's. Err where there is no such group at all: then no one can say.
+pub fn services(root: &Path) -> Result<HashSet<i32>, String> {
+    let v: HashSet<i32> = pids(root)?
+        .into_iter()
+        .filter(|pid| text(root.join(pid.to_string()).join("cgroup")).is_some_and(|c| c.lines().any(|l| l.rsplit('/').next().is_some_and(|unit| unit.ends_with(".service")))))
+        .collect();
+    if v.is_empty() {
+        return Err("no service of the system's was found".into());
+    }
+    Ok(v)
+}
+
+/// One process's memory. Zero when it can't be read.
+pub fn memory(root: &Path, pid: i32) -> Mem {
+    let dir = root.join(pid.to_string());
+    let kb = |s: &str, ram: &str, swap: &str| Some(Mem { ram: field(s, ram)? * 1024, swapped: field(s, swap).unwrap_or(0) * 1024 });
+    text(dir.join("smaps_rollup"))
+        .and_then(|s| kb(&s, "Rss:", "Swap:"))
+        .or_else(|| text(dir.join("status")).and_then(|s| kb(&s, "VmRSS:", "VmSwap:")))
+        .unwrap_or_default()
+}
+
+/// The machine's memory now. None when the kernel's count can't be read.
+pub fn memory_now(root: &Path) -> Option<Memory> {
+    let s = text(root.join("meminfo"))?;
+    let kb = |k: &str| field(&s, k).map(|n| n * 1024);
+    let total = kb("MemTotal:")?;
+    let free = kb("MemFree:")?.min(total);
+    // What the kernel gives up when asked: files it keeps in case they are read again, less
+    // what is really memory shared between programs.
+    let cached = (kb("Cached:").unwrap_or(0) + kb("Buffers:").unwrap_or(0) + kb("SReclaimable:").unwrap_or(0)).saturating_sub(kb("Shmem:").unwrap_or(0)).min(total - free);
+    let used = total - free - cached;
+    Some(Memory {
+        total_bytes: total,
+        used_bytes: used,
+        compressed_bytes: kb("Zswap:").unwrap_or(0).min(used),
+        cached_bytes: cached,
+        free_bytes: free,
+        wired_bytes: (kb("Unevictable:").unwrap_or(0) + kb("SUnreclaim:").unwrap_or(0) + kb("KernelStack:").unwrap_or(0) + kb("PageTables:").unwrap_or(0)).min(used),
+        swap_used_bytes: kb("SwapTotal:").unwrap_or(0).saturating_sub(kb("SwapFree:").unwrap_or(0)),
+        ..Default::default()
+    })
+}
+
+/// The 16 bytes that are this computer, from `machine-id`: 32 hex digits.
+pub fn computer(file: &Path) -> Option<[u8; 16]> {
+    let s = text(file.to_path_buf())?;
+    let s = s.trim();
+    let mut id = [0u8; 16];
+    if s.len() != 32 {
+        return None;
+    }
+    for (i, b) in id.iter_mut().enumerate() {
+        *b = u8::from_str_radix(s.get(2 * i..2 * i + 2)?, 16).ok()?;
+    }
+    (id != [0u8; 16]).then_some(id)
+}
+
+/// The system's version, as `os-release` names it.
+pub fn os_version(file: &Path) -> Option<String> {
+    let s = text(file.to_path_buf())?;
+    let v = s.lines().find_map(|l| l.strip_prefix("VERSION_ID="))?.trim().trim_matches('"').to_string();
+    (!v.is_empty() && v.len() < 20).then_some(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    /// A made-up `/proc`: a shell, a dev server it started in a repo, and a process of
+    /// another user, of which only the public files can be read.
+    fn proc() -> tempfile::TempDir {
+        let t = tempfile::tempdir().unwrap();
+        let r = t.path();
+        let w = |p: &str, s: &str| {
+            fs::create_dir_all(r.join(p).parent().unwrap()).unwrap();
+            fs::write(r.join(p), s).unwrap();
+        };
+        w("uptime", "1000.50 900.00\n");
+        w("stat", "cpu  1 2 3\nbtime 1800000000\n");
+        w("meminfo", "MemTotal:       8000 kB\nMemFree:        1000 kB\nBuffers:         100 kB\nCached:         2000 kB\nShmem:           300 kB\nSReclaimable:    200 kB\nUnevictable:      50 kB\nSwapTotal:      4000 kB\nSwapFree:       3000 kB\n");
+        // pid (name) state ppid pgrp session tty tpgid flags minflt cminflt majflt cmajflt utime stime … starttime
+        let stat = |pid: i32, name: &str, state: &str, ppid: i32, tty: i32, ticks: (u64, u64), start: u64| {
+            format!("{pid} ({name}) {state} {ppid} {pid} {pid} {tty} -1 0 0 0 0 0 {} {} 0 0 20 0 1 0 {start} 1 1\n", ticks.0, ticks.1)
+        };
+        w("10/stat", &stat(10, "bash", "S", 1, 34816, (100, 50), 10_000));
+        w("10/status", "Name:\tbash\nUid:\t1000\t1000\t1000\t1000\nVmRSS:\t    2048 kB\nVmSwap:\t     512 kB\n");
+        w("10/cmdline", "-bash\0");
+        w("10/cgroup", "0::/user.slice/user-1000.slice/session-3.scope\n");
+        symlink("/usr/bin/bash", r.join("10/exe")).unwrap();
+        symlink("/home/me", r.join("10/cwd")).unwrap();
+        fs::create_dir(r.join("10/fd")).unwrap();
+
+        // A name with a bracket and a space in it, and a program whose path has a space.
+        w("20/stat", &stat(20, "node) x", "R", 10, 0, (3000, 1000), 50_000));
+        w("20/status", "Name:\tnode\nUid:\t1000\t1000\t1000\t1000\n");
+        w("20/smaps_rollup", "00400000-7ffe rw-p 00000000 00:00 0 [rollup]\nRss:              4096 kB\nPss:              3000 kB\nSwap:             1024 kB\n");
+        w("20/cmdline", "/opt/my tools/node\0/home/me/repo/node_modules/.bin/vite\0--port\08080\0");
+        w("20/cgroup", "0::/user.slice/user-1000.slice/user@1000.service/app.slice/vite.service\n");
+        w("20/maps", "7f00-7f01 r-xp 00000000 08:01 11 /usr/lib/libc.so.6\n7f02-7f03 r--p 00000000 08:01 12 /home/me/repo/data file.db\n7f04-7f05 rw-p 00000000 00:00 0 \n");
+        symlink("/opt/my tools/node", r.join("20/exe")).unwrap();
+        symlink("/home/me/repo", r.join("20/cwd")).unwrap();
+        fs::create_dir(r.join("20/fd")).unwrap();
+        symlink("/home/me/repo/log.txt", r.join("20/fd/3")).unwrap();
+        symlink("socket:[777]", r.join("20/fd/4")).unwrap();
+        symlink("socket:[778]", r.join("20/fd/5")).unwrap();
+        symlink("/home/me/repo/gone (deleted)", r.join("20/fd/6")).unwrap();
+        symlink("/dev/null", r.join("20/fd/0")).unwrap();
+
+        // Another user's: no exe, cwd or fd to read.
+        w("30/stat", &stat(30, "sshd", "Z", 1, 0, (0, 0), 100));
+        w("30/status", "Name:\tsshd\nUid:\t0\t0\t0\t0\n");
+        w("30/cmdline", "");
+        w("30/cgroup", "0::/system.slice/ssh.service\n");
+
+        w("net/tcp", "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 777 1 x\n   1: 0100007F:1F90 0100007F:D431 01 00000000:00000000 00:00000000 00000000  1000        0 778 1 x\n   2: 0100007F:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 999 1 x\n");
+        w("net/tcp6", "  sl  local_address                         remote_address                        st\n   0: 00000000000000000000000001000000:15B3 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 777 1 x\n");
+        t
+    }
+
+    #[test]
+    fn processes_are_read_whole_whatever_they_call_themselves() {
+        let t = proc();
+        let all = processes(t.path(), 100).unwrap();
+        let p = |pid| all.iter().find(|p| p.pid == pid).unwrap();
+        assert_eq!(all.len(), 3);
+        let n = p(20);
+        assert_eq!((n.ppid, n.uid, n.ended, n.tty), (10, 1000, false, false));
+        assert_eq!(n.name, "/opt/my tools/node");
+        assert_eq!(n.command, "/opt/my tools/node /home/me/repo/node_modules/.bin/vite --port 8080");
+        assert_eq!((n.cpu_secs, n.elapsed, n.start.as_str()), (40.0, 500, "1800000000+50000"));
+        assert_eq!(n.cpu, 100.0 * 40.0 / 500.5);
+        assert!(p(10).tty);
+        // Another user's process is still counted, by the name the kernel gives it.
+        assert_eq!((p(30).name.as_str(), p(30).command.as_str(), p(30).ended, p(30).uid), ("sshd", "sshd", true, 0));
+        assert!(processes(&t.path().join("nothing"), 100).is_err());
+    }
+
+    #[test]
+    fn open_files_name_the_folder_a_process_works_in() {
+        let t = proc();
+        let cwd = open_files(t.path(), true).unwrap();
+        let of = |v: &[Open], pid| v.iter().filter(|o| o.pid == pid).map(|o| (o.fd.clone(), o.cwd.to_string_lossy().into_owned())).collect::<Vec<_>>();
+        assert_eq!(cwd.len(), 2, "the process that can't be read isn't listed");
+        assert_eq!(of(&cwd, 20), [("cwd".to_string(), "/home/me/repo".to_string())]);
+        assert_eq!(cwd[0].command.len() + cwd[1].command.len(), "bash".len() + "node) x".len());
+
+        let mut all = of(&open_files(t.path(), false).unwrap(), 20);
+        all.sort();
+        // Not the system's library, not the socket, not the file that was deleted.
+        assert_eq!(
+            all,
+            [("3", "/home/me/repo/log.txt"), ("cwd", "/home/me/repo"), ("mem", "/home/me/repo/data file.db"), ("txt", "/opt/my tools/node")].map(|(a, b)| (a.to_string(), b.to_string()))
+        );
+        // When nothing can be read, that is an error, not an empty list.
+        fs::remove_file(t.path().join("10/cwd")).unwrap();
+        fs::remove_file(t.path().join("20/cwd")).unwrap();
+        assert!(open_files(t.path(), true).is_err());
+    }
+
+    #[test]
+    fn sockets_services_and_memory() {
+        let t = proc();
+        let mut s: Vec<(i32, String, bool)> = sockets(t.path()).unwrap().into_iter().map(|s| (s.pid, s.name, s.connected)).collect();
+        s.sort();
+        // The socket whose process can't be read has no one to belong to.
+        assert_eq!(s, [(20, "*:8080".to_string(), false), (20, "127.0.0.1:8080->127.0.0.1:54321".to_string(), true), (20, "[::1]:5555".to_string(), false)]);
+        // A unit of the user's own systemd is a service too; a login session is not.
+        assert_eq!(services(t.path()).unwrap(), HashSet::from([20, 30]));
+        assert_eq!(memory(t.path(), 20), Mem { ram: 4096 * 1024, swapped: 1024 * 1024 });
+        assert_eq!(memory(t.path(), 10), Mem { ram: 2048 * 1024, swapped: 512 * 1024 }, "from status, when the rollup can't be read");
+        assert_eq!(memory(t.path(), 30), Mem::default());
+        let m = memory_now(t.path()).unwrap();
+        assert_eq!((m.total_bytes, m.free_bytes, m.cached_bytes, m.used_bytes), (8000 * 1024, 1000 * 1024, 2000 * 1024, 5000 * 1024));
+        assert_eq!((m.swap_used_bytes, m.wired_bytes), (1000 * 1024, 50 * 1024));
+        assert_eq!(m.used_bytes + m.cached_bytes + m.free_bytes, m.total_bytes);
+    }
+
+    #[test]
+    fn this_computer_and_its_version() {
+        let t = tempfile::tempdir().unwrap();
+        let (id, os) = (t.path().join("machine-id"), t.path().join("os-release"));
+        fs::write(&id, "000102030405060708090a0b0c0d0e0f\n").unwrap();
+        assert_eq!(computer(&id).unwrap()[..4], [0, 1, 2, 3]);
+        fs::write(&id, "short\n").unwrap();
+        assert_eq!(computer(&id), None);
+        fs::write(&os, "NAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\n").unwrap();
+        assert_eq!(os_version(&os).as_deref(), Some("24.04"));
+    }
+}

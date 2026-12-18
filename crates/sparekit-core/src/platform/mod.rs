@@ -4,8 +4,8 @@
 //!
 //! - `unix`: what macOS and Linux answer the same way.
 //! - `macos`, `macos_files`: the rest, as macOS answers it. All of sparekit runs there.
-//! - `linux`: only what was already written for it. What it doesn't answer yet, the
-//!   compiler lists: `cargo check --target <a Linux target>`.
+//! - `linux`, `procfs`: enough to scan on Linux, and no more: it refuses to change anything
+//!   until it was tried on real machines.
 //!
 //! A system with no file here doesn't build, and that is the list of what it needs. A tool
 //! that belongs to someone else (`git`, `xcrun simctl`, `rustup`) is not the system: it is
@@ -27,6 +27,7 @@
 //! | A path's one form; is a path inside a folder | `one_form`, `inside` |
 //! | Where sparekit keeps its files | `state_dir` |
 //! | Where this system keeps things: a path with `{app}`, `{caches}` or `{data}`; and the places only it has | `place`, `places` |
+//! | May sparekit remove, stop and bring back here, or only look | `can_change` |
 //! | Ask the person; show a folder | `HAS_ALERT`, `alert`, `show` |
 //! | Rows of a database file; a value of a property list; local snapshots | `sqlite_rows`, `plist`, `local_snapshots` |
 
@@ -42,6 +43,8 @@ mod macos_files;
 #[cfg(target_os = "macos")]
 pub use {macos::*, macos_files::*};
 
+#[cfg(any(target_os = "linux", test))]
+mod procfs;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
