@@ -1,110 +1,159 @@
 # Architecture
 
-How sparekit is built, and where each rule lives. Every other document points here for the
-shape; the safety rules themselves are in [design.md](design.md#safety-rules--every-module-keeps-them),
-and the provider format in detail is in [providers.md](providers.md).
+How sparekit is built, and where each rule lives. The safety rules are in
+[design.md](design.md#safety-rules--every-module-keeps-them); a provider's format in detail
+is in [providers.md](providers.md).
+
+## The rule
+
+**The resource says what to check, and checks. The core only decides whether everything
+passed, and only the core removes.**
+
+Everything outside the core can make sparekit know more. Nothing outside it can permit a
+removal or carry one out.
 
 ## Four parts
 
 ```
-            interfaces:  the page · the CLI · the MCP server
-                                  |
-   core:  actions · methods · the floor · evidence sets · verdicts · removing · log
-             |                    |                       |
-         providers             holders                platform
-   resources: what is there   who uses them        every question asked
-   and what it takes          and how              of the system
+          interfaces:  the page · the CLI · the MCP server
+                                |
+   core:  closed lists · its four questions · the verdict · removing
+                |                               |
+           providers                         holders
+   what is there, what it takes,       who uses it, and how
+   what to check and the checks
 ```
 
-| Part | What it is | Where |
-|---|---|---|
-| **Core** | Decides and removes. Holds the closed lists, the floor of questions, the evidence set and the verdict, the removal itself, the log | `provider.rs`, `evidence.rs`, `remove.rs`, `scan.rs`, `model.rs` |
-| **Providers** | Find resources of the kinds they declare, and answer the questions about them | `provider::ALL`, one file each |
-| **Holders** | Programs that use resources: how to tell them, and how to ask them what they use | `holders/`, one file each, `holders::ALL` |
-| **Interfaces** | How sparekit is talked to: the page, the CLI, the MCP server and its clients | `web.rs` and `page.html`, the `sparekit` crate, `interfaces/mcp.rs` and the `sparekit-mcp` crate |
+### The core
 
-Beside them, **claims** (`claims.rs`) are a holder that declares itself in a file, with no
-code, and the **platform** (`platform.rs`) is every question asked of macOS.
+It holds four things, and nothing else:
 
-**The rule under all of it: what is outside the core can make sparekit know more. Only
-the core decides, and only the core removes.** A provider answers and never permits. A
-holder adds facts and never frees. A claim can only keep.
+1. **The two closed lists.** The *actions* (`Action`, `provider.rs`): show, trash, vendor,
+   stop, worktree. The *methods* that carry them out (`Method`, `model.rs`): `trash`,
+   `simctl-delete`, `simctl-runtime-delete`, `rustup-uninstall`, `terminate`,
+   `simctl-shutdown`. Each action allows only its own methods; show allows none. A
+   provider chooses from these lists. Adding to either is a change to the core, with the
+   owner's word.
+2. **Four questions, the same for every resource it may remove** (`ENGINE_ASKS`,
+   `ENGINE_ANSWERS`): is a program using it now (a file open in it), is it on the user's
+   "always keep" list, does a claim hold it, and how much does removing it really free.
+   They are asked whatever the provider, in one place (`evidence::ask_use`, the passes in
+   `scan`).
+3. **The verdict** (`evidence`): one function gathers the answers by the provider's
+   declaration and decides. A resource may go only when every question was read and found
+   nothing. It knows no resource. A test build stops when the verdict and the evidence
+   set disagree.
+4. **Removing** (`remove.rs`): the look again before removing, the person's approval
+   matched against what is there now, the method carried out, the log, and what was freed.
+   A worktree is removed by the worktree transaction: copy out the ignored files git
+   doesn't keep, write the intent, `git worktree remove`, check what happened. It is how a
+   worktree is removed, as moving to the Trash is how a folder is; it decides nothing.
 
-## The life of one resource
+### Providers
 
-1. **A provider finds it** (`discover`), of a kind it declared, with the facts it found.
-2. **The core admits it** (`provider::admit_one`): a kind not declared, or a removal
-   method its kind's action doesn't allow, makes it shown only.
-3. **Holders add what they know**: open conversations, running sessions, a registry of
-   worktrees, claims. The rules that turn those into "keep" are the core's, the same for
-   every holder.
-4. **The core asks its own questions** (`evidence::ask_use` and the passes in `scan`):
-   a program with a file open in it, the user's "always keep", a claim, what removing it
-   frees.
-5. **The core builds the evidence set** (`evidence::of_item`): every question of the
-   kind, each with where its answer came from, whether that was read, and what it found.
-6. **The core decides**: it may go only when every question was read and found nothing
-   (`evidence::allows`). A test build stops when the verdict and the set disagree.
-7. **A person approves** what they saw, on the page, in a terminal or through an agent.
-8. **The core looks again** (`provider::find`, then `remove`): the same resource, the same
-   fingerprint, the core's questions asked again, "always keep" and claims read again,
-   and the approval matching what is there now.
-9. **The core removes it** by one method of its closed list, logs it, and measures what
+A provider finds resources and is the authority on them (`provider::ALL`, one file each).
+For each kind it finds, it declares:
+
+- its **name** and its **action**;
+- the **questions** it asks of it (`asks`), beyond the core's four;
+- for each question, the **facts** that answer it (`answers`);
+- the **words** of those facts in English (`words`); every language is in `lang/*.json`.
+
+Its code does the checking: `discover` finds, `find` looks again at one resource before it
+is removed. It adds `Source`s for what it looked at. It never decides and never removes.
+
+### Holders
+
+A holder is a program that uses resources: Claude, Codex, Xcode, a private tool
+(`holders::ALL`, one file each in `holders/`). Its file says how to tell it (the programs
+and apps it runs as) and how to ask it what it uses. Every part is optional: where it makes
+worktrees, its list of conversations, a registry of the worktrees its sessions hold, its
+sessions running now, those not archived, its scratch folder.
+
+A holder adds facts. It never frees anything: that an open conversation holds its folder,
+and that a list that can't be read keeps everything, are the core's rules, the same for
+every holder.
+
+A **claim** (`claims.rs`) is a holder that declares itself in a file, with no code. It can
+only keep.
+
+### Interfaces
+
+How sparekit is talked to: the page (`web.rs`, `page.html`), the CLI (the `sparekit`
+crate), and the MCP server (the `sparekit-mcp` crate). Which MCP clients there are, and how
+each is connected, is in `interfaces/mcp.rs`. That a program is an MCP client says nothing
+about whether it is a holder, and the other way round.
+
+Beside the four parts, **the platform** (`platform.rs`) is every question asked of macOS.
+
+## One resource, from finding to removal
+
+1. A **provider** finds it, of a kind it declared, with the facts it found.
+2. The **core** admits it: a kind not declared, or a method its action doesn't allow,
+   makes it shown only.
+3. **Holders** add what they know: open conversations, running sessions, worktree
+   registries, claims.
+4. The **core** asks its four questions.
+5. The **core** builds the evidence set: every question, where its answer came from,
+   whether that was read, and what it found.
+6. The **core** decides: it may go only when every question was read and found nothing.
+7. A **person** approves what they saw, on the page, in a terminal or through an agent.
+8. The **core** looks again through the provider: the same resource, the same
+   fingerprint, its four questions asked again, the approval matching what is there now.
+9. The **core** removes it by one method of the closed list, logs it, and measures what
    was freed.
 
-## What is declared, and where
+## The evidence set
 
-| What | Declared in | Held by |
-|---|---|---|
-| The **action** of a kind: show, trash, vendor, stop, worktree | the provider's `kinds` | `admit_one`; a kind declared `show` hands out nothing removable |
-| The **methods** an action may use | `Action::methods`, core | `admit_one` refuses any other |
-| The **floor**: the questions every resource of an action answers | `Action::floor`, core | `every_kind_answers_the_floor_of_its_action` |
-| The questions the **core** answers itself | `ENGINE_ASKS`, `ENGINE_ANSWERS`, core | `evidence::ask_use`, the passes in `scan` |
-| The questions a **kind** adds | the provider's `kinds` (`asks`) | the floor test |
-| The **facts** that answer each question | the provider's `answers` | a test build stops on a fact nobody declared |
-| The **words** of a provider's facts and kinds | the provider's `words`, each kind's `name`; every language in `lang/*.json` | `every_fact_has_its_words_on_the_page` |
-| What a provider **looked at** | `Source`s it adds while it looks | the page and the CLI show them all one way |
-| How a **holder** is told and asked | its file in `holders/` | `a_list_that_is_not_there_is_absent_and_one_that_is_broken_is_unreadable` |
+| | Whose |
+|---|---|
+| Which questions a kind asks | the provider (`asks`) |
+| Which facts answer each question | the provider (`answers`) |
+| The code that checks | the provider |
+| The four questions the same for every resource | the core |
+| Gathering the answers, and the verdict | the core: one function, the same for all |
 
-**Why the evidence set is judged in the core, though each resource declares it.** The
-provider declares what must be asked of its resources and answers it. The core keeps the
-floor, so no provider can ask less; asks the questions that are the same for every
-resource once; and judges every set the same way. A provider that judged its own could, by
-one mistake, say all is clear. This is the same split as removing: a provider never
-removes, and never permits.
+The resource says what to check and checks; the core only decides whether everything
+passed. Written into every provider, the verdict would be one safety rule in many copies,
+and a mistake in one would permit a removal.
 
-## The closed lists
+## What keeps it safe
 
-Both are the core's. A provider chooses from them; adding to either is a change to the
-core, with the owner's word.
-
-- **Actions** (`Action`): `show`, `trash`, `vendor`, `stop`, `worktree`.
-- **Methods** (`Method`): `trash`, `simctl-delete`, `simctl-runtime-delete`,
-  `rustup-uninstall`, `terminate`, `simctl-shutdown`. A worktree is removed by the
-  worktree transaction, the core's own (`remove.rs`), which is not yet a `Method`.
-
-**The worktree transaction** is the removal of a worktree: copy out the ignored files git
-doesn't keep, write the intent to the log, `git worktree remove`, check what happened and
-log it. What decides that a worktree may go is its evidence set, like any resource's; the
-transaction is only how it is removed, as moving to the Trash is.
+- The core's four questions are asked of everything it may remove, whatever the provider.
+- **What wasn't read keeps.** An answer that couldn't be read, or a fact its provider
+  didn't declare, keeps the resource.
+- **A new kind starts as show.** Moving it to removing is one line in its declaration,
+  with the owner's word: that is where whether it asks enough, recent use above all, is
+  reviewed.
+- Removal is by the closed list only, after a look again and a person's approval.
 
 ## Adding
 
-**A provider.** A file with a `Provider`: its kinds (each with a name, an action and the
-questions it asks), the facts that answer each question and their English, `discover` and
-`find`. A line in `provider::ALL`, and the words of its facts and kinds in `lang/*.json`.
-A new kind starts as `show`; moving it to removing is one line in its declaration, with the
-owner's word. The tests say what is missing.
+**A provider.** A file with a `Provider`: its kinds (name, action, questions), the facts
+that answer each question and their English, `discover` and `find`. A line in
+`provider::ALL`, and the words in `lang/*.json`. Its kinds start as show. The tests say what
+is missing.
 
-**A holder.** A file in `holders/` with a `Holder`: its id and name, the programs and apps
-it runs as, and whichever parts it has: where it makes worktrees, how its list of
-conversations is read, a registry of the worktrees its sessions hold, its sessions running
-now, those not archived, its scratch folder. A line in `holders::ALL`. No text in any
-language names it. A tool that wants no code writes a claim instead.
+**A holder.** A file in `holders/` with a `Holder`: id, name, the programs and apps it runs
+as, and whichever parts it has. A line in `holders::ALL`. No text in any language names it.
+A tool that wants no code writes a claim instead.
 
-**An interface client.** A function in `interfaces/mcp.rs` that says whether the client
-is on this machine, whether sparekit is connected to it, and how to connect it, and a line
-in `CLIENTS`.
+**An MCP client.** A function in `interfaces/mcp.rs` that says whether the client is on
+this machine, whether sparekit is connected to it, and how to connect it; a line in
+`CLIENTS`.
+
+## Where each thing is declared
+
+| What | Where | Held by |
+|---|---|---|
+| A kind's name, action and questions | the provider's `kinds` | `every_kind_asks_questions_there_are_and_each_has_its_answers`; `admit_one` |
+| The methods an action allows | `Action::methods` (core) | `admit_one` refuses any other |
+| The core's four questions and their facts | `ENGINE_ASKS`, `ENGINE_ANSWERS` (core) | asked of every resource it may remove |
+| The facts that answer each question | the provider's `answers` | a test build stops on a fact nobody declared |
+| The words of facts and kinds | the provider's `words`, each kind's `name`, `lang/*.json` | `every_fact_has_its_words_on_the_page` |
+| What a provider looked at | the `Source`s it adds | shown the same way on the page and in the CLI |
+| How a holder is told and asked | its file in `holders/` | `a_list_that_is_not_there_is_absent_and_one_that_is_broken_is_unreadable` |
+| MCP clients | `interfaces/mcp.rs`, `CLIENTS` | |
 
 ## Words
 
@@ -114,28 +163,29 @@ One word for each thing, in code, documents and the page.
 |---|---|---|
 | **resource** | Something that takes disk or memory: a folder, a simulator, a process, a worktree | thing, entry |
 | **kind** | A family of resources under the same rules: `build-dir`, `sim-device` | category, type |
-| **provider** | Finds resources of the kinds it declares, and answers the questions about them | module, scanner |
-| **action** | What may be done with a kind: show, trash, vendor, stop, worktree | method |
-| **method** | The command that carries out an action: `trash`, `simctl-delete` | action |
-| **holder** | A program that uses resources: Claude, Codex, Xcode, a private tool | agent (except where it is one), adapter |
+| **provider** | Finds resources of the kinds it declares, says what to check, and checks | module, scanner |
+| **holder** | A program that uses resources | adapter; agent, except where it is one |
 | **claim** | A holder that declares itself in a file, with no code | lock |
 | **interface** | How sparekit is talked to: the page, the CLI, the MCP server | link, connection |
-| **question** | One check that has to be made before an action | condition, rule |
-| **floor** | The questions the core requires of every resource of an action | |
-| **evidence set** | Every question of one resource, where its answer came from, and what it found | |
+| **action** | What may be done with a kind: show, trash, vendor, stop, worktree | method |
+| **method** | The command that carries out an action: `trash`, `simctl-delete` | action |
+| **question** | One check made before an action | condition, rule |
 | **fact** | One sentence as data: a code and its values | reason, message |
+| **evidence set** | Every question of one resource, where its answer came from, and what it found | |
+| **verdict** | The core's decision on an evidence set | |
 | **source** | What a provider looked at in a scan | scope |
 
 ## Not built yet
 
-What stage 3 of the plan still has to do, so this page says what is, not what will be:
+So that this page says what is, not what will be:
 
-- **Processes and worktrees are not providers yet.** They are judged by `procs.rs` and
-  `classify.rs`; their kinds are declared in `provider::BUILT_IN`. A worktree's questions
-  and the facts answering them are in `evidence::question`, not yet in a declaration.
+- **Processes and worktrees are not providers yet.** `procs.rs` and `classify.rs` judge
+  them; their kinds are declared in `provider::BUILT_IN`. A worktree's questions and the
+  facts answering them are in `evidence::question`, not in a declaration.
+- The worktree transaction is not a `Method` yet.
 - **Three structures, not one**: `Item`, `Worktree` and `AgentSession`.
 - **A contract test kit**: every provider run on fixtures of its own, every declared
   question answered, every declared fact said somewhere.
-- **The words check**: a test that fails when a word this page retires comes back.
-- Two names still say "agent" where the word is holder: the `agent-temp` kind and
-  `AgentDir`; and the report's `Item` is a resource.
+- **A words check**: a test that fails when a word retired above comes back.
+- Names that still say "agent" where the word is holder (the `agent-temp` kind,
+  `AgentDir`), and the report's `Item`, which is a resource.

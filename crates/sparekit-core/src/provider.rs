@@ -12,10 +12,10 @@
 //!   hands out nothing removable, whatever its items say; that is what a new kind starts
 //!   as, and moving it to removing is one line here, with the owner's word. A removal
 //!   method outside the action's own is refused.
-//! - **Each action has a floor of questions** (`Action::floor`) that must be answered
-//!   before anything is removed. The engine answers some itself (`ENGINE_ASKS`); the kind
-//!   declares the rest in `asks`, and may add, never take away. A test holds every kind to
-//!   its floor; the evidence set of every item is built from the same declaration.
+//! - **Before anything is removed, its questions are answered.** The engine asks its own
+//!   of everything it may remove (`ENGINE_ASKS`); the kind declares the rest in `asks`,
+//!   and the facts that answer each in its provider's `answers`. The evidence set of every
+//!   item is built from that, and judged by the engine (`evidence`).
 //! - It runs after the providers it `needs`, and only when its part of the scan is on.
 //! - The passes that follow every provider are the engine's: the user's "always keep", a
 //!   claim from outside, sizes, and what removing really frees (`scan`).
@@ -74,16 +74,6 @@ impl Action {
         }
     }
 
-    /// The questions every item of this action answers before it may go.
-    pub fn floor(self) -> &'static [&'static str] {
-        match self {
-            Action::Show => &[],
-            Action::Trash | Action::Vendor => &["use", "recent", "keep", "claims", "worth"],
-            Action::Stop => &["use", "recent", "keep", "claims"],
-            Action::Worktree => crate::evidence::QUESTIONS,
-        }
-    }
-
     /// The removal methods of the engine's closed list this action may use.
     pub fn methods(self) -> &'static [Method] {
         match self {
@@ -97,7 +87,6 @@ impl Action {
 
 /// The questions the engine answers itself for every item that has a place on disk:
 /// a program with a file open in it, the user's "always keep", a claim, what it frees.
-#[cfg_attr(not(test), allow(dead_code))] // Held by the floor test; the engine asks them in `evidence`.
 pub const ENGINE_ASKS: &[&str] = &["use", "keep", "claims", "worth"];
 
 /// The facts the engine answers its own questions with, for every provider.
@@ -129,7 +118,11 @@ pub struct Kind {
 impl Kind {
     /// Every question an item of this kind answers, in the order they are shown.
     pub fn questions(&self) -> Vec<&'static str> {
-        let mut v: Vec<&'static str> = self.action.floor().to_vec();
+        let mut v: Vec<&'static str> = match self.action {
+            Action::Show => vec![],
+            Action::Worktree => crate::evidence::QUESTIONS.to_vec(),
+            Action::Trash | Action::Vendor | Action::Stop => ENGINE_ASKS.to_vec(),
+        };
         for q in self.asks {
             if !v.contains(q) {
                 v.push(q);
@@ -305,17 +298,10 @@ mod tests {
         assert_eq!(ids.len(), ALL.len());
     }
 
-    /// Every kind that may be removed answers every question of its action's floor: the
-    /// engine answers its own, and the kind declares the rest.
+    /// Every question a kind asks is one there is, and a kind only shown asks nothing.
     #[test]
-    fn every_kind_answers_the_floor_of_its_action() {
+    fn every_kind_asks_questions_there_are_and_each_has_its_answers() {
         for k in kinds() {
-            if k.action == Action::Worktree {
-                continue;
-            }
-            for q in k.action.floor() {
-                assert!(ENGINE_ASKS.contains(q) || k.asks.contains(q), "{} is a {} kind and doesn't ask {q}", k.id, k.action.as_str());
-            }
             for q in k.asks {
                 assert!(crate::evidence::ITEM_QUESTIONS.contains(q), "{} asks {q}, which isn't a question", k.id);
             }
