@@ -149,6 +149,12 @@ which extra file names are copied out of build folders (`local_files`), and what
 `sparekit rules` lists them with an example. Only you change them: no flag and no agent
 tool lowers a rule, and every scan says what you changed.
 
+A tool of your own that sparekit doesn't know (a private agent, a nightly script) can
+say it is using a folder: it writes a small JSON file into `claims/` in the state folder,
+and takes it away when it is done. A claim can only keep something, never free it.
+The format, and how to add a provider or an agent, are in
+[docs/providers.md](docs/providers.md).
+
 State (the last scan, the removal log, the lock, and copies of git-ignored files from
 removed worktrees under `saved/`) lives in
 `~/Library/Application Support/sparekit/`, or wherever `SPAREKIT_STATE_DIR` points.

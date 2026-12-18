@@ -17,9 +17,14 @@ deletion log, the last scan and a lock, and every surface sits on top of that co
 and the MCP server that agents connect to. Its window *is* the live page (`page.html`),
 so there is one interface to keep. The details are in "The desktop app" below.
 
+**Extending it.** Each family of items is a provider, each coding agent is a file, a tool
+sparekit doesn't know can claim a folder, and every question asked of the system is in one
+place. What an extension may and may not do is in [providers.md](providers.md).
+
 State lives in `~/Library/Application Support/sparekit/` (the folder and its files are open
 to this user only): `last-scan.json`, `log.jsonl`,
-`lock`, and `saved/<id>-<time>/`, the copied-out ignored files of removed worktrees.
+`lock`, `saved/<id>-<time>/`, the copied-out ignored files of removed worktrees, and
+`claims/`, where other tools say which folders they use.
 
 ## Modules, in order
 
@@ -407,6 +412,9 @@ open but idle has no running process, and removing its worktree breaks it.
   that keeps chats without that list has chats sparekit can't place, which is a list that
   couldn't be read; one with no chat at all says nothing. The fields were read from the code
   of version 3.35.4 and its database, not yet from a chat that ran in a worktree.
+- **Since 2026-12-18 each agent is a file** in `agents/`, which says only whether its list
+  is absent, unreadable or read, and where its open conversations work. The rules above
+  are the engine's, the same for every agent.
 - **More than one session on a worktree:** every open session that names it counts. The one
   that worked last says how quiet the worktree is, for its build folders too, and one whose
   time can't be read counts as the last. Before 2026-12-18 one session stood for the
