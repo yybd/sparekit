@@ -85,8 +85,16 @@ mod tests {
         let dir = base.join("trash");
         assert_eq!(look(&dir), InTrash { bytes: Some(0), items: 0, measuring: false });
         std::fs::create_dir_all(dir.join("folder/deep")).unwrap();
-        std::fs::write(dir.join("folder/deep/a"), vec![1u8; 200_000]).unwrap();
-        std::fs::write(dir.join("file"), vec![2u8; 100_000]).unwrap();
+        // On the disk before it is measured: until then APFS can say a new file owns no blocks
+        // of its own, and under load the measuring started before that.
+        let put = |p: &str, b: u8, n: usize| {
+            use std::io::Write;
+            let mut f = std::fs::File::create(dir.join(p)).unwrap();
+            f.write_all(&vec![b; n]).unwrap();
+            f.sync_all().unwrap();
+        };
+        put("folder/deep/a", 1, 200_000);
+        put("file", 2, 100_000);
         std::fs::write(dir.join(".DS_Store"), "x").unwrap();
         let until = Instant::now() + Duration::from_secs(20);
         while look(&dir).measuring && Instant::now() < until {
