@@ -1,5 +1,9 @@
 # Providers, agents and claims
 
+> The shape of the whole and the words are in [architecture.md](architecture.md), which is
+> current. This page predates holders, interfaces, actions and declared answers, and is
+> rewritten as stage 3 ends.
+
 How sparekit is extended, and what an extension can't do. The code is
 `crates/sparekit-core/src/provider.rs`, `agents/` and `claims.rs`.
 

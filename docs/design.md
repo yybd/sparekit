@@ -19,7 +19,8 @@ so there is one interface to keep. The details are in "The desktop app" below.
 
 **Extending it.** Each family of items is a provider, each coding agent is a file, a tool
 sparekit doesn't know can claim a folder, and every question asked of the system is in one
-place. What an extension may and may not do is in [providers.md](providers.md).
+place. How the parts fit, where each rule lives and the words used for them are in
+[architecture.md](architecture.md); a provider's format in detail is in [providers.md](providers.md).
 
 State lives in `~/Library/Application Support/sparekit/` (the folder and its files are open
 to this user only): `last-scan.json`, `log.jsonl`,
