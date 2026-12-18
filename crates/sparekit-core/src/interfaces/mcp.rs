@@ -1,6 +1,9 @@
-//! Which coding agents of this machine have sparekit's MCP server, so the page offers to
-//! connect only those that don't. The agents' settings are read and never written, and
-//! nothing of them is kept or shown but whether sparekit is in there.
+//! sparekit's MCP server, as an interface: which clients of this machine have it, so the
+//! page offers to connect only those that don't. Their settings are read and never written,
+//! and nothing of them is kept or shown but whether sparekit is in there.
+//!
+//! A client is a program sparekit is talked to from. That one of them is also a holder
+//! (`holders`), a program that uses resources, is a fact about it there, not here.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -49,11 +52,52 @@ impl Found {
     }
 }
 
-/// Every agent that can be connected and is on this machine, in the agents' own order.
+/// Every client sparekit's MCP server can be connected to, in the order they are offered.
+/// Each one says whether it is on this machine, whether sparekit is in it, and how to add it.
+pub const CLIENTS: &[fn(&Path, &str) -> Option<AgentLink>] = &[claude_code, codex, antigravity, cursor];
+
+/// Every client that can be connected and is on this machine.
 pub fn links(home: &Path, server: &Path) -> Vec<AgentLink> {
     let path = server.to_string_lossy();
-    super::ALL.iter().filter_map(|a| a.link?(home, &path)).collect()
+    CLIENTS.iter().filter_map(|c| c(home, &path)).collect()
 }
+/// Claude Code is offered always: it is what most people run sparekit from.
+fn claude_code(home: &Path, path: &str) -> Option<AgentLink> {
+    let (found, _) = json(&home.join(".claude.json"));
+    let add = format!("claude mcp add --scope user sparekit -- {}", crate::web::shell_word(path));
+    let how = if found == Found::Stale { format!("claude mcp remove --scope user sparekit && {add}") } else { add };
+    Some(AgentLink { name: crate::holders::claude::CODE.name, connected: found.connected(), how, file: None, among: false })
+}
+
+/// Codex may be the app alone, with no `codex` in the terminal: what is offered writes the
+/// same lines `codex mcp add` does, and needs no such command. Only where adding lines at the
+/// end can't break the file, and by hand otherwise.
+fn codex(home: &Path, path: &str) -> Option<AgentLink> {
+    if !home.join(".codex").is_dir() {
+        return None;
+    }
+    let text = read(&home.join(".codex/config.toml"));
+    let found = text.as_ref().map_or(Found::Unknown, |t| t.as_deref().map_or(Found::No, toml));
+    let inline = text.iter().flatten().flat_map(|t| t.lines()).map(str::trim).any(|l| l.starts_with("mcp_servers") || l.starts_with("[mcp_servers]"));
+    let plain = path.chars().all(|c| c.is_alphanumeric() || "/._-+@ ".contains(c));
+    let file = "~/.codex/config.toml";
+    let made = |how, file| AgentLink { name: crate::holders::codex::AGENT.name, connected: found.connected(), how, file, among: false };
+    Some(if found == Found::No && !inline && plain {
+        made(format!(r#"printf '\n[mcp_servers.sparekit]\ncommand = "{path}"\n' >> {file}"#), None)
+    } else {
+        made(format!("[mcp_servers.sparekit]\ncommand = {}", serde_json::Value::from(path)), Some(file))
+    })
+}
+
+fn cursor(home: &Path, path: &str) -> Option<AgentLink> {
+    home.join(".cursor").is_dir().then(|| in_json("Cursor (Grok Build)", home, "~/.cursor/mcp.json", path))
+}
+
+fn antigravity(home: &Path, path: &str) -> Option<AgentLink> {
+    let here = [".gemini/config", ".gemini/antigravity", ".gemini/antigravity-cli", ".gemini/antigravity-ide"];
+    here.iter().any(|d| home.join(d).is_dir()).then(|| in_json(crate::holders::antigravity::AGENT.name, home, "~/.gemini/config/mcp_config.json", path))
+}
+
 
 /// An agent whose settings are a JSON file with `mcpServers` in it.
 pub fn in_json(name: &'static str, home: &Path, file: &'static str, path: &str) -> AgentLink {

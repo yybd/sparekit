@@ -125,8 +125,8 @@ impl Config {
             state_dir,
             claude_desktop_dir: Some(home.join("Library/Application Support/Claude")),
             claude_sessions_dir: Some(home.join(".claude/sessions")),
-            chat_dirs: crate::agents::chat_dirs(&home),
-            agent_dirs: crate::agents::worktree_dirs(&home),
+            chat_dirs: crate::holders::chat_dirs(&home),
+            agent_dirs: crate::holders::worktree_dirs(&home),
             recent_days: 7,
             device_days: 7,
             tool_days: 7,
@@ -233,7 +233,7 @@ impl Config {
                 ("LM Studio".into(), home.join(".lmstudio/models")),
                 ("Whisper".into(), home.join(".cache/whisper")),
             ],
-            ai_data: crate::agents::data(&home)
+            ai_data: crate::holders::data(&home)
                 .into_iter()
                 .chain(
                     [
@@ -244,7 +244,7 @@ impl Config {
                     .map(|(t, p, w)| (t.to_string(), home.join(p), w.to_string())),
                 )
                 .collect(),
-            agent_temp_dirs: vec![("Claude Code".into(), PathBuf::from(format!("/private/tmp/claude-{}", crate::platform::uid())))],
+            agent_temp_dirs: crate::holders::scratch_dirs(),
             model_idle_days: 30,
             keep: vec![],
             local_files: vec![],

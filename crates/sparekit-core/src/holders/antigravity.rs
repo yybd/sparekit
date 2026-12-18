@@ -1,12 +1,12 @@
 //! Antigravity: the app, its `agy` command, and its editor.
 
-use super::{file_uri, link, missing, Agent, Chats, Talk};
+use super::{file_uri, missing, Chats, Holder, Talk};
 use crate::platform::sqlite_rows;
 use crate::util::canon;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-pub const AGENT: Agent = Agent {
+pub const AGENT: Holder = Holder {
     id: "antigravity",
     name: "Antigravity",
     programs: &["agy"],
@@ -15,8 +15,7 @@ pub const AGENT: Agent = Agent {
     worktrees: Some(".gemini/antigravity/worktrees"),
     chats: Some((".gemini", chats)),
     data: &[("Gemini and Antigravity", ".gemini", "app")],
-    link: Some(connect),
-    ..Agent::NONE
+    ..Holder::NONE
 };
 
 /// Antigravity's app and its `agy` command each keep a `conversation_summaries.db`, with much
@@ -89,9 +88,4 @@ fn chats(dir: &Path) -> Chats {
         talks.extend(dirs.into_iter().map(|cwd| Talk { cwd, title: title.clone(), at }));
     }
     Chats::Read { path: first, total, open, talks }
-}
-
-fn connect(home: &Path, path: &str) -> Option<link::AgentLink> {
-    let here = [".gemini/config", ".gemini/antigravity", ".gemini/antigravity-cli", ".gemini/antigravity-ide"];
-    here.iter().any(|d| home.join(d).is_dir()).then(|| link::in_json(AGENT.name, home, "~/.gemini/config/mcp_config.json", path))
 }

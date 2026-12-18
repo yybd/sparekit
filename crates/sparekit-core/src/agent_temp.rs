@@ -99,7 +99,7 @@ pub fn discover(cfg: &Config, now: u64) -> Vec<(Item, Option<PathBuf>)> {
     let mut all = Vec::new();
     let open = if cfg.check_processes { crate::hosts::open_files() } else { Ok(vec![]) };
     let hosts = crate::hosts::load(cfg);
-    let idle = crate::hosts::open_desktop_sessions(cfg);
+    let idle = crate::holders::open_sessions(cfg);
     // A record of sessions that couldn't be read may name any of these folders.
     let unread = idle.is_err() || hosts.unread.iter().any(|f| f.code == "unread_sessions");
     let look = Look {

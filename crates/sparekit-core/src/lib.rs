@@ -5,7 +5,6 @@
 //! surface (the CLI, the MCP server) goes through [`scan`], [`explain`] and
 //! [`remove`], so the safety rules in `docs/design.md` live here and only here.
 
-mod agents;
 mod ai;
 pub mod ask;
 mod caches;
@@ -31,6 +30,7 @@ mod restore;
 mod saved;
 mod agent_temp;
 mod holders;
+mod interfaces;
 mod outcome;
 pub mod proof;
 mod scan;

@@ -61,8 +61,7 @@ pub struct Lease {
     pub unread: bool,
 }
 
-pub use crate::agents::claude::open_desktop_sessions;
-pub use crate::agents::Thread;
+pub use crate::holders::Thread;
 
 #[derive(Default)]
 pub struct HostData {
@@ -84,14 +83,18 @@ pub struct HostData {
 pub fn load(cfg: &Config) -> HostData {
     let mut h = HostData::default();
     h.desktop.state = "off".into();
-    crate::agents::claude::load_leases(cfg, &mut h);
-    let lists = crate::agents::lists(&cfg.chat_dirs);
+    for r in crate::holders::ALL.iter().filter_map(|a| a.registry) {
+        r(cfg, &mut h);
+    }
+    let lists = crate::holders::lists(&cfg.chat_dirs);
     h.chats = lists.records;
     h.threads = lists.threads;
     h.notes.extend(lists.notes);
     h.sources.extend(lists.sources);
     h.unread.extend(lists.unread);
-    crate::agents::claude::load_running(cfg, &mut h);
+    for r in crate::holders::ALL.iter().filter_map(|a| a.running) {
+        r(cfg, &mut h);
+    }
     h
 }
 

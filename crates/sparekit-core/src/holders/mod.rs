@@ -1,26 +1,34 @@
-//! What sparekit knows of each coding agent, one file an agent. Every part is optional: the
-//! programs it runs as, the folder it makes worktrees in, its list of conversations, and how
-//! sparekit's MCP server is connected to it.
+//! Holders: the programs that use resources, one file a holder. A holder file says how to
+//! tell the program and how to ask it what it uses. Every part is optional: the programs it
+//! runs as, the folder it makes worktrees in, its list of conversations, a registry of the
+//! worktrees its sessions hold, the sessions running now, and its scratch folders.
 //!
-//! **An agent's file says what it found. It never decides.** A conversation that is open
+//! **A holder's file says what it found. It never decides.** A conversation that is open
 //! holds the folder it works in, and a list that is there and can't be read keeps every
-//! worktree: both rules are the engine's (`classify`), the same for every agent. Another
-//! agent is another file here and a line in `ALL`; no text in any language names it.
+//! worktree: both rules are the engine's (`classify`), the same for every holder. Another
+//! holder is another file here and a line in `ALL`; no text in any language names it.
+//! How sparekit is talked to from a program (its MCP server) is not here: `interfaces`.
+//!
+//! `shown` names the holders of a folder found now, for the page: shown, never decided by.
 
 pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub mod cursor;
-pub mod link;
 mod others;
+pub mod shown;
+pub use shown::{agent, checkout, cli_agent, en, mixed_en, of, Owners};
 
 use crate::model::{ChatRecord, Fact};
 use std::path::{Path, PathBuf};
 
+/// Reads the ids of a holder's sessions that aren't archived.
+pub type Sessions = fn(&crate::config::Config) -> Result<std::collections::HashSet<String>, ()>;
+
 /// Reads an agent's list of conversations from its data folder.
 pub type Reader = fn(&Path) -> Chats;
 
-pub struct Agent {
+pub struct Holder {
     /// In codes and in the report: `codex`.
     pub id: &'static str,
     /// As people know it: `Codex`.
@@ -40,17 +48,37 @@ pub struct Agent {
     pub chats: Option<(&'static str, Reader)>,
     /// What it keeps on disk, for the list of agents' data: title, folder under home, kind.
     pub data: &'static [(&'static str, &'static str, &'static str)],
-    /// How sparekit's MCP server is connected to it. None when it isn't on this machine.
-    pub link: Option<fn(&Path, &str) -> Option<link::AgentLink>>,
+    /// A registry of the worktrees its sessions hold, read into the machine's records.
+    pub registry: Option<fn(&crate::config::Config, &mut crate::hosts::HostData)>,
+    /// Its sessions running now, read into the machine's records.
+    pub running: Option<fn(&crate::config::Config, &mut crate::hosts::HostData)>,
+    /// The folder its sessions make scratch folders in, one a session.
+    pub scratch: Option<fn() -> PathBuf>,
+    /// The ids of its sessions that aren't archived, running or not: one with no process may
+    /// still be gone back to. An error when a record of them can't be read.
+    pub idle: Option<Sessions>,
 }
 
-impl Agent {
-    pub const NONE: Agent =
-        Agent { id: "", name: "", programs: &[], packages: &[], apps: &[], is: None, worktrees: None, chats: None, data: &[], link: None };
+impl Holder {
+    pub const NONE: Holder = Holder {
+        id: "",
+        name: "",
+        programs: &[],
+        packages: &[],
+        apps: &[],
+        is: None,
+        worktrees: None,
+        chats: None,
+        data: &[],
+        registry: None,
+        running: None,
+        scratch: None,
+        idle: None,
+    };
 }
 
 /// Every agent sparekit knows. The order is the order they are shown in.
-pub const ALL: &[&Agent] = &[
+pub const ALL: &[&Holder] = &[
     &claude::CODE,
     &claude::DESKTOP,
     &codex::AGENT,
@@ -69,18 +97,18 @@ pub fn name(id: &str) -> &str {
 }
 
 /// The agent a program is, by its name or its whole path.
-pub fn of_program(path: &str) -> Option<&'static Agent> {
+pub fn of_program(path: &str) -> Option<&'static Holder> {
     let base = path.rsplit('/').next().unwrap_or(path);
     ALL.iter().copied().find(|a| a.programs.contains(&base) || a.is.is_some_and(|f| f(path)))
 }
 
 /// The agent a script is, when the process itself is `node` or `python`.
-pub fn of_script(script: &str) -> Option<&'static Agent> {
+pub fn of_script(script: &str) -> Option<&'static Holder> {
     of_program(script).or_else(|| ALL.iter().copied().find(|a| a.packages.iter().any(|p| script.contains(&format!("/node_modules/{p}/")))))
 }
 
 /// The agent an app is, by the name of its bundle.
-pub fn of_app(app: &str) -> Option<&'static Agent> {
+pub fn of_app(app: &str) -> Option<&'static Holder> {
     ALL.iter().copied().find(|a| a.apps.contains(&app))
 }
 
@@ -181,6 +209,21 @@ pub fn worktree_dirs(home: &Path) -> Vec<(String, PathBuf)> {
     ALL.iter().filter_map(|a| Some((a.id.to_string(), home.join(a.worktrees?)))).collect()
 }
 
+/// The sessions of every holder that aren't archived. One record that can't be read is an
+/// error: any of them may be open.
+pub fn open_sessions(cfg: &crate::config::Config) -> Result<std::collections::HashSet<String>, ()> {
+    let mut out = std::collections::HashSet::new();
+    for f in ALL.iter().filter_map(|a| a.idle) {
+        out.extend(f(cfg)?);
+    }
+    Ok(out)
+}
+
+/// Where each holder's sessions make scratch folders on this machine.
+pub fn scratch_dirs() -> Vec<(String, PathBuf)> {
+    ALL.iter().filter_map(|a| Some((a.name.to_string(), (a.scratch?)()))).collect()
+}
+
 /// What the agents keep on disk: title, folder, kind.
 pub fn data(home: &Path) -> Vec<(String, PathBuf, String)> {
     ALL.iter().flat_map(|a| a.data.iter()).map(|(t, p, w)| (t.to_string(), home.join(p), w.to_string())).collect()
@@ -221,7 +264,7 @@ mod tests {
     /// No two agents claim the same program, package or app: the first would win in silence.
     #[test]
     fn no_two_agents_claim_the_same_name() {
-        for pick in [|a: &Agent| a.programs, |a: &Agent| a.packages, |a: &Agent| a.apps] {
+        for pick in [|a: &Holder| a.programs, |a: &Holder| a.packages, |a: &Holder| a.apps] {
             let mut all: Vec<_> = ALL.iter().flat_map(|a| pick(a).iter()).collect();
             let n = all.len();
             all.sort();

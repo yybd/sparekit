@@ -215,7 +215,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         let title = if th.title.is_empty() { "untitled".to_string() } else { th.title.clone() };
         sessions.push(Hold {
             by: th.agent.into(),
-            detail: format!("the open {} conversation \"{title}\" works in it{ago}", crate::agents::name(th.agent)),
+            detail: format!("the open {} conversation \"{title}\" works in it{ago}", crate::holders::name(th.agent)),
             session: Some(title),
             days,
         });

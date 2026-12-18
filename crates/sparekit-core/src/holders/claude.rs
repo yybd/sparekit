@@ -4,7 +4,7 @@
 //! published interface. sparekit reads it only at the schema version it was written against;
 //! any other version, or a file it can't parse, keeps every worktree and the scan says so.
 
-use super::{link, Agent};
+use super::Holder;
 use crate::config::Config;
 use crate::hosts::{ClaudeProc, HostData, Lease, SessionInfo};
 use crate::model::Fact;
@@ -14,22 +14,25 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const CODE: Agent = Agent {
+pub const CODE: Holder = Holder {
     id: "claude",
     name: "Claude Code",
     programs: &["claude"],
     packages: &["@anthropic-ai/claude-code"],
     data: &[("Claude Code", ".claude/projects", "chats")],
-    link: Some(connect),
-    ..Agent::NONE
+    running: Some(load_running),
+    scratch: Some(|| PathBuf::from(format!("/private/tmp/claude-{}", crate::platform::uid()))),
+    ..Holder::NONE
 };
 
-pub const DESKTOP: Agent = Agent {
+pub const DESKTOP: Holder = Holder {
     id: "claude-desktop",
     name: "Claude desktop app",
     apps: &["Claude"],
     data: &[("Claude", "Library/Application Support/Claude/vm_bundles", "app")],
-    ..Agent::NONE
+    registry: Some(load_leases),
+    idle: Some(open_desktop_sessions),
+    ..Holder::NONE
 };
 
 const DESKTOP_SCHEMA: u64 = 2;
@@ -37,14 +40,6 @@ const DESKTOP_SCHEMA: u64 = 2;
 /// A record of Claude's sessions that is on the machine and couldn't be read.
 fn unread(which: &str, how: &str, version: &str) -> Fact {
     Fact::new(&format!("unread_{which}"), &[("how", how.to_string()), ("v", version.to_string())])
-}
-
-/// Claude Code is offered always: it is what most people run sparekit from.
-fn connect(home: &Path, path: &str) -> Option<link::AgentLink> {
-    let (found, _) = link::json(&home.join(".claude.json"));
-    let add = format!("claude mcp add --scope user sparekit -- {}", crate::web::shell_word(path));
-    let how = if found == link::Found::Stale { format!("claude mcp remove --scope user sparekit && {add}") } else { add };
-    Some(link::AgentLink { name: CODE.name, connected: found.connected(), how, file: None, among: false })
 }
 
 /// The desktop app's leases into `h`.

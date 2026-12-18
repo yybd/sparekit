@@ -42,7 +42,7 @@ pub fn question(f: &Fact) -> (&'static str, String) {
 pub fn hold_fact(h: &Hold, quiet_days: u64) -> Fact {
     let who = if h.by == "claude-desktop" { "desktop" } else { "chat" };
     let s = ("s", h.session.clone().unwrap_or_default());
-    let agent = ("agent", crate::agents::name(&h.by).to_string());
+    let agent = ("agent", crate::holders::name(&h.by).to_string());
     match h.days {
         Some(d) if d >= quiet_days => Fact::new(&format!("tree_quiet_{who}"), &[s, agent, ("d", d.to_string())]),
         Some(d) => Fact::new(&format!("tree_held_{who}"), &[s, agent, ("d", d.to_string())]),

@@ -307,7 +307,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
     let named = crate::hosts::load(cfg).claude_procs;
     let claims = crate::claims::load(cfg);
     let dirs = if cfg.measure_size { crate::hosts::cwd_processes().unwrap_or_default() } else { vec![] };
-    let open = crate::hosts::open_desktop_sessions(cfg).unwrap_or_default();
+    let open = crate::holders::open_sessions(cfg).unwrap_or_default();
     let by_pid: HashMap<i32, &P> = procs.iter().map(|p| (p.pid, p)).collect();
     let uid = crate::platform::uid();
     let agent_of = |p: &P| -> Option<&'static str> {

@@ -1,11 +1,11 @@
 //! Cursor, called Grok Build since 2026-11-30: the app and its `cursor-agent` command.
 
-use super::{link, missing, Agent, Chats, Talk};
+use super::{missing, Chats, Holder, Talk};
 use crate::platform::sqlite_rows;
 use crate::util::canon;
 use std::path::{Path, PathBuf};
 
-pub const AGENT: Agent = Agent {
+pub const AGENT: Holder = Holder {
     id: "cursor",
     name: "Cursor",
     programs: &["cursor-agent"],
@@ -15,8 +15,7 @@ pub const AGENT: Agent = Agent {
     worktrees: Some(".cursor/worktrees"),
     chats: Some(("Library/Application Support/Cursor", chats)),
     data: &[("Cursor", "Library/Application Support/Cursor/User", "app")],
-    link: Some(connect),
-    ..Agent::NONE
+    ..Holder::NONE
 };
 
 /// Cursor lists its chats in `composerHeaders`, and each chat's own data names the worktree
@@ -79,8 +78,4 @@ fn chats(dir: &Path) -> Chats {
         }));
     }
     Chats::Read { path: db, total: list.len(), open: n, talks }
-}
-
-fn connect(home: &Path, path: &str) -> Option<link::AgentLink> {
-    home.join(".cursor").is_dir().then(|| link::in_json("Cursor (Grok Build)", home, "~/.cursor/mcp.json", path))
 }
