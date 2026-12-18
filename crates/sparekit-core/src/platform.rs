@@ -140,13 +140,40 @@ pub fn computer() -> Option<[u8; 16]> {
     (unsafe { libc::gethostuuid(id.as_mut_ptr(), &wait) } == 0 && id != [0u8; 16]).then_some(id)
 }
 
-/// What a process really takes: its memory in use, compressed and swapped out.
-pub fn footprint(pid: i32) -> u64 {
+/// A process's memory: what it holds in RAM now, and the rest of its footprint, which macOS
+/// has compressed or put in swap. Ending it gives back the first as RAM; the second only
+/// shrinks the compressor and the swap. Zero when the process can't be read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mem {
+    pub ram: u64,
+    pub swapped: u64,
+}
+
+impl std::ops::Add for Mem {
+    type Output = Mem;
+    fn add(self, o: Mem) -> Mem {
+        Mem { ram: self.ram + o.ram, swapped: self.swapped + o.swapped }
+    }
+}
+
+impl std::iter::Sum for Mem {
+    fn sum<I: Iterator<Item = Mem>>(it: I) -> Mem {
+        it.fold(Mem::default(), |a, b| a + b)
+    }
+}
+
+pub fn memory(pid: i32) -> Mem {
     // SAFETY: the struct is plain numbers, and the call fills it or fails.
     unsafe {
         let mut r: libc::rusage_info_v2 = std::mem::zeroed();
         let ok = libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, (&mut r as *mut libc::rusage_info_v2).cast());
-        if ok == 0 { r.ri_phys_footprint } else { 0 }
+        if ok != 0 {
+            return Mem::default();
+        }
+        // The resident size counts pages shared with other programs too: the RAM given back
+        // is at most this.
+        let ram = r.ri_resident_size;
+        Mem { ram, swapped: r.ri_phys_footprint.saturating_sub(ram) }
     }
 }
 

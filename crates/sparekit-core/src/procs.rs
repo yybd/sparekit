@@ -165,7 +165,7 @@ fn snapshot() -> Result<Snapshot, String> {
     })
 }
 
-use crate::platform::footprint as memory;
+use crate::platform::{memory, Mem};
 
 // ---------- what each process is ----------
 
@@ -335,7 +335,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
         }
         let all = tree(&procs, p.pid);
         let mut kids: Vec<(u64, &P)> =
-            all.iter().filter(|c| c.pid != p.pid && agent_of(c).is_none()).map(|c| (memory(c.pid), *c)).collect();
+            all.iter().filter(|c| c.pid != p.pid && agent_of(c).is_none()).map(|c| (memory(c.pid).ram, *c)).collect();
         kids.sort_by(|a, b| b.0.cmp(&a.0));
         let running = shown_names(kids.into_iter().map(|k| k.1));
         let cwd = named
@@ -358,12 +358,14 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
             h if h < 48 => Fact::new("session_quiet", &[("hours", h.to_string())]),
             h => Fact::new("session_quiet_days", &[("days", (h / 24).to_string())]),
         });
+        let mem: Mem = all.iter().map(|c| memory(c.pid)).sum();
         out.push(Item {
             id: id_for(Path::new(&format!("proc-session:{}:{}", p.pid, p.start))),
             kind: "proc-session".into(),
             name: named.iter().find(|c| c.pid == p.pid).and_then(|c| c.name.clone()).unwrap_or_else(|| agent.to_string()),
             key: p.pid.to_string(),
-            mem_bytes: Some(all.iter().map(|c| memory(c.pid)).sum()),
+            mem_bytes: Some(mem.ram),
+            swap_bytes: Some(mem.swapped),
             removable: blockers.is_empty(),
             blockers,
             facts: quiet.into_iter().chain(cwd.iter().map(|c| Fact::new("proc_cwd", &[("path", c.to_string_lossy().into_owned())]))).collect(),
@@ -772,7 +774,8 @@ pub fn discover(cfg: &Config, scope: &mut ProcScope) -> Vec<Item> {
         let dirs = crate::hosts::cwd_processes().unwrap_or_default();
         for it in &mut out {
             let pid: i32 = it.key.parse().unwrap_or(0);
-            it.mem_bytes = Some(tree(&s.procs, pid).iter().map(|p| memory(p.pid)).sum());
+            let m: Mem = tree(&s.procs, pid).iter().map(|p| memory(p.pid)).sum();
+            (it.mem_bytes, it.swap_bytes) = (Some(m.ram), Some(m.swapped));
             if let Some(d) = dirs.iter().find(|d| d.pid == pid).filter(|d| d.cwd != Path::new("/")) {
                 it.facts.insert(0, Fact::new("proc_cwd", &[("path", d.cwd.to_string_lossy().into_owned())]));
             }
@@ -783,7 +786,8 @@ pub fn discover(cfg: &Config, scope: &mut ProcScope) -> Vec<Item> {
         if let Some(v) = list.ok().and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok()) {
             for (mut it, pids) in simulators(&v, &s.procs, now_secs(), cfg.min_process_hours) {
                 if cfg.measure_size {
-                    it.mem_bytes = Some(pids.into_iter().map(memory).sum());
+                    let m: Mem = pids.into_iter().map(memory).sum();
+                    (it.mem_bytes, it.swap_bytes) = (Some(m.ram), Some(m.swapped));
                 }
                 out.push(it);
             }
@@ -913,6 +917,7 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
             let entry = json!({
                 "time": iso(now_secs()), "via": via, "id": r.id, "outcome": r.outcome, "reason": r.reason,
                 "kind": old.map(|i| &i.kind), "key": old.map(|i| &i.key), "name": r.name, "mem_bytes": r.mem_bytes,
+                "swap_bytes": old.and_then(|i| i.swap_bytes),
             });
             if let Err(e) = state.append_log(&entry) {
                 eprintln!("sparekit: {e}");
@@ -977,7 +982,10 @@ fn terminate(pid: i32, start: &str, wait: Duration) -> Result<(), String> {
 pub fn describe_en(it: &Item, full: bool) -> String {
     let mut s = format!("{}: {}", crate::items::kind_en(&it.kind), it.name);
     if let Some(m) = it.mem_bytes {
-        s += &format!("\nMemory: {}", human_mem(m));
+        s += &format!("\nIn RAM: {}", human_mem(m));
+    }
+    if let Some(m) = it.swap_bytes.filter(|m| *m > 0) {
+        s += &format!("\nCompressed or in swap: {} more (ending it doesn't give this back as RAM)", human_mem(m));
     }
     if let Some(t) = it.last_used {
         s += &format!("\nRunning since: {}", iso(t));

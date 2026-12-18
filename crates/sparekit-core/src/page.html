@@ -865,7 +865,9 @@ function showFree() {
 // Measured at each refresh, not at the scan. What macOS keeps only as a file cache counts
 // as available: it gives that up as soon as a program needs it.
 function showMemory(m) {
-  const can = data.report ? stoppable(data.report).filter(x => x.removable) : [], frees = sum(can, bytesOf);
+  // What stopping gives back is what they hold in RAM; the rest of theirs only shrinks the
+  // compressor and the swap, and is said apart.
+  const can = data.report ? stoppable(data.report).filter(x => x.removable) : [], frees = sum(can, bytesOf), swapped = sum(can, x => x.swap_bytes);
   $("memCan").textContent = data.report ? mem(frees) : "–";
   $("memCanK").textContent = data.report ? t("heroStop", { n: can.length }) : "";
   $("pressure").hidden = !m || !["warning", "critical"].includes(m.pressure);
@@ -875,7 +877,7 @@ function showMemory(m) {
   $("ramFree").textContent = mem(free);
   $("ramTotal").textContent = t("diskOf", { size: mem(m.total_bytes) });
   $("ramLine").replaceChildren(...[
-    frees ? t("memIncl") : "",
+    swapped ? t("memIncl", { size: mem(swapped) }) : "",
     t("ramUsed") + " " + mem(m.used_bytes),
     t("ramComp") + " " + mem(m.compressed_bytes),
     t("ramSwap") + " " + mem(m.swap_used_bytes),
@@ -1181,7 +1183,8 @@ function itemDetail(i) {
   add(proc ? "k_stopLoses" : "loses", i.loses.map(f => el("div", {}, rich(fx(f)))), losesMine ? "lost" : null);
   add(proc ? "k_stopBack" : "comesBackK", rich(fx(i.comes_back)));
   add(proc ? "k_stopHow" : "howK", howText(i));
-  add(proc ? "thMemory" : "thSize", proc ? mem(i.mem_bytes) : human(i.size_bytes));
+  add(proc ? "thInRam" : "thSize", proc ? mem(i.mem_bytes) : human(i.size_bytes));
+  if (proc && i.swap_bytes) add("thSwapped", t("swappedNote", { size: mem(i.swap_bytes) }));
   if (partly(i)) add("freesRow", t("freesWhy", { size: human(i.frees_bytes) }));
   if (i.quiet_secs != null) add("sessLast", ago(data.report.scanned_at - i.quiet_secs));
   add(proc ? "k_started" : "lastUsed", i.last_used ? ago(i.last_used) : t("usedNever"));

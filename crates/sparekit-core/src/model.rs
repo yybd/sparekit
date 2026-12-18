@@ -394,9 +394,14 @@ pub struct Item {
     /// links, APFS clones) don't count. Measured only for what can be removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frees_bytes: Option<u64>,
-    /// Memory in use: processes only.
+    /// What it holds in RAM now, with everything it started: what ending it gives back.
+    /// Processes and sessions only. At most: pages shared with other programs count too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mem_bytes: Option<u64>,
+    /// The rest of its memory, which macOS compressed or put in swap. Ending it shrinks
+    /// those, and gives back no RAM.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swap_bytes: Option<u64>,
     /// Processes: processor time used so far, with everything under it, in seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpu_secs: Option<f64>,
