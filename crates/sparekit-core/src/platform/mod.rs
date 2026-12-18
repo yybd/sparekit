@@ -19,7 +19,7 @@
 //! | Everything in a folder, in one call | `list_in_full` (None: read one by one) |
 //! | The bytes of a file no other file shares | `private_bytes` |
 //! | Free and full size of a volume | `disk_bytes` |
-//! | Every process; the files and folders they hold; who listens; the system's services | `ps`, `open_files`, `listening`, `services` |
+//! | Every process; the files and folders they hold; who listens; what the system itself keeps running | `processes`, `open_files`, `sockets`, `services` |
 //! | Is a process there; ask it to end; its memory | `pid_alive`, `ask_to_end`, `memory` |
 //! | The machine's memory | `memory_now` |
 //! | This user, this computer, this system's version | `uid`, `ADMIN`, `computer`, `os_version` |
@@ -44,6 +44,48 @@ pub use {macos::*, macos_files::*};
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::*;
+
+/// One running process, as the system tells it.
+#[derive(Clone, Debug)]
+pub struct Process {
+    pub pid: i32,
+    pub ppid: i32,
+    pub uid: u32,
+    /// Already ended, and waiting for its parent to notice.
+    pub ended: bool,
+    /// When it started, as the system writes it. With the pid it names one process for good.
+    pub start: String,
+    /// Seconds since it started.
+    pub elapsed: u64,
+    /// Share of a processor it uses now, in percent.
+    pub cpu: f64,
+    /// Processor time it has used since it started, in seconds.
+    pub cpu_secs: f64,
+    /// It has a terminal.
+    pub tty: bool,
+    /// The program, as the system names it: its path, or whatever the process calls itself.
+    pub name: String,
+    /// The whole command line. Never saved or shown.
+    pub command: String,
+}
+
+/// One file a process has open. `cwd` is its path: the working folder itself when `fd` is
+/// `cwd`, and the program it runs when `fd` is `txt`.
+#[derive(Clone, Debug)]
+pub struct Open {
+    pub pid: i32,
+    pub command: String,
+    pub cwd: std::path::PathBuf,
+    pub fd: String,
+}
+
+/// One TCP socket: `name` is "from->to" or "addr:port".
+#[derive(Clone, Debug)]
+pub struct Socket {
+    pub pid: i32,
+    pub name: String,
+    pub connected: bool,
+}
 
 /// What the system keeps about a file.
 pub struct Meta {

@@ -70,16 +70,9 @@ pub fn parse_iso(s: &str) -> Option<u64> {
     u64::try_from(t).ok()
 }
 
-/// Every running process as (pid, full command line), from `ps`.
+/// Every running process as (pid, full command line).
 pub fn processes() -> Result<Vec<(i32, String)>, String> {
-    Ok(crate::platform::ps("pid=,command=")?
-        .lines()
-        .filter_map(|l| {
-            let l = l.trim_start();
-            let (pid, cmd) = l.split_once(' ')?;
-            Some((pid.parse().ok()?, cmd.trim().to_string()))
-        })
-        .collect())
+    Ok(crate::platform::processes()?.into_iter().map(|p| (p.pid, p.command)).collect())
 }
 
 /// What a command prints, or None when it can't run, fails, or takes longer than `limit`.

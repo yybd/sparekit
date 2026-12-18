@@ -25,9 +25,9 @@ default (*seen*).
 
 | Question | macOS today | Linux |
 |---|---|---|
-| `processes` (after S1) | `ps` | `/proc/<pid>/stat` (parent, start, CPU time, terminal), `status` (user), `exe` (the program's path), `cmdline` |
-| `open` (after S1) | `lsof` | `/proc/<pid>/cwd`, `/proc/<pid>/fd/*` |
-| `listening` | `lsof -iTCP` | `/proc/net/tcp` and `tcp6` give the socket's inode; the process is the one with `socket:[inode]` among its `fd` links |
+| `processes` | `ps` | `/proc/<pid>/stat` (parent, start, CPU time, terminal), `status` (user), `exe` (the program's path), `cmdline` |
+| `open_files` | `lsof` | `/proc/<pid>/cwd`, `/proc/<pid>/fd/*` |
+| `sockets` | `lsof -iTCP` | `/proc/net/tcp` and `tcp6` give the socket's inode; the process is the one with `socket:[inode]` among its `fd` links |
 | `services` | `launchctl list` | a process whose `/proc/<pid>/cgroup` names a `.service` unit is kept running by systemd (*check* user units) |
 | `memory(pid)` | `proc_pid_rusage` | `Rss` and `Swap` of `/proc/<pid>/smaps_rollup` (*seen*); `VmRSS` and `VmSwap` of `status` when it can't be read |
 | `memory_now` | `host_statistics64` | `/proc/meminfo`: total `MemTotal`; free `MemFree`; cached `Cached + Buffers + SReclaimable − Shmem`; used the rest; swap `SwapTotal − SwapFree`; compressed `Zswap`, 0 without it. Pressure from `/proc/pressure/memory` (*seen*), with thresholds to be decided, or left empty |

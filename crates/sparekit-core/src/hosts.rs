@@ -7,15 +7,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// One file a process has open. `cwd` is its path: the working folder itself when `fd` is
-/// `cwd`, and the program it runs when `fd` is `txt`.
-#[derive(Clone, Debug)]
-pub struct CwdProc {
-    pub pid: i32,
-    pub command: String,
-    pub cwd: PathBuf,
-    pub fd: String,
-}
+pub use crate::platform::Open as CwdProc;
 
 impl CwdProc {
     /// sparekit looking around: this process, or another sparekit standing in a folder or
@@ -130,7 +122,7 @@ impl Drop for OneLook {
 }
 
 fn looked() -> Option<OpenFiles> {
-    ONE_LOOK.with(|s| s.borrow_mut().as_mut().map(|l| l.get_or_insert_with(|| lsof(&[])).clone()))
+    ONE_LOOK.with(|s| s.borrow_mut().as_mut().map(|l| l.get_or_insert_with(|| crate::platform::open_files(false)).clone()))
 }
 
 /// Every process's working directory, from `lsof`. Err when lsof can't run: the caller
@@ -138,41 +130,12 @@ fn looked() -> Option<OpenFiles> {
 pub fn cwd_processes() -> Result<Vec<CwdProc>, String> {
     match looked() {
         Some(all) => all.map(|v| v.into_iter().filter(|p| p.fd == "cwd").collect()),
-        None => lsof(&["-d", "cwd"]),
+        None => crate::platform::open_files(true),
     }
 }
 
 /// Every open file of every process, memory-mapped ones included; `cwd` is the file.
 pub fn open_files() -> Result<Vec<CwdProc>, String> {
-    looked().unwrap_or_else(|| lsof(&[]))
+    looked().unwrap_or_else(|| crate::platform::open_files(false))
 }
 
-fn lsof(which: &[&str]) -> Result<Vec<CwdProc>, String> {
-    crate::platform::open_files(which).map(|text| parse_lsof(&text))
-}
-
-/// Only what has a path: sockets and pipes aren't anyone's folder.
-fn parse_lsof(text: &str) -> Vec<CwdProc> {
-    let mut list = Vec::new();
-    let (mut pid, mut command, mut fd) = (0i32, String::new(), String::new());
-    for line in text.lines() {
-        let (tag, rest) = line.split_at(line.len().min(1));
-        match tag {
-            "p" => {
-                pid = rest.parse().unwrap_or(0);
-                command.clear();
-            }
-            "c" => command = rest.to_string(),
-            "f" => fd = rest.to_string(),
-            // The system's own files are most of the list, and nothing there is ever offered.
-            "n" if pid > 0 && rest.starts_with('/') && (fd == "cwd" || !["/System/", "/usr/lib/", "/dev/"].iter().any(|d| rest.starts_with(d))) => list.push(CwdProc {
-                pid,
-                command: command.clone(),
-                cwd: PathBuf::from(rest),
-                fd: fd.clone(),
-            }),
-            _ => {}
-        }
-    }
-    list
-}

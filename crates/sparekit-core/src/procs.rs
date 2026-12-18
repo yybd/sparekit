@@ -58,101 +58,19 @@ fn f(code: &str) -> Fact {
 // ---------- reading the machine ----------
 
 fn ps() -> Result<Vec<P>, String> {
-    let names = crate::platform::ps("pid=,comm=")?;
-    let names: HashMap<i32, &str> = names
-        .lines()
-        .filter_map(|l| l.trim_start().split_once(' '))
-        .filter_map(|(p, n)| Some((p.parse().ok()?, crate::util::program_path(n))))
-        .collect();
-    let all = crate::platform::ps("pid=,ppid=,uid=,stat=,pcpu=,time=,tty=,etime=,lstart=,command=")?;
-    let v: Vec<P> = all.lines().filter_map(|l| parse_ps(l, &names)).collect();
-    if v.is_empty() {
-        return Err("ps gave nothing".into());
-    }
-    Ok(v)
+    Ok(crate::platform::processes()?.into_iter().filter(|p| !p.ended).map(known).collect())
 }
 
-fn parse_ps(line: &str, names: &HashMap<i32, &str>) -> Option<P> {
-    let mut rest = line;
-    let mut word = || {
-        rest = rest.trim_start();
-        let end = rest.find(' ').unwrap_or(rest.len());
-        let (w, r) = rest.split_at(end);
-        rest = r;
-        w
-    };
-    let pid: i32 = word().parse().ok()?;
-    let ppid = word().parse().ok()?;
-    let uid = word().parse().ok()?;
-    if word().starts_with('Z') {
-        return None; // Already ended, waiting for its parent to notice.
-    }
-    let cpu = word().parse().ok()?;
-    let cpu_secs = cpu_time(word())?;
-    let tty = !word().starts_with('?');
-    let elapsed = etime(word())?;
-    let start = (0..5).map(|_| word()).collect::<Vec<_>>().join(" ");
-    let cmd = rest.trim();
-    let exe = names.get(&pid).copied().unwrap_or("").to_string();
+/// Only the program is kept of what a process calls itself, and its arguments as words.
+fn known(p: crate::platform::Process) -> P {
+    let exe = crate::util::program_path(&p.name).to_string();
     // The path may hold spaces, so it is cut off whole rather than split.
-    let args = match cmd.strip_prefix(exe.as_str()) {
+    let args = match p.command.strip_prefix(exe.as_str()) {
         Some(a) if exe.starts_with('/') => a,
-        _ => cmd.split_once(' ').map(|(_, a)| a).unwrap_or(""),
+        _ => p.command.split_once(' ').map(|(_, a)| a).unwrap_or(""),
     };
     let args = args.split_whitespace().map(str::to_string).collect();
-    Some(P { pid, ppid, uid, start, elapsed, cpu, cpu_secs, tty, exe, args })
-}
-
-/// `ps`'s processor time: `m:ss.ss`, the minutes without a limit.
-fn cpu_time(s: &str) -> Option<f64> {
-    s.split(':').try_fold(0.0, |n, p| Some(n * 60.0 + p.parse::<f64>().ok()?))
-}
-
-/// `[[dd-]hh:]mm:ss` in seconds.
-fn etime(s: &str) -> Option<u64> {
-    let (days, hms) = s.split_once('-').unwrap_or(("0", s));
-    let mut n = 0u64;
-    for p in hms.split(':') {
-        n = n * 60 + p.parse::<u64>().ok()?;
-    }
-    Some(days.parse::<u64>().ok()? * 86_400 + n)
-}
-
-fn tcp() -> Result<Vec<Tcp>, String> {
-    let out = crate::platform::listening()?;
-    let v = parse_tcp(&out);
-    // Something always listens on a Mac: nothing at all means lsof couldn't look.
-    if v.is_empty() {
-        return Err("lsof gave nothing".into());
-    }
-    Ok(v)
-}
-
-fn parse_tcp(out: &str) -> Vec<Tcp> {
-    let (mut pid, mut name, mut v) = (0, String::new(), vec![]);
-    for l in out.lines() {
-        if let Some(p) = l.strip_prefix('p') {
-            pid = p.parse().unwrap_or(0);
-        } else if let Some(n) = l.strip_prefix('n') {
-            name = n.to_string();
-        } else if let Some(st) = l.strip_prefix("TST=") {
-            match st {
-                "LISTEN" => v.push((pid, name.clone(), false)),
-                "ESTABLISHED" => v.push((pid, name.clone(), true)),
-                _ => {}
-            }
-        }
-    }
-    v
-}
-
-fn launchd() -> Result<HashSet<i32>, String> {
-    let out = crate::platform::services()?;
-    let v: HashSet<i32> = out.lines().filter_map(|l| l.split('\t').next()?.parse().ok()).collect();
-    if v.is_empty() {
-        return Err("launchctl gave nothing".into());
-    }
-    Ok(v)
+    P { pid: p.pid, ppid: p.ppid, uid: p.uid, start: p.start, elapsed: p.elapsed, cpu: p.cpu, cpu_secs: p.cpu_secs, tty: p.tty, exe, args }
 }
 
 fn snapshot() -> Result<Snapshot, String> {
@@ -160,8 +78,8 @@ fn snapshot() -> Result<Snapshot, String> {
         uid: crate::platform::uid(),
         me: std::process::id() as i32,
         procs: ps()?,
-        tcp: tcp(),
-        launchd: launchd(),
+        tcp: crate::platform::sockets().map(|v| v.into_iter().map(|s| (s.pid, s.name, s.connected)).collect()),
+        launchd: crate::platform::services(),
     })
 }
 
@@ -1157,8 +1075,6 @@ mod tests {
         assert!(!worked(&at(100.0), &at(101.5), 600));
         assert!(worked(&at(100.0), &at(130.0), 600));
         assert!(worked(&Resource::default(), &at(1.0), 600), "an old scan didn't measure it");
-        assert_eq!(cpu_time("3:06.98"), Some(186.98));
-        assert_eq!(cpu_time("1234:00.50"), Some(74040.5));
     }
 
     #[test]
@@ -1181,24 +1097,30 @@ mod tests {
 
     #[test]
     fn reading_the_tools_output() {
-        assert_eq!(etime("26-01:02:03"), Some(26 * DAY + 3723));
-        assert_eq!(etime("05:07"), Some(307));
-        let names = HashMap::from([(7, "/a b/node")]);
-        let l = "  7     1   501 Ss     0.4   0:01.50 ??       02-03:04:05 Sun Dec 13 10:00:00 2026     /a b/node x.js --y";
-        let x = parse_ps(l, &names).unwrap();
+        // A path counts whole only when such a file exists: this one does.
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir(t.path().join("a b")).unwrap();
+        let node = t.path().join("a b/node");
+        std::fs::write(&node, "").unwrap();
+        let node = node.to_str().unwrap();
+        let names = HashMap::from([(7, node)]);
+        let l = &format!("  7     1   501 Ss     0.4   0:01.50 ??       02-03:04:05 Sun Dec 13 10:00:00 2026     {node} x.js --y");
+        let x = crate::platform::parse_ps(l, &names).unwrap();
+        assert_eq!((x.elapsed, x.cpu_secs), (2 * DAY + 11_045, 1.5));
+        let x = known(x);
         assert_eq!((x.ppid, x.tty, x.start.as_str()), (1, false, "Sun Dec 13 10:00:00 2026"));
         assert_eq!(x.args, ["x.js", "--y"]);
-        assert!(parse_ps(&l.replace("Ss", "Z "), &names).is_none());
-        assert_eq!(parse_tcp("p7\nf3\nn*:80\nTST=LISTEN\nTQR=0\nf4\nna->b\nTST=ESTABLISHED\n").len(), 2);
+        assert!(crate::platform::parse_ps(&l.replace("Ss", "Z "), &names).unwrap().ended);
+        assert_eq!(crate::platform::parse_tcp("p7\nf3\nn*:80\nTST=LISTEN\nTQR=0\nf4\nna->b\nTST=ESTABLISHED\n").len(), 2);
     }
 
     /// A process may put its command line in its name (safety rule 9): none of it is shown.
     #[test]
     fn a_name_that_holds_arguments_shows_only_the_program() {
         let named = "mcp --header Authorization: Bearer s3cret/abcdef";
-        let names = HashMap::from([(7, crate::util::program_path(named))]);
+        let names = HashMap::from([(7, named)]);
         let l = format!("7 1 501 S 0.4 0:01.50 ?? 02-03:04:05 Sun Dec 13 10:00:00 2026 {named}");
-        let x = parse_ps(&l, &names).unwrap();
+        let x = known(crate::platform::parse_ps(&l, &names).unwrap());
         assert_eq!(x.exe, "mcp");
         // However the name got in, only the program comes out.
         let raw = p(8, 1, "tool --token=s3cret", "");

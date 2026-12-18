@@ -18,28 +18,27 @@ pub struct Owners {
 
 impl Owners {
     pub fn load() -> Self {
-        let mut all = Self::parse(&crate::platform::ps("pid=,ppid=,comm=").unwrap_or_default());
-        all.read_scripts(&crate::platform::ps("pid=,command=").unwrap_or_default());
-        all
+        let all = crate::platform::processes().unwrap_or_default();
+        let mut o = Self { table: all.iter().map(|p| (p.pid, (p.ppid, p.name.clone()))).collect(), ..Default::default() };
+        o.read_scripts(all.iter().map(|p| (p.pid, p.command.as_str())));
+        o
     }
 
+    /// From lines of pid, parent and program.
+    #[cfg(test)]
     pub fn parse(text: &str) -> Self {
         let mut table = HashMap::new();
         for l in text.lines() {
-            let mut it = l.trim_start().splitn(2, char::is_whitespace);
-            let Some(pid) = it.next().and_then(|p| p.parse::<i32>().ok()) else { continue };
-            let rest = it.next().unwrap_or("").trim_start();
-            let mut it = rest.splitn(2, char::is_whitespace);
-            let Some(ppid) = it.next().and_then(|p| p.parse::<i32>().ok()) else { continue };
-            table.insert(pid, (ppid, it.next().unwrap_or("").trim().to_string()));
+            let mut it = l.split_whitespace();
+            let (Some(pid), Some(ppid)) = (it.next().and_then(|p| p.parse::<i32>().ok()), it.next().and_then(|p| p.parse::<i32>().ok())) else { continue };
+            table.insert(pid, (ppid, it.collect::<Vec<_>>().join(" ")));
         }
         Self { table, ..Default::default() }
     }
 
-    fn read_scripts(&mut self, text: &str) {
-        for l in text.lines() {
-            let Some((pid, cmd)) = l.trim_start().split_once(' ') else { continue };
-            let Some((pid, (_, exe))) = pid.parse().ok().and_then(|p: i32| Some((p, self.table.get(&p)?))) else { continue };
+    fn read_scripts<'a>(&mut self, commands: impl Iterator<Item = (i32, &'a str)>) {
+        for (pid, cmd) in commands {
+            let Some((_, exe)) = self.table.get(&pid) else { continue };
             let args = cmd.trim_start();
             let args = args.strip_prefix(exe.as_str()).unwrap_or_else(|| args.split_once(' ').map_or("", |a| a.1));
             if let Some(a) = script_agent(exe, args.split_whitespace()) {
@@ -305,7 +304,7 @@ mod tests {
         assert_eq!(a("/usr/bin/tail", "/opt/homebrew/bin/gemini"), None);
 
         let mut o = Owners::parse("10 1 /Applications/iTerm.app/Contents/MacOS/iTerm2\n20 10 node\n30 20 /bin/zsh\n");
-        o.read_scripts("   10 /Applications/iTerm.app/Contents/MacOS/iTerm2\n   20 node /opt/homebrew/bin/gemini\n   30 /bin/zsh -c x\n");
+        o.read_scripts([(10, "/Applications/iTerm.app/Contents/MacOS/iTerm2"), (20, "node /opt/homebrew/bin/gemini"), (30, "/bin/zsh -c x")].into_iter());
         assert_eq!(o.of(30).as_deref(), Some("Gemini CLI"));
         let o = Owners::parse("5 1 /Applications/Grok Build.app/Contents/MacOS/Cursor\n6 5 /bin/zsh\n");
         assert_eq!(o.of(6).as_deref(), Some("Cursor"));

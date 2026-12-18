@@ -2,8 +2,9 @@
 //! `tmutil`, `sw_vers`, `osascript`, `open`), and its calls for the disk, this computer and
 //! memory. What a folder holds, in bulk, is in `macos_files`.
 
-use super::Mem;
-use std::path::Path;
+use super::{Mem, Open, Process, Socket};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -35,7 +36,7 @@ pub fn sqlite_rows(db: &Path, sql: &str) -> Option<Vec<serde_json::Value>> {
 
 
 /// Every process, one a line, with these `ps` columns. Err when `ps` can't run or fails.
-pub fn ps(columns: &str) -> Result<String, String> {
+fn ps(columns: &str) -> Result<String, String> {
     let out = Command::new("ps").args(["-axww", "-o", columns]).env("LC_ALL", "C").output().map_err(|e| format!("ps: {e}"))?;
     if !out.status.success() {
         return Err("ps failed".into());
@@ -43,11 +44,63 @@ pub fn ps(columns: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// Every process. Err when `ps` can't run, fails or lists nothing.
+pub fn processes() -> Result<Vec<Process>, String> {
+    let names = ps("pid=,comm=")?;
+    let names: HashMap<i32, &str> = names.lines().filter_map(|l| l.trim_start().split_once(' ')).filter_map(|(p, n)| Some((p.parse().ok()?, n.trim()))).collect();
+    let all = ps("pid=,ppid=,uid=,stat=,pcpu=,time=,tty=,etime=,lstart=,command=")?;
+    let v: Vec<Process> = all.lines().filter_map(|l| parse_ps(l, &names)).collect();
+    if v.is_empty() {
+        return Err("ps gave nothing".into());
+    }
+    Ok(v)
+}
+
+/// One line of `ps`, with the program's name from a second look: a name may hold spaces.
+pub fn parse_ps(line: &str, names: &HashMap<i32, &str>) -> Option<Process> {
+    let mut rest = line;
+    let mut word = || {
+        rest = rest.trim_start();
+        let end = rest.find(' ').unwrap_or(rest.len());
+        let (w, r) = rest.split_at(end);
+        rest = r;
+        w
+    };
+    let pid: i32 = word().parse().ok()?;
+    let ppid = word().parse().ok()?;
+    let uid = word().parse().ok()?;
+    let ended = word().starts_with('Z');
+    let cpu = word().parse().ok()?;
+    let cpu_secs = cpu_time(word())?;
+    let tty = !word().starts_with('?');
+    let elapsed = etime(word())?;
+    let start = (0..5).map(|_| word()).collect::<Vec<_>>().join(" ");
+    let name = names.get(&pid).copied().unwrap_or("").to_string();
+    Some(Process { pid, ppid, uid, ended, start, elapsed, cpu, cpu_secs, tty, name, command: rest.trim().to_string() })
+}
+
+/// `ps`'s processor time: `m:ss.ss`, the minutes without a limit.
+fn cpu_time(s: &str) -> Option<f64> {
+    s.split(':').try_fold(0.0, |n, p| Some(n * 60.0 + p.parse::<f64>().ok()?))
+}
+
+/// `[[dd-]hh:]mm:ss` in seconds.
+fn etime(s: &str) -> Option<u64> {
+    let (days, hms) = s.split_once('-').unwrap_or(("0", s));
+    let mut n = 0u64;
+    for p in hms.split(':') {
+        n = n * 60 + p.parse::<u64>().ok()?;
+    }
+    Some(days.parse::<u64>().ok()? * 86_400 + n)
+}
+
 /// `lsof` can hang on a network disk that went away.
 const LSOF_LIMIT: Duration = Duration::from_secs(60);
 
-/// The files processes have open, as `lsof -F pcfn` prints them; `which` narrows it.
-pub fn open_files(which: &[&str]) -> Result<String, String> {
+/// The files processes have open, or only each one's working folder. Err when `lsof` can't
+/// run or didn't finish: the caller must then treat every folder as possibly in use.
+pub fn open_files(only_cwd: bool) -> Result<Vec<Open>, String> {
+    let which: &[&str] = if only_cwd { &["-d", "cwd"] } else { &[] };
     let (status, text) = crate::util::run_within(Command::new("lsof").args(["-n", "-P", "-w"]).args(which).args(["-F", "pcfn"]), LSOF_LIMIT)
         .map_err(|e| format!("lsof: {e}"))?;
     // lsof exits 1 when some processes can't be read; the rest is still good. With no exit
@@ -58,17 +111,71 @@ pub fn open_files(which: &[&str]) -> Result<String, String> {
     if text.trim().is_empty() {
         return Err("lsof listed no processes".into());
     }
-    Ok(text)
+    Ok(parse_lsof(&text))
 }
 
-/// Who listens on the network, as `lsof -F pnT` prints it.
-pub fn listening() -> Result<String, String> {
-    text_of("lsof", &["-n", "-P", "-w", "-iTCP", "-F", "pnT"])
+/// Only what has a path: sockets and pipes aren't anyone's folder.
+pub fn parse_lsof(text: &str) -> Vec<Open> {
+    let mut list = Vec::new();
+    let (mut pid, mut command, mut fd) = (0i32, String::new(), String::new());
+    for line in text.lines() {
+        let (tag, rest) = line.split_at(line.len().min(1));
+        match tag {
+            "p" => {
+                pid = rest.parse().unwrap_or(0);
+                command.clear();
+            }
+            "c" => command = rest.to_string(),
+            "f" => fd = rest.to_string(),
+            // The system's own files are most of the list, and nothing there is ever offered.
+            "n" if pid > 0 && rest.starts_with('/') && (fd == "cwd" || !["/System/", "/usr/lib/", "/dev/"].iter().any(|d| rest.starts_with(d))) => list.push(Open {
+                pid,
+                command: command.clone(),
+                cwd: PathBuf::from(rest),
+                fd: fd.clone(),
+            }),
+            _ => {}
+        }
+    }
+    list
 }
 
-/// What the system itself keeps running, as `launchctl list` prints it.
-pub fn services() -> Result<String, String> {
-    text_of("launchctl", &["list"])
+/// Who listens on the network, and who is connected.
+pub fn sockets() -> Result<Vec<Socket>, String> {
+    let v = parse_tcp(&text_of("lsof", &["-n", "-P", "-w", "-iTCP", "-F", "pnT"])?);
+    // Something always listens on a Mac: nothing at all means lsof couldn't look.
+    if v.is_empty() {
+        return Err("lsof gave nothing".into());
+    }
+    Ok(v)
+}
+
+pub fn parse_tcp(out: &str) -> Vec<Socket> {
+    let (mut pid, mut name, mut v) = (0, String::new(), vec![]);
+    for l in out.lines() {
+        if let Some(p) = l.strip_prefix('p') {
+            pid = p.parse().unwrap_or(0);
+        } else if let Some(n) = l.strip_prefix('n') {
+            name = n.to_string();
+        } else if let Some(st) = l.strip_prefix("TST=") {
+            match st {
+                "LISTEN" => v.push(Socket { pid, name: name.clone(), connected: false }),
+                "ESTABLISHED" => v.push(Socket { pid, name: name.clone(), connected: true }),
+                _ => {}
+            }
+        }
+    }
+    v
+}
+
+/// The processes the system itself keeps running, as services or apps: launchd's.
+pub fn services() -> Result<HashSet<i32>, String> {
+    let out = text_of("launchctl", &["list"])?;
+    let v: HashSet<i32> = out.lines().filter_map(|l| l.split('\t').next()?.parse().ok()).collect();
+    if v.is_empty() {
+        return Err("launchctl gave nothing".into());
+    }
+    Ok(v)
 }
 
 fn text_of(cmd: &str, args: &[&str]) -> Result<String, String> {
@@ -216,4 +323,18 @@ fn pages() -> Option<Pages> {
 /// Where sparekit keeps its own files, when nothing says otherwise.
 pub fn state_dir(home: &Path) -> std::path::PathBuf {
     home.join("Library/Application Support/sparekit")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reading_the_times_ps_prints() {
+        assert_eq!(etime("26-01:02:03"), Some(26 * 86_400 + 3723));
+        assert_eq!(etime("05:07"), Some(307));
+        assert_eq!(cpu_time("1:01.50"), Some(61.5));
+        assert_eq!(cpu_time("3:06.98"), Some(186.98));
+        assert_eq!(cpu_time("1234:00.50"), Some(74040.5));
+    }
 }

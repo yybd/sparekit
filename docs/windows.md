@@ -92,8 +92,8 @@ these: the answers `platform` has for macOS and not for Windows.
 | `list_in_full` | `FindFirstFileExW` with `FindExInfoBasic` gives names, sizes and times in one pass; file index and links still need a handle each, so: none at first |
 | `private_bytes` | none: NTFS shares no blocks between files. ReFS (Dev Drive) clones do (*check*) |
 | `disk_bytes` | `GetDiskFreeSpaceExW` |
-| `processes`, `open` (after S1) | see "who works inside a folder" above; the list itself from `CreateToolhelp32Snapshot` |
-| `listening` | `GetExtendedTcpTable` |
+| `processes`, `open_files` | see "who works inside a folder" above; the list itself from `CreateToolhelp32Snapshot` |
+| `sockets` | `GetExtendedTcpTable` |
 | `services` | a process the service manager started: `EnumServicesStatusExW` gives their pids |
 | `pid_alive` | `OpenProcess` and `GetExitCodeProcess`; "access denied" means alive |
 | `ask_to_end` | none: see the decision in [systems.md](systems.md) |
