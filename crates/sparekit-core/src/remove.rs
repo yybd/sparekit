@@ -202,6 +202,9 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
         if fresh.wt().repo != old.wt().repo {
             changed.push("it belongs to a different repo".to_string());
         }
+        if changed.is_empty() && fresh.fingerprint != old.fingerprint {
+            changed.push("it isn't the worktree the scan saw".to_string());
+        }
         if !changed.is_empty() {
             r.reason = Some(format!("changed since the scan: {}", changed.join(", ")));
             log(&state, dry_run, &r, via, Some(old));

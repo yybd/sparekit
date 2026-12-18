@@ -47,6 +47,13 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         kind: "worktree".into(),
         name: p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         key: p.to_string_lossy().into_owned(),
+        // What must be the same right before removal: its commit, its branch and its repo.
+        fingerprint: format!(
+            "{}|{}|{}",
+            f.entry.head.as_deref().unwrap_or(""),
+            f.entry.branch.as_deref().unwrap_or(""),
+            f.repo.display()
+        ),
         path: Some(p.clone()),
         project: Some(f.repo.clone()),
         method: crate::model::Method::Worktree,

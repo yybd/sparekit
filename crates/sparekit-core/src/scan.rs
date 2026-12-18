@@ -116,6 +116,8 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     let mut sessions = if cfg.measure_size { crate::procs::sessions(cfg) } else { vec![] };
     for s in sessions.iter_mut() {
         s.project = s.ses().cwd.as_deref().and_then(project);
+        // A session is a resource like the rest: what was asked about it, and the verdict.
+        crate::evidence::settle_item(cfg, s, &open);
         crate::outcome::mark_item(s);
     }
     let mut t = Totals {
