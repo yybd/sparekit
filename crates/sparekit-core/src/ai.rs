@@ -29,6 +29,14 @@ fn item(kind: &str, path: &Path) -> Item {
     }
 }
 
+/// The facts this provider answers each question with. It says no other: a test build stops on one.
+pub const ANSWERS: &[(&str, &[&str])] = &[
+    ("action", &["ai_report_only"]),
+    ("recent", &["age_unknown", "model_recent", "recent"]),
+    ("needed", &["hf_layout", "model_imported"]),
+    ("use", &["model_open"]),
+];
+
 /// What this provider's facts say, in English: `{name}` is the fact's value of that name.
 pub const WORDS: &[(&str, &str)] = &[
     ("ai_app_data", "the app's own data: it can hold conversations, settings and sign-ins"),
@@ -51,6 +59,7 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "ai",
     kinds: &[crate::provider::trash("ai-model", "AI model",  &["use", "recent", "needed"]), crate::provider::show("ai-data", "agent data")],
     words: WORDS,
+    answers: ANSWERS,
     needs: &[],
     on: |cfg| cfg.ai,
     discover: |look| {

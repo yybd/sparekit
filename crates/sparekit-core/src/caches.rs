@@ -78,6 +78,15 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/// The facts this provider answers each question with. It says no other: a test build stops on one.
+pub const ANSWERS: &[(&str, &[&str])] = &[
+    ("action", &["archive_report_only", "backup_report_only", "cache_report_only", "python_report_only"]),
+    ("recent", &["age_unknown", "installed_recent", "recent", "repo_recent"]),
+    ("needed", &["ndk_unclear", "newest_support", "no_rustup", "playwright_unclear", "playwright_used", "rust_default", "rust_no_default", "sdk_unclear", "version_default", "version_globals", "version_newest", "version_unclear", "version_used"]),
+    ("work", &["build_local_files", "nested_repo", "not_ignored", "release_files", "release_files_unknown", "tracked_files"]),
+    ("use", &["procs_in_repo", "procs_unknown_repo"]),
+];
+
 /// What this provider's facts say, in English: `{name}` is the fact's value of that name.
 pub const WORDS: &[(&str, &str)] = &[
     ("archive_hint", "to remove it yourself: Xcode → Window → Organizer"),
@@ -130,6 +139,7 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
         show("ios-backup", "iPhone or iPad backup"),
     ],
     words: WORDS,
+    answers: ANSWERS,
     needs: &[],
     on: |cfg| cfg.caches,
     discover: |look| {

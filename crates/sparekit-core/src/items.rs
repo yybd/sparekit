@@ -61,6 +61,14 @@ pub fn discover(cfg: &Config, known: &Known, worktrees: &[crate::model::Worktree
     finish(cfg, known, found, look.sources, look.notes, &procs)
 }
 
+/// The facts this provider answers each question with. It says no other: a test build stops on one.
+pub const DEVICE_ANSWERS: &[(&str, &[&str])] = &[
+    ("action", &["vm_computer_report_only", "vm_report_only"]),
+    ("recent", &["age_unknown", "installed_recent", "recent"]),
+    ("use", &["booted", "devices_booted", "emulator_running", "procs_unknown"]),
+    ("needed", &["device_yours", "devices_with_apps", "not_deletable", "used_by_avds"]),
+];
+
 /// What this provider's facts say, in English: `{name}` is the fact's value of that name.
 pub const DEVICE_WORDS: &[(&str, &str)] = &[
     ("avd_data", "the emulator's data: installed apps, what they stored, its snapshots"),
@@ -94,6 +102,7 @@ pub const DEVICES: crate::provider::Provider = crate::provider::Provider {
         crate::provider::show("vm", "virtual machine"),
     ],
     words: DEVICE_WORDS,
+    answers: DEVICE_ANSWERS,
     needs: &[],
     on: |cfg| cfg.devices,
     discover: devices,

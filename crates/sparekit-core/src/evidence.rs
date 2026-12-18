@@ -182,31 +182,19 @@ pub fn apply(w: &mut Worktree) {
 /// only shown is only shown; `other` a reason no question owns, which keeps it like any.
 pub const ITEM_QUESTIONS: &[&str] = &["action", "use", "made_by", "recent", "needed", "work", "keep", "claims", "worth", "other"];
 
-/// The question a reason that keeps an item answers.
-pub fn item_question(f: &Fact) -> String {
-    let c = f.code.as_str();
-    let q = match c {
-        "evidence_unread" => return f.args.get("q").cloned().unwrap_or_else(|| "other".into()),
-        "booted" | "emulator_running" | "devices_booted" | "procs_in_repo" | "model_open" | "files_open" | "temp_in_use"
-        | "open_unknown" | "procs_unknown" | "procs_unknown_repo" | "proc_window" | "proc_connected" | "proc_busy" | "proc_tty"
-        | "proc_tests" | "proc_self" | "session_busy" | "session_running" | "wt_in_use" => "use",
-        "temp_session_open" | "temp_session_idle" | "temp_sessions_unknown" | "proc_parent" | "proc_agent_inside"
-        | "session_no_record" | "session_unsaved" => "made_by",
-        "recent" | "repo_recent" | "installed_recent" | "model_recent" | "wt_recent" | "wt_session_recent" | "proc_young"
-        | "age_unknown" | "proc_age_unknown" | "temp_unknown" => "recent",
-        "used_by_avds" | "devices_with_apps" | "newest_support" | "version_used" | "version_default" | "version_newest"
-        | "version_globals" | "playwright_used" | "playwright_unclear" | "rust_default" | "rust_no_default" | "no_rustup"
-        | "ndk_unclear" | "sdk_unclear" | "version_unclear" | "not_deletable" | "model_imported" | "hf_layout" | "device_yours" => "needed",
-        "release_files" | "release_files_unknown" | "not_ignored" | "tracked_files" | "build_local_files" | "nested_repo"
-        | "build_unread_unknown" | "wt_nested_repo" | "wt_changes_stay" | "wt_session_stays" | "wt_build_unreadable"
-        | "wt_ignored_unlisted" => "work",
-        "kept_by_you" => "keep",
-        "claimed" | "unread_claim" => "claims",
-        "frees_little" | "frees_nothing" | "other_disk" | "no_trash" => "worth",
-        c if c.ends_with("_report_only") => "action",
-        _ => "other",
-    };
-    q.into()
+/// The question a fact about an item answers, as the item's provider and the engine declare.
+/// A fact nobody declared is a question of its own, `other`, and keeps the item like any.
+pub fn item_question(kind: &str, f: &Fact) -> String {
+    if f.code == "evidence_unread" {
+        return f.args.get("q").cloned().unwrap_or_else(|| "other".into());
+    }
+    match crate::provider::answers(kind, &f.code) {
+        Some(q) => q.into(),
+        None => {
+            debug_assert!(false, "a {kind} has the fact {}, which its provider doesn't declare", f.code);
+            "other".into()
+        }
+    }
 }
 
 /// The engine's own question for an item that has a place on disk: does a program have a
@@ -214,7 +202,7 @@ pub fn item_question(f: &Fact) -> String {
 pub fn ask_use(it: &mut crate::model::Item, open: &Result<Vec<crate::hosts::CwdProc>, String>) {
     let removing = crate::provider::kind(&it.kind).is_some_and(|k| k.action != crate::provider::Action::Show);
     let Some(p) = it.path.clone().filter(|_| removing && it.method != crate::model::Method::None) else { return };
-    if it.blockers.iter().any(|b| item_question(b) == "use") {
+    if it.blockers.iter().any(|b| item_question(&it.kind, b) == "use") {
         return;
     }
     match open {
@@ -248,7 +236,7 @@ pub fn of_item(cfg: &crate::config::Config, it: &crate::model::Item, open: &Resu
         }
     }
     for f in &it.blockers {
-        let q = item_question(f);
+        let q = item_question(&it.kind, f);
         let i = match out.iter().position(|c| c.q == q) {
             Some(i) => i,
             None => {

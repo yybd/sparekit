@@ -100,6 +100,21 @@ impl Action {
 #[cfg_attr(not(test), allow(dead_code))] // Held by the floor test; the engine asks them in `evidence`.
 pub const ENGINE_ASKS: &[&str] = &["use", "keep", "claims", "worth"];
 
+/// The facts the engine answers its own questions with, for every provider.
+pub const ENGINE_ANSWERS: &[(&str, &[&str])] = &[
+    ("use", &["files_open", "open_unknown"]),
+    ("keep", &["kept_by_you"]),
+    ("claims", &["claimed", "unread_claim"]),
+    ("worth", &["frees_little", "frees_nothing", "other_disk", "no_trash"]),
+];
+
+/// The question a fact about an item of `kind` answers: its provider's word, then the
+/// engine's. None when neither declared it.
+pub fn answers(kind: &str, code: &str) -> Option<&'static str> {
+    let find = |t: &'static [(&'static str, &'static [&'static str])]| t.iter().find(|(_, cs)| cs.contains(&code)).map(|(q, _)| *q);
+    of_kind(kind).and_then(|p| find(p.answers)).or_else(|| find(ENGINE_ANSWERS))
+}
+
 /// A kind of item, as its provider declares it.
 #[derive(Clone, Copy, Debug)]
 pub struct Kind {
@@ -144,6 +159,9 @@ pub struct Provider {
     /// What its facts say in English, by code: `{name}` is the value of that name. The page
     /// words them in every language from `lang/*.json`, by `f_` and the code.
     pub words: &'static [(&'static str, &'static str)],
+    /// For each question it asks, every fact it may answer it with. The evidence set is built
+    /// from this, and an item with a fact its provider didn't declare stops a test build.
+    pub answers: &'static [(&'static str, &'static [&'static str])],
     /// What it reads of others' results: `worktrees`, or another provider's id.
     pub needs: &'static [&'static str],
     /// The part of the scan the user can turn off.
@@ -303,6 +321,19 @@ mod tests {
             }
             assert!(k.action != Action::Show || k.asks.is_empty(), "{} is only shown and asks nothing", k.id);
         }
+        // Every question a provider answers is one its kinds ask, or the engine's, or why a
+        // kind is only shown; and every question a kind asks has an answer declared.
+        for p in ALL {
+            for (q, codes) in p.answers {
+                assert!(*q == "action" || ENGINE_ASKS.contains(q) || p.kinds.iter().any(|k| k.asks.contains(q)), "{} answers {q}, which none of its kinds asks", p.id);
+                assert!(!codes.is_empty(), "{} answers {q} with nothing", p.id);
+            }
+            for k in p.kinds {
+                for q in k.asks {
+                    assert!(ENGINE_ASKS.contains(q) || p.answers.iter().any(|(a, _)| a == q), "{} asks {q} and declares no answer", k.id);
+                }
+            }
+        }
     }
 
     #[test]
@@ -332,7 +363,7 @@ mod tests {
         }
         const SHOWS: &[Kind] = &[show("cache", "cache")];
         const REMOVES: &[Kind] = &[trash("cache", "cache", &["recent"])];
-        let shows = Provider { id: "new", kinds: SHOWS, words: &[], needs: &[], on: |_| true, discover: none, find: |_, _| None };
+        let shows = Provider { id: "new", kinds: SHOWS, words: &[], answers: &[], needs: &[], on: |_| true, discover: none, find: |_, _| None };
         let mut it = Item { kind: "cache".into(), method: Method::Trash, removable: true, ..Default::default() };
         admit_one(&shows, &mut it);
         assert!(!it.removable && it.method == Method::None);

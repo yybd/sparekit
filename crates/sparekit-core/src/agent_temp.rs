@@ -67,6 +67,13 @@ fn newest(p: &Path) -> Option<u64> {
     Some(newest)
 }
 
+/// The facts this provider answers each question with. It says no other: a test build stops on one.
+pub const ANSWERS: &[(&str, &[&str])] = &[
+    ("use", &["procs_unknown_repo", "temp_in_use"]),
+    ("recent", &["recent", "temp_unknown"]),
+    ("made_by", &["temp_session_idle", "temp_session_open", "temp_sessions_unknown"]),
+];
+
 /// What this provider's facts say, in English: `{name}` is the fact's value of that name.
 pub const WORDS: &[(&str, &str)] = &[
     ("cb_temp", "nothing makes it again; sparekit restore moves it back until the Trash is emptied"),
@@ -80,6 +87,7 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "agent-temp",
     kinds: &[crate::provider::trash(KIND, "agent scratch folder", &["use", "made_by", "recent"])],
     words: WORDS,
+    answers: ANSWERS,
     needs: &[],
     on: |cfg| cfg.ai && !cfg.agent_temp_dirs.is_empty(),
     discover: |look| {

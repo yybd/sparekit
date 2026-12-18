@@ -27,6 +27,15 @@ fn f(code: &str) -> Fact {
     Fact::new(code, &[])
 }
 
+/// The facts this provider answers each question with. It says no other: a test build stops on one.
+pub const ANSWERS: &[(&str, &[&str])] = &[
+    ("recent", &["age_unknown", "recent", "wt_activity_unknown", "wt_recent", "wt_session_recent"]),
+    ("work", &["build_local_files", "build_unread_unknown", "nested_repo", "not_ignored", "release_files", "release_files_unknown", "tracked_files", "wt_changes_stay", "wt_locked", "wt_session_stays"]),
+    ("use", &["wt_in_use", "wt_in_use_unknown"]),
+    // The worktree's lists of sessions that couldn't be read: one of them may work here.
+    ("made_by", &["unread_chat", "unread_desktop", "unread_sessions", "wt_session_unread"]),
+];
+
 /// What this provider's facts say, in English: `{name}` is the fact's value of that name.
 pub const WORDS: &[(&str, &str)] = &[
     ("build_worktree", "in the worktree {path}, which stays"),
@@ -40,8 +49,9 @@ pub const WORDS: &[(&str, &str)] = &[
 /// each worktree, and nothing of how: who holds it, since when, and what wasn't read.
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "worktree-builds",
-    kinds: &[crate::provider::trash(KIND, "build folder of a worktree", &["use", "recent", "work"])],
+    kinds: &[crate::provider::trash(KIND, "build folder of a worktree", &["use", "made_by", "recent", "work"])],
     words: WORDS,
+    answers: ANSWERS,
     needs: &["worktrees"],
     on: |cfg| cfg.caches,
     discover: |look| {
