@@ -398,11 +398,17 @@ fn archived_desktop_session_releases_its_worktree() {
     let mut f = fx();
     let wt = f.add("done");
     desktop(&mut f, 2, &wt, true);
-    f.cfg.recent_days = 7; // A covered worktree isn't judged by age.
     let r = f.scan();
     let w = find(&r, &wt);
     assert!(w.held.is_none(), "{:?}", w.held);
     assert!(w.removable, "{:?}", w.blockers);
+
+    // Archiving ends the session's hold, not the recency rule: the folder was worked in today.
+    f.cfg.recent_days = 7;
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert_eq!(w.held.as_ref().map(|h| h.by.as_str()), Some("recent"), "{:?}", w.blockers);
+    assert!(!w.removable && w.lease.as_deref() == Some("archived"));
 }
 
 #[test]

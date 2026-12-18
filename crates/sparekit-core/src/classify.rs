@@ -182,8 +182,9 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
                     days,
                 });
             }
+            // An archived session ends its own hold and nothing else: work in the folder
+            // since then still counts, by the recency rule below.
             Some(_) => {
-                covered = true;
                 w.lease = Some("archived".into());
                 w.notes.push("Its Claude desktop session is archived.".into());
             }

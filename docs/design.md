@@ -118,7 +118,7 @@ it would delete, and what that costs, before anything is deleted.
    token of what it saw (the commit, the branch, the ignored files that would be copied;
    for other items their path and fingerprint), and a removal the user approved runs only
    if a fresh look gives the same token. A scan that came in while the question was open
-   can't move the approval to something else. `--yes` has no question, so no token.
+   can't move the approval to something else.
 3. **Use the owner's own tool to remove.** `git worktree remove` without `--force`, so git
    refuses anything it would lose. For other modules: Trash, or the vendor's command
    (`xcrun simctl`).
@@ -133,7 +133,8 @@ it would delete, and what that costs, before anything is deleted.
    nothing is removed. The result is a second line. A first line with no second, whose
    worktree is gone, is a removal that was cut off; `restore` lists it like any other.
 7. **The user confirms, not the agent.** The CLI asks y/N on a terminal and refuses without
-   one unless given `--yes`. The MCP server asks through elicitation when the client
+   one. It had a `--yes` until 2026-12-18: a script or an agent with a shell could pass it
+   as easily as a person, so it was taken away. The MCP server asks through elicitation when the client
    supports it, and otherwise through a macOS system dialog. The app asks in a native dialog.
    The MCP server has no argument an agent
    could set to confirm on the user's behalf.
@@ -210,7 +211,7 @@ this has to hold, at the scan and again right before the stop:
 - sparekit doesn't run under it, and its folder isn't in `keep`.
 
 How it goes is part of the rule. **Only the app or the page stops a session**, through the
-system dialog: `sparekit stop` and the MCP server refuse its id even with `--yes`, so no agent
+system dialog: `sparekit stop` and the MCP server refuse its id, so no agent
 can end another's session, or its own. None is ticked to begin with, and the group has no box
 that ticks them all. It is asked to end (SIGTERM), never killed. What is lost is said before:
 timers and watches it set, and remote control until it is opened again.
@@ -379,7 +380,7 @@ open but idle has no running process, and removing its worktree breaks it.
   `leasedBy: local_<session id>`. The session's own file,
   `claude-code-sessions/*/*/local_<id>.json`, says `isArchived`. A worktree leased by a
   session that isn't archived is **held, however old it is**. A worktree whose session is
-  archived is judged on the other rules. On the test Mac, 17 of 23 leased worktrees had
+  archived is judged on the other rules, the recency rule among them. On the test Mac, 17 of 23 leased worktrees had
   not been touched for more than 7 days: a recency rule alone would have offered them
   for removal.
 - This is the app's private data, not a published API. sparekit reads it only at schema
@@ -414,15 +415,17 @@ open but idle has no running process, and removing its worktree breaks it.
 
 ### Where knowing an agent frees something
 
-An agent's record mostly adds a reason to keep. In three places it takes one away, and each
+An agent's record mostly adds a reason to keep. In two places it takes one away (there were three), and each
 is the engine's own rule, not the record's:
 
-1. A worktree whose desktop session is **archived** is not held by the recency rule either.
+1. ~~A worktree whose desktop session is archived is not held by the recency rule either.~~
+   Taken away on 2026-12-18 by the owner: archiving ends that session's hold and nothing
+   else, and a worktree worked in since is kept by the recency rule.
 2. A worktree a session holds counts its quiet days from git's reflog, not from the dates of
    its files.
 3. A shell that an agent started and left is a process that can be asked to end.
 
-A fourth needs the owner's word, like any change that offers more for removal.
+Another needs the owner's word, like any change that offers more for removal.
 - **Everything else** (Claude Code CLI worktrees, Gemini CLI): no host record was found.
   A worktree touched in the last N days (default 7, `--recent-days`) counts as held, and
   the scan says why. "Touched" is the newest of the worktree folder, its index, its HEAD
