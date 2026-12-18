@@ -21,6 +21,7 @@ mod list;
 mod local_files;
 mod platform;
 pub mod policy;
+mod sqlite;
 mod memory;
 mod model;
 mod procs;

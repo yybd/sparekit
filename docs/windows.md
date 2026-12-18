@@ -106,7 +106,6 @@ these: the answers `platform` has for macOS and not for Windows.
 | `private`, `only_mine` | nothing to do when the state folder is under `%LOCALAPPDATA%`, which only the user reads (*check*) |
 | `path_of` | a `file:///C:/…` address, as UTF-8 |
 | `state_dir` | `%LOCALAPPDATA%\sparekit` |
-| `sqlite_rows` | not part of Windows (*seen*): S4 |
 | `plist`, `local_snapshots` | not asked |
 | `alert`, `show` | `TaskDialogIndirect`; `explorer` |
 

@@ -15,6 +15,31 @@ struct Fx {
     cfg: Config,
 }
 
+/// Run SQL on a database file, as its owner would. What the last query gives, a row a line.
+fn run_sql(db: impl AsRef<Path>, text: impl AsRef<str>) -> String {
+    let c = rusqlite::Connection::open(db.as_ref()).unwrap();
+    let mut out = String::new();
+    use rusqlite::fallible_iterator::FallibleIterator;
+    let mut all = rusqlite::Batch::new(&c, text.as_ref());
+    while let Some(mut st) = all.next().unwrap() {
+        if st.column_count() == 0 {
+            st.execute([]).unwrap();
+            continue;
+        }
+        let mut rows = st.query([]).unwrap();
+        while let Some(r) = rows.next().unwrap() {
+            let v: rusqlite::types::Value = r.get(0).unwrap();
+            out.push_str(&match v {
+                rusqlite::types::Value::Integer(n) => n.to_string(),
+                rusqlite::types::Value::Text(t) => t,
+                other => format!("{other:?}"),
+            });
+            out.push('\n');
+        }
+    }
+    out
+}
+
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
         .arg("-C")
@@ -178,16 +203,7 @@ fn codex_db(dir: &Path, rows: &[(&Path, &str, i64)]) {
             cwd.display().to_string().replace("'","''")
         ));
     }
-    let out = Command::new("sqlite3")
-        .arg(dir.join("state_5.sqlite"))
-        .arg(sql)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    run_sql(dir.join("state_5.sqlite"), sql);
 }
 fn antigravity_db(dir: &Path, rows: &[(&str, &str, &str, i64)]) {
     fs::create_dir_all(dir).unwrap();
@@ -201,16 +217,7 @@ fn antigravity_db(dir: &Path, rows: &[(&str, &str, &str, i64)]) {
              insert into conversations_fts values ('{id}', {archived}, '{title}');"
         ));
     }
-    let out = Command::new("sqlite3")
-        .arg(dir.join("conversation_summaries.db"))
-        .arg(sql)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    run_sql(dir.join("conversation_summaries.db"), sql);
 }
 
 fn old() -> (Fx, PathBuf) {
@@ -297,12 +304,7 @@ fn conflicting_antigravity() {
         &gem.join("antigravity"),
         &[("abc", &uri, "Old in editor", 1)],
     );
-    let out = Command::new("sqlite3")
-        .arg(gem.join("antigravity/conversation_summaries.db"))
-        .arg("update conversation_summaries set last_modified_time='2020-01-01 01:00:00.5+00:00'")
-        .output()
-        .unwrap();
-    assert!(out.status.success());
+    run_sql(gem.join("antigravity/conversation_summaries.db"), "update conversation_summaries set last_modified_time='2020-01-01 01:00:00.5+00:00'");
     let both = state(&f, &w, "E: Also archived in older source");
     assert!(
         !control.0 && !both.0,
@@ -314,8 +316,7 @@ fn codex_unknown_time_and_quiet_session() {
     let (mut f, w) = old();
     let cd = f.base.join("codex");
     codex_db(&cd, &[(&w, "unknown", 0), (&w, "quiet", 0)]);
-    let out=Command::new("sqlite3").arg(cd.join("state_5.sqlite")).arg("update threads set updated_at=case title when 'unknown' then 'unknown' else 1577836800 end;").output().unwrap();
-    assert!(out.status.success());
+    run_sql(cd.join("state_5.sqlite"), "update threads set updated_at=case title when 'unknown' then 'unknown' else 1577836800 end;");
     f.cfg.chat_dir("codex", cd);
     let both = state(&f, &w, "F: unknown timestamp with quiet session");
     assert!(!both.1);
@@ -397,14 +398,8 @@ fn antigravity_equal_instants_with_different_offsets() {
         (-4, "-04:00", "K: 167h in UTC minus four"),
     ] {
         let query = format!("update conversation_summaries set last_modified_time=datetime({at},'unixepoch','{shift} hours') || '.000{zone}'; select strftime('%s', last_modified_time) from conversation_summaries;");
-        let status = Command::new("sqlite3")
-            .arg(dir.join("conversation_summaries.db"))
-            .arg(query)
-            .output()
-            .unwrap();
-        assert!(status.status.success());
-        assert_eq!(
-            String::from_utf8(status.stdout).unwrap().trim(),
+        let got = run_sql(dir.join("conversation_summaries.db"), query);
+        assert_eq!(got.trim(),
             at.to_string()
         );
         let report = f.scan();

@@ -1,7 +1,7 @@
 //! Cursor, called Grok Build since 2026-11-30: the app and its `cursor-agent` command.
 
 use super::{missing, Chats, Holder, Talk};
-use crate::platform::sqlite_rows;
+use crate::sqlite::rows as sqlite_rows;
 use crate::util::canon;
 use std::path::{Path, PathBuf};
 

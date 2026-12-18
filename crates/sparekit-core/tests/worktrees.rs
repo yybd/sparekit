@@ -14,6 +14,31 @@ struct Fx {
     cfg: Config,
 }
 
+/// Run SQL on a database file, as its owner would. What the last query gives, a row a line.
+fn run_sql(db: impl AsRef<Path>, text: impl AsRef<str>) -> String {
+    let c = rusqlite::Connection::open(db.as_ref()).unwrap();
+    let mut out = String::new();
+    use rusqlite::fallible_iterator::FallibleIterator;
+    let mut all = rusqlite::Batch::new(&c, text.as_ref());
+    while let Some(mut st) = all.next().unwrap() {
+        if st.column_count() == 0 {
+            st.execute([]).unwrap();
+            continue;
+        }
+        let mut rows = st.query([]).unwrap();
+        while let Some(r) = rows.next().unwrap() {
+            let v: rusqlite::types::Value = r.get(0).unwrap();
+            out.push_str(&match v {
+                rusqlite::types::Value::Integer(n) => n.to_string(),
+                rusqlite::types::Value::Text(t) => t,
+                other => format!("{other:?}"),
+            });
+            out.push('\n');
+        }
+    }
+    out
+}
+
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
@@ -594,8 +619,7 @@ fn codex_db(dir: &Path, rows: &[(&Path, &str, i64)]) {
             cwd.display()
         ));
     }
-    let out = Command::new("sqlite3").arg(dir.join("state_5.sqlite")).arg(sql).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    run_sql(dir.join("state_5.sqlite"), sql);
 }
 
 #[test]
@@ -648,8 +672,7 @@ fn antigravity_db(dir: &Path, rows: &[(&str, &str, &str, i64)]) {
              insert into conversations_fts values ('{id}', {archived}, '{title}');"
         ));
     }
-    let out = Command::new("sqlite3").arg(dir.join("conversation_summaries.db")).arg(sql).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    run_sql(dir.join("conversation_summaries.db"), sql);
 }
 
 #[test]
@@ -667,12 +690,7 @@ fn an_open_antigravity_conversation_holds_its_worktree_and_an_archived_one_does_
     // A repeat carries the time the app's list has. One with a later time is in the cases
     // of `evidence.rs`: the conversation went on after it was archived.
     for d in ["antigravity", "antigravity-cli"] {
-        let out = Command::new("sqlite3")
-            .arg(home.join(d).join("conversation_summaries.db"))
-            .arg("update conversation_summaries set last_modified_time = '2026-01-01 00:00:00.5+00:00' where conversation_id = 'b'")
-            .output()
-            .unwrap();
-        assert!(out.status.success());
+        run_sql(home.join(d).join("conversation_summaries.db"), "update conversation_summaries set last_modified_time = '2026-01-01 00:00:00.5+00:00' where conversation_id = 'b'");
     }
     f.cfg.chat_dir("antigravity", home.clone());
 
@@ -709,8 +727,7 @@ fn cursor_db(dir: &Path, rows: &[(&str, String, String, i64)]) {
              insert into cursorDiskKV values ('composerData:{id}', cast('{data}' as blob));"
         ));
     }
-    let out = Command::new("sqlite3").arg(db).arg(sql).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    run_sql(db, sql);
 }
 
 #[test]
@@ -763,17 +780,16 @@ fn chats_of_a_cursor_sparekit_does_not_read_keep_every_worktree() {
     let home = f.tmp.path().join("cursor");
     let dir = home.join("User/globalStorage");
     fs::create_dir_all(&dir).unwrap();
-    let sql = |s: &str| {
-        let out = Command::new("sqlite3").arg(dir.join("state.vscdb")).arg(s).output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let run_sql = |s: &str| {
+        run_sql(dir.join("state.vscdb"), s);
     };
-    sql("create table cursorDiskKV (key text unique on conflict replace, value blob);");
+    run_sql("create table cursorDiskKV (key text unique on conflict replace, value blob);");
     f.cfg.chat_dir("cursor", home);
     let r = f.scan();
     assert_eq!(r.scope.chat("cursor").unwrap().state, "read");
     assert!(find(&r, &wt).removable, "{:?}", find(&r, &wt).blockers);
 
-    sql("insert into cursorDiskKV values ('composerData:a', cast('{}' as blob));");
+    run_sql("insert into cursorDiskKV values ('composerData:a', cast('{}' as blob));");
     let r = f.scan();
     assert_eq!(r.scope.chat("cursor").unwrap().state, "unreadable");
     assert!(!find(&r, &wt).removable);
@@ -791,7 +807,7 @@ fn everyone_who_depends_on_a_worktree_is_named_and_done_is_told_from_working() {
          insert into threads values ('t0', '{}', 'Port the parser', strftime('%s','now') - 3*86400, 0);",
         wt.display()
     );
-    assert!(Command::new("sqlite3").arg(codex.join("state_5.sqlite")).arg(sql).status().unwrap().success());
+    run_sql(codex.join("state_5.sqlite"), sql);
     f.cfg.chat_dir("codex", codex);
     f.cfg.check_processes = true;
     let mut child = Command::new("sleep").arg("30").current_dir(&wt).spawn().unwrap();

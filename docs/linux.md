@@ -10,16 +10,14 @@ Linux machine sparekit refuses to remove, stop, restore or run a policy
 a container; *check* is an assumption.
 
 Shared with macOS in `platform/unix.rs`: a file's numbers (`meta`), `symlink`, `private`,
-`only_mine`, `path_of`, `pid_alive`, `uid`, `ADMIN`, `ask_to_end`, `one_form`, `inside`,
-and `sqlite_rows` (the `sqlite3` program, where it is installed).
+`only_mine`, `path_of`, `pid_alive`, `uid`, `ADMIN`, `ask_to_end`, `one_form`, `inside`.
 
 ## What was tried, and what it showed
 
 In a Debian 12 arm64 container (Rust's official image), as a plain user:
 
-- The core, the CLI and the MCP server compile, and 224 of the suite's tests pass. The 10
-  that don't build their cases with the `sqlite3` program, which isn't installed there:
-  they wait for S4. Two tests are Xcode's and run on macOS only.
+- The core, the CLI and the MCP server compile, and the whole suite passes (235 tests).
+  Two tests are Xcode's and run on macOS only.
 - A scan of two made-up repos and a pip cache: the three sizes are, to the byte, what
   `du --block-size=1` says; the repo a process stood in was kept for that process; and
   with no trash in the container, nothing was offered (`no_trash`). `remove` refused.
@@ -84,7 +82,6 @@ default (*seen*).
 | `computer` | `gethostuuid` | `/etc/machine-id`, 32 hex digits (*seen*) |
 | `os_version` | `sw_vers` | `VERSION_ID` of `/etc/os-release` |
 | `state_dir` | `~/Library/Application Support/sparekit` | `$XDG_STATE_HOME/sparekit`, else `~/.local/state/sparekit` |
-| `sqlite_rows` | the `sqlite3` program | not installed by default (*seen*): S4 |
 | `plist` | `plutil` | not asked: no Xcode |
 | `local_snapshots` | `tmutil` | 0. btrfs and Timeshift snapshots hold space the same way: later |
 | `alert` | `osascript` | it refuses, for now: a person answers in the terminal. Later `zenity` or `kdialog`, when there is a screen and one is installed |

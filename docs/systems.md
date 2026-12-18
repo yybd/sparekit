@@ -43,7 +43,7 @@ systems.
 | S1 (done) | **Answers as values, not as a program's text.** `processes()`, `open_files()`, `sockets()` and `services()` return values (`Process`, `Open`, `Socket`, pids); reading what `ps`, `lsof` and `launchctl` print happens inside `platform/macos.rs`, with its tests. | Linux has no `lsof` by default (*seen*) and its `ps` cuts a program's name to 15 characters; Windows has neither. A second system can't print another system's text. |
 | S2 (done) | **One form for a path.** `util::canon` gives the one form a path is compared in, `util::inside(path, folder)` is the one way to ask whether a path is in a folder (20 places asked `starts_with` themselves), and a path is searched by its folders (`util::passes`), not as text. On macOS and Linux they say what they said. | On Windows `canonicalize` gives `\\?\C:\…`, git prints `C:/…`, and case doesn't count. **A missed match means a folder in use looks free.** |
 | S3 (done) | **Places come from the platform.** `platform::place(home, "{caches}/pip")` turns `{app}`, `{caches}` and `{data}` into where this system keeps them, and `platform::places(home)` gives what only this system has: the trash, Xcode, the Android SDK, its virtual machines, its tools' caches, where people keep their work. A test fails when another file names `Library/` or the Trash's folder. | 43 lines named a folder under the home folder. |
-| S4 | **SQLite linked in** (`rusqlite`, bundled), in place of the `sqlite3` program. | Neither Linux (*seen*) nor Windows has the program by default. One way to read on all three is one way to test. Adds a dependency: the owner's decision. |
+| S4 (done) | **SQLite linked in** (`rusqlite`, bundled), in place of the `sqlite3` program: `sqlite.rs`. The tests build their databases the same way. | Neither Linux (*seen*) nor Windows has the program by default. One way to read on all three is one way to test. |
 | S5 | **Words by system.** The scan says which system it ran on; the page picks "Trash" or "Recycle Bin", and hides what a system doesn't have rather than saying it couldn't be read. | |
 | S6 | **A second made-up machine.** `tests/providers.rs` builds one machine laid out as a Mac. It gets a second layout for each system, built from the places table. | The only way to try every provider on a system no one has scanned yet. |
 | S7 | **CI on three systems.** The repo is public, so GitHub's Linux, Windows and macOS runners are free. Every workflow still has `concurrency` and a time limit. | |
@@ -72,7 +72,7 @@ hard parts of its own: who works inside a folder, paths, and the Recycle Bin.
 | Stage | What | Ends when |
 |---|---|---|
 | 1 (done) | S1, S2, S3 on macOS | the suite passes and a real scan says what it said before |
-| 2 (in a container) | Linux answers ([linux.md](linux.md)), scan only. It compiles, 224 tests pass and a scan matches `du` in a container | a real scan on a Linux machine, compared by hand |
+| 2 (in a container) | Linux answers ([linux.md](linux.md)), scan only. It compiles, the whole suite passes and a scan matches `du` in a container | a real scan on a Linux machine, compared by hand |
 | 3 | S4, S5, S6, S7 | CI green on macOS and Linux |
 | 4 | Linux removes: build output and caches, then worktrees; `run-policy` | removals and restores on a real machine, on throwaway repos |
 | 5 | Windows answers ([windows.md](windows.md)), scan only | as stage 2 |
@@ -81,8 +81,8 @@ hard parts of its own: who works inside a folder, paths, and the Recycle Bin.
 
 ## Decisions that are the owner's
 
-- **Two dependencies**: `rusqlite` (bundled SQLite; all systems) and `windows-sys` (Windows
-  only). The core has three today (`serde`, `serde_json`, `libc`).
+- **One more dependency**: `windows-sys`, on Windows only. `rusqlite` (bundled SQLite) was
+  approved and added; the core has four (`serde`, `serde_json`, `libc`, `rusqlite`).
 - **A machine with no trash** (a Linux server): keep everything that would go to the Trash
   (what the existing rule does), or give sparekit a holding folder of its own that it
   empties after some days. The second is a new way to delete, and needs its own design.

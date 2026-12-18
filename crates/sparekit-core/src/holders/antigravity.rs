@@ -1,7 +1,7 @@
 //! Antigravity: the app, its `agy` command, and its editor.
 
 use super::{file_uri, missing, Chats, Holder, Talk};
-use crate::platform::sqlite_rows;
+use crate::sqlite::rows as sqlite_rows;
 use crate::util::canon;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

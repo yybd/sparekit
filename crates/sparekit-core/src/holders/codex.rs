@@ -31,7 +31,7 @@ fn chats(dir: &Path) -> Chats {
         })
         .max_by_key(|(v, _)| *v);
     let Some((_, db)) = newest else { return Chats::Absent };
-    let Some(rows) = crate::platform::sqlite_rows(&db, "select cwd, title, updated_at, archived from threads") else {
+    let Some(rows) = crate::sqlite::rows(&db, "select cwd, title, updated_at, archived from threads") else {
         return Chats::Unreadable { path: Some(db), how: "broken" };
     };
     let talks: Vec<Talk> = rows

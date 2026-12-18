@@ -29,7 +29,7 @@
 //! | Where this system keeps things: a path with `{app}`, `{caches}` or `{data}`; and the places only it has | `place`, `places`, `temp` |
 //! | May sparekit remove, stop and bring back here, or only look | `can_change` |
 //! | Ask the person; show a folder | `HAS_ALERT`, `alert`, `show` |
-//! | Rows of a database file; a value of a property list; local snapshots | `sqlite_rows`, `plist`, `local_snapshots` |
+//! | A value of a property list; local snapshots | `plist`, `local_snapshots` |
 
 #[cfg(unix)]
 mod unix;
