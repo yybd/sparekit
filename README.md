@@ -88,13 +88,13 @@ with their tool's own clean command; general cleaners such as
   Output is a table or `--json` (`--no-devices`, `--no-caches`, `--no-ai`, `--no-processes` to skip those). It removes nothing.
 - `sparekit explain <id>` says in plain words why a worktree is or isn't safe to remove,
   and what removing it would delete, keep and cost.
-- `sparekit remove <id>… [--dry-run] [--yes]` removes only ids from the last scan. It
+- `sparekit remove <id>… [--dry-run]` removes only ids from the last scan. It
   rechecks each one, shows what it would delete and cost, and asks. Then it uses the
   owner's own way: `git worktree remove` (never `rm`, never `--force`), `xcrun simctl delete`
   for simulators and runtimes, and the Trash for Android emulators and images, build folders,
   DerivedData and device support. It logs what
-  it did, and reports the free space it measured. Without a terminal it refuses unless you pass `--yes`.
-- `sparekit stop <id>… [--dry-run] [--yes]` stops forgotten processes from the last scan. It
+  it did, and reports the free space it measured. Without a terminal there is no one to ask, and it refuses: a person answers in the terminal, in the app or on the page.
+- `sparekit stop <id>… [--dry-run]` stops forgotten processes from the last scan. It
   checks again that each is the same process and still idle, shows what it is, and asks. A
   process is asked to end, never killed. Full command lines are never saved or shown.
   An agent session isn't one of them: a quiet session of the Claude app can be stopped only by

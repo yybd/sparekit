@@ -55,8 +55,8 @@ enum Cmd {
         /// Recheck and say what would be removed, without removing.
         #[arg(long)]
         dry_run: bool,
-        /// Remove without asking. Needed when not run from a terminal.
-        #[arg(long)]
+        /// Taken away: a person answers each removal.
+        #[arg(long, hide = true)]
         yes: bool,
         #[arg(long)]
         json: bool,
@@ -69,8 +69,8 @@ enum Cmd {
         /// Recheck and say what would be stopped, without stopping.
         #[arg(long)]
         dry_run: bool,
-        /// Stop without asking. Needed when not run from a terminal.
-        #[arg(long)]
+        /// Taken away: a person answers each stop.
+        #[arg(long, hide = true)]
         yes: bool,
         #[arg(long)]
         json: bool,
@@ -252,7 +252,10 @@ fn main() -> ExitCode {
             }
         }
         Cmd::Stop { ids, dry_run, yes, json } => {
-            let asked = if !dry_run && !yes {
+            if yes {
+                return fail(NO_YES);
+            }
+            let asked = if !dry_run {
                 match ask_stop(&cfg, &ids) {
                     Ok(Some(chosen)) => Some(chosen),
                     Ok(None) => return ExitCode::from(1),
@@ -282,8 +285,11 @@ fn main() -> ExitCode {
             }
         }
         Cmd::Remove { ids, dry_run, yes, json } => {
-            // Asked: only what was shown is removed. --yes: whatever passes the recheck.
-            let done = if !dry_run && !yes {
+            if yes {
+                return fail(NO_YES);
+            }
+            // Only what was shown and answered yes to is removed.
+            let done = if !dry_run {
                 match ask(&cfg, &ids) {
                     Ok(Some(chosen)) => remove_approved(&cfg, &chosen, "cli"),
                     Ok(None) => return ExitCode::from(1),
@@ -351,12 +357,16 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// A script could pass `--yes` as easily as a person, and so could an agent with a shell.
+const NO_YES: &str = "--yes was taken away: a person answers before anything is removed or stopped. \
+                      Run it from a terminal and answer, or use the sparekit app or its page. --dry-run shows what would go.";
+const NO_ONE: &str = "not run from a terminal, so there's no one to ask, and nothing is removed or stopped without an answer. \
+                      Use the sparekit app or its page, or --dry-run to look first.";
+
 /// Recheck the ids (dry run), show what would go, and ask. Some(ids that pass) on yes.
 fn ask(cfg: &Config, ids: &[String]) -> Result<Option<Vec<(String, String)>>, String> {
     if !std::io::stdin().is_terminal() {
-        return Err("not run from a terminal, so there's no one to ask. \
-                    Pass --yes to remove without asking, or --dry-run to look first."
-            .into());
+        return Err(NO_ONE.into());
     }
     let preview = remove(cfg, ids, true, "cli")?;
     let last = State::new(&cfg.state_dir).load_scan()?;
@@ -394,9 +404,7 @@ fn ask(cfg: &Config, ids: &[String]) -> Result<Option<Vec<(String, String)>>, St
 /// The same for processes.
 fn ask_stop(cfg: &Config, ids: &[String]) -> Result<Option<Vec<(String, String)>>, String> {
     if !std::io::stdin().is_terminal() {
-        return Err("not run from a terminal, so there's no one to ask. \
-                    Pass --yes to stop without asking, or --dry-run to look first."
-            .into());
+        return Err(NO_ONE.into());
     }
     let preview = stop(cfg, ids, true, "cli")?;
     let last = State::new(&cfg.state_dir).load_scan()?;
