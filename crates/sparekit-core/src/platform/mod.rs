@@ -26,7 +26,7 @@
 //! | A link; a file only its owner reads; a path from bytes | `symlink`, `private`, `only_mine`, `path_of` |
 //! | A path's one form; is a path inside a folder | `one_form`, `inside` |
 //! | Where sparekit keeps its files | `state_dir` |
-//! | Where this system keeps things: a path with `{app}`, `{caches}` or `{data}`; and the places only it has | `place`, `places` |
+//! | Where this system keeps things: a path with `{app}`, `{caches}` or `{data}`; and the places only it has | `place`, `places`, `temp` |
 //! | May sparekit remove, stop and bring back here, or only look | `can_change` |
 //! | Ask the person; show a folder | `HAS_ALERT`, `alert`, `show` |
 //! | Rows of a database file; a value of a property list; local snapshots | `sqlite_rows`, `plist`, `local_snapshots` |
@@ -162,7 +162,7 @@ mod tests {
     fn the_system_is_asked_from_one_place() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let programs = ["ps", "lsof", "plutil", "tmutil", "sw_vers", "launchctl", "sqlite3", "osascript", "open", "/usr/bin/osascript", "/usr/bin/open"];
-        let calls = ["libc::", "std::os::unix", "std::os::windows", "cfg(target_os", "cfg(unix", "cfg(windows", "cfg(not(target_os", "cfg!(target_os", "\"Library/", "\".Trash\""];
+        let calls = ["libc::", "std::os::unix", "std::os::windows", "cfg(target_os", "cfg(unix", "cfg(windows", "cfg(not(target_os", "cfg!(target_os", "\"Library/", "\".Trash\"", "\"/private/"];
         let mut files = vec![];
         let mut dirs = vec![src.clone()];
         while let Some(d) = dirs.pop() {

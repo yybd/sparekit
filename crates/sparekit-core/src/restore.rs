@@ -202,7 +202,7 @@ fn why_not(r: &Removed) -> Option<String> {
 /// Restore removals: each given by its removal handle, or by the resource's id, which means
 /// the newest removal of it not yet restored.
 pub fn restore(cfg: &Config, ids: &[String], via: &str) -> Result<Vec<RestoreResult>, String> {
-    crate::platform::can_change()?;
+    cfg.can_change()?;
     let state = State::new(&cfg.state_dir);
     let _lock = state.try_lock()?;
     let all = removed(cfg)?;

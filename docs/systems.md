@@ -4,7 +4,7 @@ sparekit runs on macOS only. This is the plan for Linux and Windows: what is sha
 each needs, in what order, and what has to be true before anything is removed there.
 [linux.md](linux.md) and [windows.md](windows.md) hold each system's table.
 
-**Step 0 and the shared steps S1 to S3 are built**, on macOS. Linux's answers for a scan are written, and have not run on Linux. Rows marked *check* are assumptions to verify on a
+**Step 0 and the shared steps S1 to S3 are built**, on macOS. Linux scans in a container; it has not run on a real Linux machine. Rows marked *check* are assumptions to verify on a
 real machine first; rows marked *seen* were looked at on one (an Ubuntu 24.04 arm64
 container, and a Windows 11 ARM64 virtual machine).
 
@@ -53,7 +53,7 @@ systems.
 On a new system the order is fixed, and each step waits for the one before on a real
 machine, not only in tests:
 
-1. **`scan` only.** `remove`, `stop`, `restore` and `run-policy` refuse, and say why.
+1. **`scan` only.** `remove`, `stop`, `restore` and `run-policy` refuse, and say why (`Config::only_looks`). The tests, which work in temp dirs with a made-up machine, still try all of it.
 2. **Who works inside a folder** passes its tests there, and a scan on a real machine is
    compared by hand with what the system's own tools say (sizes, processes, open folders).
 3. **Kinds that come back by themselves** (build output, caches), to the system's trash.
@@ -72,7 +72,7 @@ hard parts of its own: who works inside a folder, paths, and the Recycle Bin.
 | Stage | What | Ends when |
 |---|---|---|
 | 1 (done) | S1, S2, S3 on macOS | the suite passes and a real scan says what it said before |
-| 2 (written) | Linux answers ([linux.md](linux.md)), scan only. Written and tested on a made-up `/proc`; not compiled for Linux yet | a real scan on a Linux machine, compared by hand |
+| 2 (in a container) | Linux answers ([linux.md](linux.md)), scan only. It compiles, 224 tests pass and a scan matches `du` in a container | a real scan on a Linux machine, compared by hand |
 | 3 | S4, S5, S6, S7 | CI green on macOS and Linux |
 | 4 | Linux removes: build output and caches, then worktrees; `run-policy` | removals and restores on a real machine, on throwaway repos |
 | 5 | Windows answers ([windows.md](windows.md)), scan only | as stage 2 |

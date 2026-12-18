@@ -28,8 +28,9 @@ pub struct Memory {
     pub pressure: String,
 }
 
-/// Page counts, as the kernel reports them.
+/// Page counts, as the kernel reports them where memory is counted in pages.
 #[derive(Default)]
+#[allow(dead_code)]
 pub(crate) struct Pages {
     pub wired: u64,
     pub compressor: u64,
@@ -40,6 +41,7 @@ pub(crate) struct Pages {
     pub purgeable: u64,
 }
 
+#[allow(dead_code)]
 pub(crate) fn split(total: u64, page: u64, p: &Pages) -> Memory {
     let compressed = (p.compressor * page).min(total);
     let used = ((p.wired + p.internal.saturating_sub(p.purgeable)) * page + compressed).min(total);

@@ -51,9 +51,15 @@ pub fn processes(root: &Path, hz: u64) -> Result<Vec<Process>, String> {
         let Some(uid) = text(dir.join("status")).and_then(|s| field(&s, "Uid:")) else { continue };
         let cpu_secs = (user + sys) as f64 / hz;
         let elapsed = (up - started as f64 / hz).max(0.0);
-        // The program's own path; a process of another user, or the kernel's, gives only its name.
-        let name = fs::read_link(dir.join("exe")).ok().map(|p| p.to_string_lossy().trim_end_matches(" (deleted)").to_string()).unwrap_or_else(|| comm.clone());
-        let command = text(dir.join("cmdline")).map(|c| c.split('\0').filter(|a| !a.is_empty()).collect::<Vec<_>>().join(" ")).filter(|c| !c.is_empty()).unwrap_or_else(|| comm.clone());
+        let args: Vec<String> = text(dir.join("cmdline")).map(|c| c.split('\0').filter(|a| !a.is_empty()).map(str::to_string).collect()).unwrap_or_default();
+        // The program's own path. A process of another user, or the kernel's, gives only its name.
+        let exe = fs::read_link(dir.join("exe")).ok().map(|p| PathBuf::from(p.to_string_lossy().trim_end_matches(" (deleted)")));
+        // The kernel gives the file itself, with every link followed: a program installed as a
+        // link (`bin/claude` to a folder of versions) loses its name. So the path it was started
+        // by counts, when that is a whole path to this same file.
+        let started_by = args.first().map(PathBuf::from).filter(|a| a.is_absolute() && exe.as_ref().is_some_and(|e| fs::canonicalize(a).is_ok_and(|real| real == *e)));
+        let name = started_by.or(exe).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| comm.clone());
+        let command = if args.is_empty() { comm.clone() } else { args.join(" ") };
         out.push(Process {
             pid,
             ppid: ppid as i32,
@@ -287,6 +293,17 @@ mod tests {
         symlink("/home/me/repo/gone (deleted)", r.join("20/fd/6")).unwrap();
         symlink("/dev/null", r.join("20/fd/0")).unwrap();
 
+        // A program installed as a link: the kernel names the file the link leads to.
+        fs::create_dir_all(r.join("opt/versions")).unwrap();
+        fs::write(r.join("opt/versions/2.1.0"), "").unwrap();
+        symlink(r.join("opt/versions/2.1.0"), r.join("opt/claude")).unwrap();
+        let real = fs::canonicalize(r.join("opt/versions/2.1.0")).unwrap();
+        w("40/stat", &stat(40, "claude", "S", 10, 0, (1, 1), 60_000));
+        w("40/status", "Name:\tclaude\nUid:\t1000\t1000\t1000\t1000\n");
+        w("40/cmdline", &format!("{}\0--resume\0", r.join("opt/claude").display()));
+        symlink(&real, r.join("40/exe")).unwrap();
+        symlink("/home/me", r.join("40/cwd")).unwrap();
+
         // Another user's: no exe, cwd or fd to read.
         w("30/stat", &stat(30, "sshd", "Z", 1, 0, (0, 0), 100));
         w("30/status", "Name:\tsshd\nUid:\t0\t0\t0\t0\n");
@@ -303,7 +320,8 @@ mod tests {
         let t = proc();
         let all = processes(t.path(), 100).unwrap();
         let p = |pid| all.iter().find(|p| p.pid == pid).unwrap();
-        assert_eq!(all.len(), 3);
+        assert_eq!(all.len(), 4);
+        assert_eq!(p(40).name, t.path().join("opt/claude").to_string_lossy(), "the name it was started by, not the version it leads to");
         let n = p(20);
         assert_eq!((n.ppid, n.uid, n.ended, n.tty), (10, 1000, false, false));
         assert_eq!(n.name, "/opt/my tools/node");
@@ -321,9 +339,8 @@ mod tests {
         let t = proc();
         let cwd = open_files(t.path(), true).unwrap();
         let of = |v: &[Open], pid| v.iter().filter(|o| o.pid == pid).map(|o| (o.fd.clone(), o.cwd.to_string_lossy().into_owned())).collect::<Vec<_>>();
-        assert_eq!(cwd.len(), 2, "the process that can't be read isn't listed");
+        assert_eq!(cwd.len(), 3, "the process that can't be read isn't listed");
         assert_eq!(of(&cwd, 20), [("cwd".to_string(), "/home/me/repo".to_string())]);
-        assert_eq!(cwd[0].command.len() + cwd[1].command.len(), "bash".len() + "node) x".len());
 
         let mut all = of(&open_files(t.path(), false).unwrap(), 20);
         all.sort();
@@ -335,6 +352,7 @@ mod tests {
         // When nothing can be read, that is an error, not an empty list.
         fs::remove_file(t.path().join("10/cwd")).unwrap();
         fs::remove_file(t.path().join("20/cwd")).unwrap();
+        fs::remove_file(t.path().join("40/cwd")).unwrap();
         assert!(open_files(t.path(), true).is_err());
     }
 

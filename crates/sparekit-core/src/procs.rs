@@ -743,7 +743,7 @@ pub struct StopResult {
 /// Stop processes by id from the last scan. Each is judged again right before, and must be
 /// the same process, still with nothing that keeps it.
 pub fn stop(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<Vec<StopResult>, String> {
-    crate::platform::can_change()?;
+    cfg.can_change()?;
     let ids: Vec<(String, Option<String>)> = ids.iter().map(|i| (i.clone(), None)).collect();
     stop_run(cfg, &ids, dry_run, via)
 }
@@ -751,7 +751,7 @@ pub fn stop(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<Ve
 /// Stop what the user was asked about: each id with the token its dry run gave. A process
 /// that isn't what they were shown any more (another scan ran, it got busy) is left running.
 pub fn stop_approved(cfg: &Config, approved: &[(String, String)], via: &str) -> Result<Vec<StopResult>, String> {
-    crate::platform::can_change()?;
+    cfg.can_change()?;
     let ids: Vec<(String, Option<String>)> = approved.iter().map(|(i, t)| (i.clone(), Some(t.clone()))).collect();
     stop_run(cfg, &ids, false, via)
 }
@@ -1097,32 +1097,29 @@ mod tests {
         assert_eq!(codes(&simulators(&v, &[app], now, 24)[0].0), ["proc_window"]);
     }
 
+    /// What the system said about a process, as `known` gets it.
+    fn told(pid: i32, name: &str, command: &str) -> crate::platform::Process {
+        crate::platform::Process { pid, ppid: 1, uid: 501, ended: false, start: "Sun Dec 13 10:00:00 2026".into(), elapsed: 9, cpu: 0.4, cpu_secs: 1.5, tty: false, name: name.into(), command: command.into() }
+    }
+
     #[test]
-    fn reading_the_tools_output() {
+    fn a_programs_path_is_cut_off_whole_from_its_arguments() {
         // A path counts whole only when such a file exists: this one does.
         let t = tempfile::tempdir().unwrap();
         std::fs::create_dir(t.path().join("a b")).unwrap();
         let node = t.path().join("a b/node");
         std::fs::write(&node, "").unwrap();
         let node = node.to_str().unwrap();
-        let names = HashMap::from([(7, node)]);
-        let l = &format!("  7     1   501 Ss     0.4   0:01.50 ??       02-03:04:05 Sun Dec 13 10:00:00 2026     {node} x.js --y");
-        let x = crate::platform::parse_ps(l, &names).unwrap();
-        assert_eq!((x.elapsed, x.cpu_secs), (2 * DAY + 11_045, 1.5));
-        let x = known(x);
-        assert_eq!((x.ppid, x.tty, x.start.as_str()), (1, false, "Sun Dec 13 10:00:00 2026"));
+        let x = known(told(7, node, &format!("{node} x.js --y")));
+        assert_eq!((x.ppid, x.tty, x.start.as_str(), x.exe.as_str()), (1, false, "Sun Dec 13 10:00:00 2026", node));
         assert_eq!(x.args, ["x.js", "--y"]);
-        assert!(crate::platform::parse_ps(&l.replace("Ss", "Z "), &names).unwrap().ended);
-        assert_eq!(crate::platform::parse_tcp("p7\nf3\nn*:80\nTST=LISTEN\nTQR=0\nf4\nna->b\nTST=ESTABLISHED\n").len(), 2);
     }
 
     /// A process may put its command line in its name (safety rule 9): none of it is shown.
     #[test]
     fn a_name_that_holds_arguments_shows_only_the_program() {
         let named = "mcp --header Authorization: Bearer s3cret/abcdef";
-        let names = HashMap::from([(7, named)]);
-        let l = format!("7 1 501 S 0.4 0:01.50 ?? 02-03:04:05 Sun Dec 13 10:00:00 2026 {named}");
-        let x = known(crate::platform::parse_ps(&l, &names).unwrap());
+        let x = known(told(7, named, named));
         assert_eq!(x.exe, "mcp");
         // However the name got in, only the program comes out.
         let raw = p(8, 1, "tool --token=s3cret", "");

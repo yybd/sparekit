@@ -90,7 +90,7 @@ pub struct RemoveReport {
 
 /// Remove worktrees and other items by id from the last scan. `via` names the surface, for the log.
 pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<RemoveReport, String> {
-    crate::platform::can_change()?;
+    cfg.can_change()?;
     let list: Vec<(String, Option<String>)> = ids.iter().map(|i| (i.clone(), None)).collect();
     run(cfg, &list, dry_run, via)
 }
@@ -98,7 +98,7 @@ pub fn remove(cfg: &Config, ids: &[String], dry_run: bool, via: &str) -> Result<
 /// Remove what the user approved: each (id, token) from a dry run they were shown. An item
 /// that no longer gives that token is refused, even when a newer scan would allow it.
 pub fn remove_approved(cfg: &Config, approved: &[(String, String)], via: &str) -> Result<RemoveReport, String> {
-    crate::platform::can_change()?;
+    cfg.can_change()?;
     let list: Vec<(String, Option<String>)> = approved.iter().map(|(i, t)| (i.clone(), Some(t.clone()))).collect();
     run(cfg, &list, false, via)
 }

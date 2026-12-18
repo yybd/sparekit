@@ -147,7 +147,7 @@ pub fn chosen<'a>(p: &Policy, offered: impl Iterator<Item = &'a Resource>, now: 
 /// Run the policy at `path`, owned by `owner` (root, outside tests): scan its folders, and
 /// remove what the scan offers and it allows, until the cap.
 pub fn run(cfg: &Config, path: &Path, owner: u32, dry_run: bool) -> Result<Run, String> {
-    crate::platform::can_change()?;
+    cfg.can_change()?;
     let now = now_secs();
     let p = read(path, owner, now)?;
     let mut look = Config { caches: true, ai: true, measure_size: true, ..cfg.clone() };

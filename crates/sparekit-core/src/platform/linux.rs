@@ -71,9 +71,31 @@ pub fn list_in_full(_: &Path, _: bool) -> Option<Vec<crate::list::Entry>> {
     None
 }
 
-/// Not asked yet: a clone's shared blocks are then counted as freed by no one.
-pub fn private_bytes(_: &Path) -> Option<u64> {
-    None
+/// File systems where two files can share blocks: deleting one of them may free nothing.
+const SHARES_BLOCKS: &[i64] = &[
+    0x9123_683E, // btrfs
+    0x5846_5342, // XFS, when made with reflinks
+    0x2FC1_2FC1, // ZFS
+    0xCA45_1A4E, // bcachefs
+];
+
+/// The bytes of one file that no other file shares. Where files never share blocks, that is
+/// all it takes on disk; where they may, it isn't asked yet, and what a removal frees
+/// stays unknown.
+pub fn private_bytes(p: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::symlink_metadata(p).ok()?;
+    let dir = if m.is_dir() { p } else { p.parent()? };
+    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    // SAFETY: the struct is plain numbers, and the call fills it or fails.
+    let mut s: libc::statfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statfs(c.as_ptr(), &mut s) } != 0 {
+        return None;
+    }
+    #[allow(clippy::unnecessary_cast)]
+    let kind = s.f_type as i64 & 0xFFFF_FFFF;
+    (!SHARES_BLOCKS.contains(&kind)).then(|| m.blocks() * 512)
 }
 
 /// Property lists are Xcode's: there are none to read here.
@@ -100,6 +122,11 @@ pub fn show(folder: &Path) {
 
 pub fn state_dir(home: &Path) -> PathBuf {
     std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/state")).join("sparekit")
+}
+
+/// Where programs put what they need only while they run.
+pub fn temp() -> PathBuf {
+    PathBuf::from("/tmp")
 }
 
 /// A place under the home folder. `{app}` is where programs keep their data, `{caches}`

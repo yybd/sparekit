@@ -21,7 +21,7 @@ pub const CODE: Holder = Holder {
     packages: &["@anthropic-ai/claude-code"],
     data: &[("Claude Code", ".claude/projects", "chats")],
     running: Some(load_running),
-    scratch: Some(|| PathBuf::from(format!("/private/tmp/claude-{}", crate::platform::uid()))),
+    scratch: Some(|| crate::platform::temp().join(format!("claude-{}", crate::platform::uid()))),
     ..Holder::NONE
 };
 

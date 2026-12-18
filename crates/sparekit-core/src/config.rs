@@ -104,6 +104,9 @@ pub struct Config {
     pub rules: Vec<crate::settings::Rule>,
     /// Why the settings couldn't be read. While set, nothing is removed.
     pub settings_error: Option<String>,
+    /// Why sparekit only looks on this machine, and removes, stops and brings back nothing:
+    /// its system is one it wasn't tried on yet. None where everything is allowed.
+    pub only_looks: Option<String>,
     /// Made by `from_env`: a long-running program reads the settings again with `current`.
     pub live: bool,
 }
@@ -234,6 +237,7 @@ impl Config {
             skipped: vec![],
             rules: vec![],
             settings_error: None,
+            only_looks: crate::platform::can_change().err(),
             live: true,
         };
         crate::settings::apply(&mut cfg, &home);
@@ -291,6 +295,7 @@ impl Config {
             skipped: vec![],
             rules: vec![],
             settings_error: None,
+            only_looks: None,
             live: false,
         }
     }
@@ -315,6 +320,11 @@ impl Config {
     }
 
     /// The roots from the settings, else the common code folders that exist.
+    /// Err on a machine where sparekit only looks.
+    pub fn can_change(&self) -> Result<(), String> {
+        self.only_looks.clone().map_or(Ok(()), Err)
+    }
+
     pub fn scan_roots(&self) -> Vec<PathBuf> {
         if !self.roots.is_empty() {
             return self.roots.clone();

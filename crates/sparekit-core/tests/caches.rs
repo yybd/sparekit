@@ -337,6 +337,8 @@ fn derived(fx: &Fx, name: &str, workspace: &Path) -> PathBuf {
     d
 }
 
+/// Xcode is on macOS only.
+#[cfg(target_os = "macos")]
 #[test]
 fn derived_data_used_recently_is_kept_and_an_old_one_is_removable() {
     let fx = fx();
@@ -357,6 +359,8 @@ fn derived_data_used_recently_is_kept_and_an_old_one_is_removable() {
     assert!(!old.exists() && fresh.exists());
 }
 
+/// Xcode is on macOS only.
+#[cfg(target_os = "macos")]
 #[test]
 fn the_newest_device_support_is_kept() {
     let fx = fx();

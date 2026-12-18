@@ -3,15 +3,40 @@
 The plan and its order are in [systems.md](systems.md). This is Linux's table: each
 question `platform` asks, and its answer.
 
-**Written, and not yet run on Linux.** `platform/procfs.rs` reads `/proc` and has tests on
-a made-up `/proc`, which pass on macOS; `platform/linux.rs` answers the rest. Neither has
-been compiled for Linux or run on a Linux machine, so on Linux sparekit refuses to remove,
-stop, restore or run a policy (`platform::can_change`): it only scans. *seen* was looked
-at in an Ubuntu 24.04 arm64 container; *check* is an assumption.
+**It scans on Linux, in a container; no real machine yet.** `platform/procfs.rs` reads
+`/proc` and has tests on a made-up `/proc`; `platform/linux.rs` answers the rest. On a real
+Linux machine sparekit refuses to remove, stop, restore or run a policy
+(`Config::only_looks`, from `platform::can_change`): it only scans. *seen* was looked at in
+a container; *check* is an assumption.
 
 Shared with macOS in `platform/unix.rs`: a file's numbers (`meta`), `symlink`, `private`,
 `only_mine`, `path_of`, `pid_alive`, `uid`, `ADMIN`, `ask_to_end`, `one_form`, `inside`,
 and `sqlite_rows` (the `sqlite3` program, where it is installed).
+
+## What was tried, and what it showed
+
+In a Debian 12 arm64 container (Rust's official image), as a plain user:
+
+- The core, the CLI and the MCP server compile, and 224 of the suite's tests pass. The 10
+  that don't build their cases with the `sqlite3` program, which isn't installed there:
+  they wait for S4. Two tests are Xcode's and run on macOS only.
+- A scan of two made-up repos and a pip cache: the three sizes are, to the byte, what
+  `du --block-size=1` says; the repo a process stood in was kept for that process; and
+  with no trash in the container, nothing was offered (`no_trash`). `remove` refused.
+- A container has no `/etc/machine-id` unless it is given one, and then nothing may be
+  removed on a scan's word: sparekit can't tell which computer the scan is of. That is the
+  rule working, and the tests need a machine id to run.
+
+Two things only Linux showed:
+
+- **The kernel names a program by the file its links lead to.** A program installed as a
+  link (`bin/claude` to a folder of versions) came out as the version's file, and wasn't
+  known as an agent. Now the path it was started by counts, when that is a whole path to
+  the same file. One started by a bare name found on `PATH` still comes out as the file
+  the link leads to: such a session is shown and not offered.
+- **What a removal frees** was unknown for every file. Now a file's allocated bytes count
+  on file systems where files never share blocks; on btrfs, XFS, ZFS and bcachefs it stays
+  unknown until shared blocks are asked about.
 
 ## Before anything is removed or stopped on Linux
 
@@ -21,11 +46,14 @@ Known to be open, beyond trying it all on a real machine:
   life, as Linux's `ps` counts it; on macOS it is how busy it is now. A process that sat
   idle for days and started working a minute ago reads as idle. `stop` must not open on
   Linux until this is two readings a moment apart.
+- **Which programs are the system's own.** `procs.rs` tells them by macOS's folders
+  (`/Applications`, `/System`, `/Library`). Linux's are not listed.
 - **A process in a container** shows a path in the container's own view (*check*).
 - **`XDG_CACHE_HOME` and `XDG_CONFIG_HOME`** aren't read: `{caches}` is `~/.cache` and
   `{app}` is `~/.config`.
 - **Yarn's cache** is `~/.cache/yarn` on Linux, and the shared table looks for
   `{caches}/Yarn`: it isn't found.
+- **Texts** still say `lsof` and "Trash" (S5).
 
 ## The one that decides safety: who works inside a folder
 
@@ -52,7 +80,7 @@ default (*seen*).
 | `memory_now` | `host_statistics64` | `/proc/meminfo`: total `MemTotal`; free `MemFree`; cached `Cached + Buffers + SReclaimable − Shmem`; used the rest; swap `SwapTotal − SwapFree`; compressed `Zswap`, 0 without it. Pressure from `/proc/pressure/memory` (*seen*), with thresholds to be decided, or left empty |
 | `disk_bytes` | `statfs` | `statvfs`: `f_bavail × f_frsize`, `f_blocks × f_frsize` |
 | `list_in_full` | `getattrlistbulk` | none: one file at a time (answered) |
-| `private_bytes` | APFS private size | none at first, so what a removal frees is a lower bound (answered). ext4 shares no blocks; on btrfs and XFS, `FIEMAP` marks shared extents (*check*) |
+| `private_bytes` | APFS private size | the file's allocated bytes where files never share blocks (ext4, overlayfs, tmpfs); none on btrfs, XFS, ZFS and bcachefs, where `FIEMAP` marks shared extents (*check*) |
 | `computer` | `gethostuuid` | `/etc/machine-id`, 32 hex digits (*seen*) |
 | `os_version` | `sw_vers` | `VERSION_ID` of `/etc/os-release` |
 | `state_dir` | `~/Library/Application Support/sparekit` | `$XDG_STATE_HOME/sparekit`, else `~/.local/state/sparekit` |

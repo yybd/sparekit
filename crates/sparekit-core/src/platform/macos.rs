@@ -306,6 +306,11 @@ pub fn state_dir(home: &Path) -> std::path::PathBuf {
     home.join("Library/Application Support/sparekit")
 }
 
+/// Where programs put what they need only while they run.
+pub fn temp() -> PathBuf {
+    PathBuf::from("/private/tmp")
+}
+
 /// A place under the home folder. `{app}` is where programs keep their data, `{caches}`
 /// what they can make again, `{data}` what tools put beside those.
 pub fn place(home: &Path, p: &str) -> PathBuf {
@@ -343,6 +348,18 @@ pub fn places(home: &Path) -> super::Places {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reading_what_ps_and_lsof_print() {
+        let names = HashMap::from([(7, "/a b/node")]);
+        let l = "  7     1   501 Ss     0.4   0:01.50 ??       02-03:04:05 Sun Dec 13 10:00:00 2026     /a b/node x.js --y";
+        let x = parse_ps(l, &names).unwrap();
+        assert_eq!((x.ppid, x.uid, x.tty, x.ended), (1, 501, false, false));
+        assert_eq!((x.elapsed, x.cpu_secs, x.start.as_str()), (2 * 86_400 + 11_045, 1.5, "Sun Dec 13 10:00:00 2026"));
+        assert_eq!((x.name.as_str(), x.command.as_str()), ("/a b/node", "/a b/node x.js --y"));
+        assert!(parse_ps(&l.replace("Ss", "Z "), &names).unwrap().ended);
+        assert_eq!(parse_tcp("p7\nf3\nn*:80\nTST=LISTEN\nTQR=0\nf4\nna->b\nTST=ESTABLISHED\n").len(), 2);
+    }
 
     #[test]
     fn reading_the_times_ps_prints() {
