@@ -273,7 +273,7 @@ pub fn run(
 }
 
 /// Restore what the page asked for: look again, ask, and bring each one back only if it is
-/// still the removal the dialog described (its time in the log is the token).
+/// still the removal the dialog described.
 fn bring_back(
     cfg: &Config,
     req: &Request,
@@ -286,7 +286,7 @@ fn bring_back(
     let mut kept = Vec::new();
     let mut rows = Vec::new();
     for id in &req.ids {
-        match waiting.iter().find(|r| &r.id == id) {
+        match waiting.iter().find(|r| &r.removal == id).or_else(|| waiting.iter().find(|r| &r.id == id)) {
             None => kept.push(json!({"id": id, "why": "nothing with this id is waiting to come back"})),
             Some(r) if !r.restorable => kept.push(json!({"id": id, "why": r.why_not.clone().unwrap_or_default()})),
             Some(r) => {
@@ -296,7 +296,7 @@ fn bring_back(
                 lines.extend(r.branch.as_deref().map(|b| Line::of(&w.app.l_branch, ltr(b))));
                 lines.extend(r.partly.as_ref().map(|p| Line { loss: true, ..Line::of(&w.app.l_part, p.to_string()) }));
                 rows.push(Row { name, size: None, lines });
-                ok.push((id.clone(), r.time.clone()));
+                ok.push((id.clone(), r.removal.clone()));
             }
         }
     }
@@ -318,14 +318,15 @@ fn bring_back(
     }
     WORKING.store(true, SeqCst);
     let mut done = Vec::new();
-    for (n, (id, time)) in ok.iter().enumerate() {
+    for (n, (id, removal)) in ok.iter().enumerate() {
         if QUITTING.load(SeqCst) {
             break;
         }
         tell(json!({"state": "working", "n": n + 1, "of": ok.len()}));
-        let same = crate::removed(cfg)?.iter().find(|r| &r.id == id).is_some_and(|r| &r.time == time);
+        // The same removal the dialog described, and only that one.
+        let same = crate::removed(cfg)?.iter().any(|r| &r.removal == removal);
         let res = if same {
-            crate::restore(cfg, std::slice::from_ref(id), req.via).map(|mut v| v.remove(0))
+            crate::restore(cfg, std::slice::from_ref(removal), req.via).map(|mut v| v.remove(0))
         } else {
             Err("changed since you were asked about it: look at it again".to_string())
         };

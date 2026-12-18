@@ -138,6 +138,8 @@ pub fn en(c: &Check) -> String {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Receipt {
     pub id: String,
+    /// This removal, to restore it and no other.
+    pub removal: String,
     pub kind: String,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -184,9 +186,10 @@ pub fn history(cfg: &Config) -> Result<Vec<Receipt>, String> {
     // Newest first: a name in the Trash can have been used by an older removal too.
     let mut counted = std::collections::HashSet::new();
     for e in entries.iter().rev().filter(|e| s(e, "outcome").as_deref() == Some("removed")) {
-        let (Some(id), Some(time)) = (s(e, "id"), s(e, "time")) else { continue };
+        let (Some(id), Some(time), Some(removal)) = (s(e, "id"), s(e, "time"), crate::restore::removal_of(e)) else { continue };
         let path = s(e, "path").map(PathBuf::from);
         let mut r = Receipt {
+            removal: removal.clone(),
             name: s(e, "name")
                 .or_else(|| path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()))
                 .unwrap_or_else(|| id.clone()),
@@ -199,13 +202,11 @@ pub fn history(cfg: &Config) -> Result<Vec<Receipt>, String> {
             path,
             ..Default::default()
         };
-        if let Some(back) = entries.iter().find(|x| {
-            s(x, "outcome").as_deref() == Some("restored") && s(x, "id").as_deref() == Some(&id) && s(x, "removed_at").as_deref() == Some(&time)
-        }) {
+        if let Some(back) = entries.iter().find(|x| crate::restore::brought_back(x, &removal, &id, &time)) {
             r.restored_at = s(back, "time");
             r.restored_checks = checks(back, "checks");
             r.restored_notes = back.get("notes").and_then(|n| serde_json::from_value(n.clone()).ok()).unwrap_or_default();
-        } else if let Some(w) = waiting.iter().find(|w| w.id == id && w.time == time) {
+        } else if let Some(w) = waiting.iter().find(|w| w.removal == removal) {
             let there = |to: &PathBuf| std::fs::symlink_metadata(to).is_ok();
             let new = w.moves.iter().filter(|(_, to)| counted.insert(to.clone())).count();
             if new > 0 && new == w.moves.len() && w.moves.iter().all(|(_, to)| there(to)) {

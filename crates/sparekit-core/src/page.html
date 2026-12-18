@@ -799,10 +799,10 @@ function renderSaid() {
   $("said_" + (goTab || "space")).replaceChildren(box);
 }
 function backButton(h) {
-  if (!inApp) return el("code", { dir: "ltr" }, "sparekit restore " + h.id);
-  const b = el("button", { class: "link", "data-k": "b:" + h.id + h.time }, t("histBack"));
+  if (!inApp) return el("code", { dir: "ltr" }, "sparekit restore " + (h.removal || h.id));
+  const b = el("button", { class: "link", "data-k": "b:" + (h.removal || h.id + h.time) }, t("histBack"));
   b.disabled = moving();
-  b.onclick = () => bringBack(h.id);
+  b.onclick = () => bringBack(h.removal || h.id);
   return b;
 }
 function copyFrom(e, b) {

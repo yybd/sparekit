@@ -273,13 +273,16 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
         }
         r.outcome = "refused".into();
 
-        let before = free_bytes(&old.wt().repo);
+        // Measured on the worktree's own volume, which can be another than its repo's: the
+        // folder above it stays.
+        let volume = old.dir().parent().unwrap_or(old.dir()).to_path_buf();
+        let before = free_bytes(&volume);
         let path = old.dir().to_string_lossy().into_owned();
         // No --force: git refuses anything it would lose.
         match git::run(&old.wt().repo, &["worktree", "remove", &path]) {
             Ok(_) => {
                 std::thread::sleep(Duration::from_millis(300));
-                let after = free_bytes(&old.wt().repo);
+                let after = free_bytes(&volume);
                 r.outcome = "removed".into();
                 r.freed_bytes = match (before, after) {
                     (Some(b), Some(a)) => Some(a as i64 - b as i64),

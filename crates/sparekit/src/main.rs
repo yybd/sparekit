@@ -182,7 +182,7 @@ fn main() -> ExitCode {
                             println!("    {}", sparekit_core::proof::en(c));
                         }
                     }
-                    (None, true) => println!("  can come back{}: sparekit restore {}", r.partly.as_ref().map(|p| format!(" in part ({p})")).unwrap_or_default(), r.id),
+                    (None, true) => println!("  can come back{}: sparekit restore {}", r.partly.as_ref().map(|p| format!(" in part ({p})")).unwrap_or_default(), r.removal),
                     (None, false) => println!("  can't come back: {}", r.why_not.as_deref().unwrap_or("")),
                 }
             }
@@ -217,8 +217,8 @@ fn main() -> ExitCode {
                         println!("{}  {}  {}  {path}", r.id, &r.time[..r.time.len().min(16)], kind_en(&r.kind));
                         match &r.why_not {
                             None => match &r.partly {
-                                None => println!("  can come back: sparekit restore {}", r.id),
-                                Some(p) => println!("  can come back in part: sparekit restore {}\n  {p}", r.id),
+                                None => println!("  can come back: sparekit restore {}", r.removal),
+                                Some(p) => println!("  can come back in part: sparekit restore {}\n  {p}", r.removal),
                             },
                             Some(w) => println!("  can't come back: {w}"),
                         }

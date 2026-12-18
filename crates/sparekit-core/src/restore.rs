@@ -18,6 +18,9 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Removed {
     pub id: String,
+    /// This removal and no other: the same resource can have been removed, restored and
+    /// removed again. What `restore` is best given.
+    pub removal: String,
     /// When it was removed (ISO 8601, as in the log).
     pub time: String,
     /// worktree, sim-device, sim-runtime, android-avd or android-image.
@@ -75,13 +78,23 @@ fn went(from: &std::path::Path, to: &std::path::Path) -> bool {
 }
 
 /// Removals in the log that weren't restored since, newest first.
+/// The handle of one removal in the log: the operation it was, or for a line written before
+/// operations were, its resource and time.
+pub fn removal_of(e: &Value) -> Option<String> {
+    s(e, "op").or_else(|| Some(format!("{}@{}", s(e, "id")?, s(e, "time")?)))
+}
+
+/// Whether a "restored" line in the log is about this removal.
+pub fn brought_back(restored: &Value, removal: &str, id: &str, time: &str) -> bool {
+    s(restored, "outcome").as_deref() == Some("restored")
+        && match s(restored, "op") {
+            Some(op) => op == removal,
+            None => s(restored, "id").as_deref() == Some(id) && s(restored, "removed_at").as_deref() == Some(time),
+        }
+}
+
 pub fn removed(cfg: &Config) -> Result<Vec<Removed>, String> {
     let entries: Vec<Value> = State::new(&cfg.state_dir).read_log()?;
-    let restored: Vec<(String, String)> = entries
-        .iter()
-        .filter(|e| s(e, "outcome").as_deref() == Some("restored"))
-        .filter_map(|e| Some((s(e, "id")?, s(e, "removed_at")?)))
-        .collect();
     let mut out = Vec::new();
     // A "removing" line with no result after it: sparekit stopped in the middle, or the
     // result couldn't be written. If the worktree is gone, or any part of the item is in
@@ -96,8 +109,8 @@ pub fn removed(cfg: &Config) -> Result<Vec<Removed>, String> {
             }
     };
     for e in entries.iter().filter(|e| s(e, "outcome").as_deref() == Some("removed") || unfinished(e)) {
-        let (Some(id), Some(time)) = (s(e, "id"), s(e, "time")) else { continue };
-        if restored.contains(&(id.clone(), time.clone())) {
+        let (Some(id), Some(time), Some(removal)) = (s(e, "id"), s(e, "time"), removal_of(e)) else { continue };
+        if entries.iter().any(|x| brought_back(x, &removal, &id, &time)) {
             continue;
         }
         let kind = s(e, "kind").unwrap_or_else(|| "worktree".into());
@@ -111,6 +124,7 @@ pub fn removed(cfg: &Config) -> Result<Vec<Removed>, String> {
                 .or_else(|| path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()))
                 .unwrap_or_else(|| id.clone()),
             id,
+            removal,
             time,
             kind,
             path,
@@ -185,7 +199,8 @@ fn why_not(r: &Removed) -> Option<String> {
     }
 }
 
-/// Restore removals by id: the newest unrestored removal of each id.
+/// Restore removals: each given by its removal handle, or by the resource's id, which means
+/// the newest removal of it not yet restored.
 pub fn restore(cfg: &Config, ids: &[String], via: &str) -> Result<Vec<RestoreResult>, String> {
     let state = State::new(&cfg.state_dir);
     let _lock = state.try_lock()?;
@@ -194,7 +209,7 @@ pub fn restore(cfg: &Config, ids: &[String], via: &str) -> Result<Vec<RestoreRes
     for id in ids {
         let id = id.trim();
         let mut res = RestoreResult { id: id.into(), outcome: "refused".into(), path: None, reason: None, notes: vec![], checks: vec![] };
-        let Some(r) = all.iter().find(|r| r.id == id) else {
+        let Some(r) = all.iter().find(|r| r.removal == id).or_else(|| all.iter().find(|r| r.id == id)) else {
             res.reason = Some("nothing removed by sparekit with this id is waiting to be restored".into());
             out.push(res);
             continue;
@@ -234,7 +249,7 @@ pub fn restore(cfg: &Config, ids: &[String], via: &str) -> Result<Vec<RestoreRes
         }
         if res.outcome.starts_with("restored") {
             let entry = json!({
-                "time": iso(now_secs()), "via": via, "id": r.id, "outcome": "restored",
+                "time": iso(now_secs()), "via": via, "id": r.id, "op": r.removal, "outcome": "restored",
                 "removed_at": r.time, "kind": r.kind, "path": r.path, "notes": res.notes, "partly": partly, "checks": res.checks,
             });
             if let Err(e) = state.append_log(&entry) {

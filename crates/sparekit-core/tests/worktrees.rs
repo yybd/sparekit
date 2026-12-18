@@ -546,6 +546,33 @@ fn restore_without_the_branch_comes_back_detached() {
     assert!(wt.join("a.txt").is_file());
 }
 
+/// The same worktree removed, restored and removed again is two removals: restoring one
+/// never brings back the other.
+#[test]
+fn each_removal_is_restored_by_its_own_handle() {
+    let f = fx();
+    let wt = f.add("twice");
+    let removal = |f: &Fx| -> String {
+        let w = find(&f.scan(), &wt).clone();
+        assert_eq!(remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap().results[0].outcome, "removed");
+        let waiting = sparekit_core::removed(&f.cfg).unwrap();
+        assert_eq!(waiting.len(), 1, "{waiting:?}");
+        waiting[0].removal.clone()
+    };
+    let first = removal(&f);
+    assert_eq!(sparekit_core::restore(&f.cfg, std::slice::from_ref(&first), "test").unwrap()[0].outcome, "restored");
+    let second = removal(&f);
+    assert_ne!(first, second);
+    let old = sparekit_core::restore(&f.cfg, std::slice::from_ref(&first), "test").unwrap();
+    assert_eq!(old[0].outcome, "refused", "the first came back already: {old:?}");
+    assert!(!wt.exists());
+    assert_eq!(sparekit_core::restore(&f.cfg, std::slice::from_ref(&second), "test").unwrap()[0].outcome, "restored");
+    assert!(wt.is_dir());
+    let h = sparekit_core::proof::history(&f.cfg).unwrap();
+    assert_eq!(h.len(), 2);
+    assert!(h.iter().all(|r| r.restored_at.is_some()) && h[0].removal != h[1].removal, "{h:?}");
+}
+
 #[test]
 fn the_scan_says_what_it_looked_at() {
     let f = fx();
