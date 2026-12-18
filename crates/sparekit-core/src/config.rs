@@ -121,9 +121,11 @@ impl Config {
         let state_dir = std::env::var_os("SPAREKIT_STATE_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| crate::platform::state_dir(&home));
+        let place = |p: &str| crate::platform::place(&home, p);
+        let own = crate::platform::places(&home);
         let mut cfg = Self {
             state_dir,
-            claude_desktop_dir: Some(home.join("Library/Application Support/Claude")),
+            claude_desktop_dir: Some(place("{app}/Claude")),
             claude_sessions_dir: Some(home.join(".claude/sessions")),
             chat_dirs: crate::holders::chat_dirs(&home),
             agent_dirs: crate::holders::worktree_dirs(&home),
@@ -134,89 +136,69 @@ impl Config {
             max_scan_age_secs: 24 * 3600,
             check_processes: true,
             devices: true,
-            simctl: if cfg!(target_os = "macos") {
-                Some(vec!["xcrun".into(), "simctl".into()])
-            } else {
-                None
-            },
+            simctl: own.simctl,
             android_sdk: Some(
                 std::env::var_os("ANDROID_HOME")
                     .or_else(|| std::env::var_os("ANDROID_SDK_ROOT"))
                     .map(PathBuf::from)
-                    .unwrap_or_else(|| home.join("Library/Android/sdk")),
+                    .unwrap_or(own.android_sdk),
             ),
             avd_home: Some(
                 std::env::var_os("ANDROID_AVD_HOME")
                     .map(PathBuf::from)
                     .unwrap_or_else(|| home.join(".android/avd")),
             ),
-            vm_dirs: vec![
-                ("colima".into(), home.join(".colima/_lima/_disks")),
-                ("lima".into(), home.join(".lima")),
-                (
-                    "docker-desktop".into(),
-                    home.join("Library/Containers/com.docker.docker/Data/vms"),
-                ),
-                (
-                    "orbstack".into(),
-                    home.join("Library/Group Containers/HUAQ24HBR6.dev.orbstack/data"),
-                ),
-                ("podman".into(), home.join(".local/share/containers/podman/machine")),
-                ("parallels".into(), home.join("Parallels")),
-                (
-                    "utm".into(),
-                    home.join("Library/Containers/com.utmapp.UTM/Data/Documents"),
-                ),
-            ],
-            trash_dir: Some(home.join(".Trash")),
+            vm_dirs: [("colima", ".colima/_lima/_disks"), ("lima", ".lima"), ("podman", ".local/share/containers/podman/machine")]
+                .iter()
+                .map(|(n, p)| (n.to_string(), home.join(p)))
+                .chain(own.vm_dirs)
+                .collect(),
+            trash_dir: own.trash,
             save_limit_bytes: 100 * 1024 * 1024,
             caches: true,
-            xcode_dir: Some(home.join("Library/Developer/Xcode")),
+            xcode_dir: own.xcode,
             build_roots: vec![],
             build_stale_days: 30,
             worktree_build_days: 7,
             min_build_bytes: 20 * 1024 * 1024,
             cache_dirs: [
-                ("Homebrew", "Library/Caches/Homebrew", "brew cleanup --prune=all"),
+                ("Homebrew", "{caches}/Homebrew", "brew cleanup --prune=all"),
                 ("npm", ".npm/_cacache", "npm cache clean --force"),
-                ("pnpm", "Library/pnpm/store", "pnpm store prune"),
-                ("Yarn", "Library/Caches/Yarn", "yarn cache clean"),
-                ("CocoaPods", "Library/Caches/CocoaPods", "pod cache clean --all"),
-                ("pip", "Library/Caches/pip", "pip cache purge"),
+                ("pnpm", "{data}/pnpm/store", "pnpm store prune"),
+                ("Yarn", "{caches}/Yarn", "yarn cache clean"),
+                ("pip", "{caches}/pip", "pip cache purge"),
                 ("uv", ".cache/uv", "uv cache prune"),
                 ("Go modules", "go/pkg/mod", "go clean -modcache"),
                 ("Gradle", ".gradle/caches", ""),
                 ("Cargo registry", ".cargo/registry", ""),
-                ("Go build", "Library/Caches/go-build", "go clean -cache"),
+                ("Go build", "{caches}/go-build", "go clean -cache"),
                 ("Maven", ".m2/repository", ""),
                 ("Bun", ".bun/install/cache", "bun pm cache rm"),
-                ("SwiftPM", "Library/Caches/org.swift.swiftpm", "swift package purge-cache"),
-                ("JetBrains", "Library/Caches/JetBrains", ""),
-                ("Cypress", "Library/Caches/Cypress", "npx cypress cache prune"),
+                ("JetBrains", "{caches}/JetBrains", ""),
+                ("Cypress", "{caches}/Cypress", "npx cypress cache prune"),
                 ("Puppeteer", ".cache/puppeteer", "npx @puppeteer/browsers clear"),
-                ("Bazel", "Library/Caches/bazel", ""),
+                ("Bazel", "{caches}/bazel", ""),
                 ("Hugging Face datasets", ".cache/huggingface/datasets", ""),
                 ("Hugging Face chunks", ".cache/huggingface/xet", ""),
-                ("Xcode Previews simulators", "Library/Developer/Xcode/UserData/Previews", "xcrun simctl --set previews delete all"),
-                ("Xcode test simulators", "Library/Developer/XCTestDevices", "xcrun simctl --set testing delete all"),
             ]
             .iter()
-            .map(|(t, p, c)| (t.to_string(), home.join(p), c.to_string()))
+            .chain(own.cache_dirs.iter())
+            .map(|(t, p, c)| (t.to_string(), place(p), c.to_string()))
             .collect(),
-            playwright_dir: Some(env_dir("PLAYWRIGHT_BROWSERS_PATH").unwrap_or_else(|| home.join("Library/Caches/ms-playwright"))),
+            playwright_dir: Some(env_dir("PLAYWRIGHT_BROWSERS_PATH").unwrap_or_else(|| place("{caches}/ms-playwright"))),
             rustup_home: Some(env_dir("RUSTUP_HOME").unwrap_or_else(|| home.join(".rustup"))),
             gradle_dists: Some(env_dir("GRADLE_USER_HOME").unwrap_or_else(|| home.join(".gradle")).join("wrapper/dists")),
             node_dirs: vec![
                 ("nvm".into(), env_dir("NVM_DIR").unwrap_or_else(|| home.join(".nvm")).join("versions/node")),
                 ("fnm".into(), env_dir("FNM_DIR").unwrap_or_else(|| home.join(".local/share/fnm")).join("node-versions")),
-                ("fnm".into(), home.join("Library/Application Support/fnm/node-versions")),
+                ("fnm".into(), place("{app}/fnm/node-versions")),
             ],
             claude_versions: Some(home.join(".local/share/claude/versions")),
             claude_bin: Some(home.join(".local/bin/claude")),
             pyenv_versions: Some(env_dir("PYENV_ROOT").unwrap_or_else(|| home.join(".pyenv")).join("versions")),
-            ios_backups: Some(home.join("Library/Application Support/MobileSync/Backup")),
-            rustup: [home.join(".cargo/bin/rustup"), "/opt/homebrew/bin/rustup".into(), "/usr/local/bin/rustup".into()]
-                .into_iter()
+            ios_backups: own.ios_backups,
+            rustup: std::iter::once(home.join(".cargo/bin/rustup"))
+                .chain(own.rustup)
                 .find(|p| p.is_file())
                 .map(|p| vec![p.to_string_lossy().into_owned()]),
             processes: true,
@@ -237,11 +219,11 @@ impl Config {
                 .into_iter()
                 .chain(
                     [
-                        ("AnythingLLM", "Library/Application Support/anythingllm-desktop/storage", "app"),
+                        ("AnythingLLM", "{app}/anythingllm-desktop/storage", "app"),
                         ("Ollama", ".ollama/models", "ollama"),
                     ]
                     .iter()
-                    .map(|(t, p, w)| (t.to_string(), home.join(p), w.to_string())),
+                    .map(|(t, p, w)| (t.to_string(), place(p), w.to_string())),
                 )
                 .collect(),
             agent_temp_dirs: crate::holders::scratch_dirs(),
@@ -338,7 +320,8 @@ impl Config {
             return self.roots.clone();
         }
         let home = home();
-        ["Developer", "Projects", "code", "src"]
+        crate::platform::places(&home)
+            .work_folders
             .iter()
             .map(|d| home.join(d))
             .filter(|p| p.is_dir())

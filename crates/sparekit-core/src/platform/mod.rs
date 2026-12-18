@@ -24,8 +24,10 @@
 //! | The machine's memory | `memory_now` |
 //! | This user, this computer, this system's version | `uid`, `ADMIN`, `computer`, `os_version` |
 //! | A link; a file only its owner reads; a path from bytes | `symlink`, `private`, `only_mine`, `path_of` |
+//! | A path's one form; is a path inside a folder | `one_form`, `inside` |
 //! | Where sparekit keeps its files | `state_dir` |
-//! | Ask the person; show a folder | `alert`, `show` |
+//! | Where this system keeps things: a path with `{app}`, `{caches}` or `{data}`; and the places only it has | `place`, `places` |
+//! | Ask the person; show a folder | `HAS_ALERT`, `alert`, `show` |
 //! | Rows of a database file; a value of a property list; local snapshots | `sqlite_rows`, `plist`, `local_snapshots` |
 
 #[cfg(unix)]
@@ -44,6 +46,26 @@ pub use {macos::*, macos_files::*};
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::*;
+
+/// The places only this system has, or has somewhere of its own. What every system keeps
+/// under the same name in the home folder is written where it is used.
+pub struct Places {
+    /// None when the system has no trash.
+    pub trash: Option<std::path::PathBuf>,
+    pub android_sdk: std::path::PathBuf,
+    pub xcode: Option<std::path::PathBuf>,
+    pub ios_backups: Option<std::path::PathBuf>,
+    /// How to run `simctl`; None where there are no simulators.
+    pub simctl: Option<Vec<String>>,
+    /// Virtual machines' disks: name, folder.
+    pub vm_dirs: Vec<(String, std::path::PathBuf)>,
+    /// Caches of tools only this system has: title, place, the tool's own way to clear it.
+    pub cache_dirs: Vec<(&'static str, &'static str, &'static str)>,
+    /// Where `rustup` may be, beyond the user's own.
+    pub rustup: Vec<std::path::PathBuf>,
+    /// Folders under the home folder where people keep their work, scanned when none is named.
+    pub work_folders: Vec<&'static str>,
+}
 
 /// One running process, as the system tells it.
 #[derive(Clone, Debug)]
@@ -137,7 +159,7 @@ mod tests {
     fn the_system_is_asked_from_one_place() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let programs = ["ps", "lsof", "plutil", "tmutil", "sw_vers", "launchctl", "sqlite3", "osascript", "open", "/usr/bin/osascript", "/usr/bin/open"];
-        let calls = ["libc::", "std::os::unix", "std::os::windows", "cfg(target_os", "cfg(unix", "cfg(windows", "cfg(not(target_os"];
+        let calls = ["libc::", "std::os::unix", "std::os::windows", "cfg(target_os", "cfg(unix", "cfg(windows", "cfg(not(target_os", "cfg!(target_os", "\"Library/", "\".Trash\""];
         let mut files = vec![];
         let mut dirs = vec![src.clone()];
         while let Some(d) = dirs.pop() {

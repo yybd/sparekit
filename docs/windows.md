@@ -123,8 +123,8 @@ these: the answers `platform` has for macOS and not for Windows.
 
 Step 1 of the first version of this page, one `platform` module, is done. The rest:
 
-1. The shared steps S1 to S3 in [systems.md](systems.md).
-2. Paths to one form (S2), with tests on Windows.
+1. The shared steps S1 to S3 in [systems.md](systems.md): done on macOS.
+2. Paths to one form: `one_form` and `inside` for Windows, with tests on Windows.
 3. Who works inside a folder, with tests. **Until it passes, `remove` refuses on Windows**
    and only `scan` ships.
 4. The answers in the table above.

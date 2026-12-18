@@ -13,8 +13,8 @@ pub const AGENT: Holder = Holder {
     // Its command brings its own `node`, and runs an `index.js` beside it.
     is: Some(|path| path.contains("/cursor-agent/versions/")),
     worktrees: Some(".cursor/worktrees"),
-    chats: Some(("Library/Application Support/Cursor", chats)),
-    data: &[("Cursor", "Library/Application Support/Cursor/User", "app")],
+    chats: Some(("{app}/Cursor", chats)),
+    data: &[("Cursor", "{app}/Cursor/User", "app")],
     ..Holder::NONE
 };
 

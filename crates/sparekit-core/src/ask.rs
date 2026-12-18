@@ -502,7 +502,7 @@ fn item_row(w: &Words, i: &Resource) -> Row {
 
 /// Can this process put a question on the user's screen? Not over SSH, and not off a Mac.
 pub fn can_ask_system() -> bool {
-    cfg!(target_os = "macos") && std::env::var_os("SSH_CONNECTION").is_none() && std::env::var_os("SSH_TTY").is_none()
+    crate::platform::HAS_ALERT && std::env::var_os("SSH_CONNECTION").is_none() && std::env::var_os("SSH_TTY").is_none()
 }
 
 /// How much of the list one alert holds: it doesn't scroll.

@@ -244,6 +244,9 @@ pub fn memory(pid: i32) -> Mem {
     }
 }
 
+/// `alert` can show something here, when a person sits at the screen.
+pub const HAS_ALERT: bool = true;
+
 /// A system alert with two buttons; true only when the person pressed `yes`. The words go
 /// in as arguments, never as script.
 pub fn alert(title: &str, text: &str, no: &str, yes: &str) -> bool {
@@ -325,6 +328,40 @@ pub fn state_dir(home: &Path) -> std::path::PathBuf {
     home.join("Library/Application Support/sparekit")
 }
 
+/// A place under the home folder. `{app}` is where programs keep their data, `{caches}`
+/// what they can make again, `{data}` what tools put beside those.
+pub fn place(home: &Path, p: &str) -> PathBuf {
+    let p = p.replacen("{app}", "Library/Application Support", 1).replacen("{caches}", "Library/Caches", 1).replacen("{data}", "Library", 1);
+    home.join(p)
+}
+
+pub fn places(home: &Path) -> super::Places {
+    super::Places {
+        trash: Some(home.join(".Trash")),
+        android_sdk: home.join("Library/Android/sdk"),
+        xcode: Some(home.join("Library/Developer/Xcode")),
+        ios_backups: Some(home.join("Library/Application Support/MobileSync/Backup")),
+        simctl: Some(vec!["xcrun".into(), "simctl".into()]),
+        vm_dirs: [
+            ("docker-desktop", "Library/Containers/com.docker.docker/Data/vms"),
+            ("orbstack", "Library/Group Containers/HUAQ24HBR6.dev.orbstack/data"),
+            ("parallels", "Parallels"),
+            ("utm", "Library/Containers/com.utmapp.UTM/Data/Documents"),
+        ]
+        .iter()
+        .map(|(n, p)| (n.to_string(), home.join(p)))
+        .collect(),
+        cache_dirs: vec![
+            ("CocoaPods", "{caches}/CocoaPods", "pod cache clean --all"),
+            ("SwiftPM", "{caches}/org.swift.swiftpm", "swift package purge-cache"),
+            ("Xcode Previews simulators", "{data}/Developer/Xcode/UserData/Previews", "xcrun simctl --set previews delete all"),
+            ("Xcode test simulators", "{data}/Developer/XCTestDevices", "xcrun simctl --set testing delete all"),
+        ],
+        rustup: vec!["/opt/homebrew/bin/rustup".into(), "/usr/local/bin/rustup".into()],
+        work_folders: vec!["Developer", "Projects", "code", "src"],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,6 +371,8 @@ mod tests {
         assert_eq!(etime("26-01:02:03"), Some(26 * 86_400 + 3723));
         assert_eq!(etime("05:07"), Some(307));
         assert_eq!(cpu_time("1:01.50"), Some(61.5));
+        assert_eq!(place(Path::new("/h"), "{caches}/pip"), Path::new("/h/Library/Caches/pip"));
+        assert_eq!(place(Path::new("/h"), ".npm/_cacache"), Path::new("/h/.npm/_cacache"));
         assert_eq!(cpu_time("3:06.98"), Some(186.98));
         assert_eq!(cpu_time("1234:00.50"), Some(74040.5));
     }

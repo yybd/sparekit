@@ -29,7 +29,7 @@ pub const DESKTOP: Holder = Holder {
     id: "claude-desktop",
     name: "Claude desktop app",
     apps: &["Claude"],
-    data: &[("Claude", "Library/Application Support/Claude/vm_bundles", "app")],
+    data: &[("Claude", "{app}/Claude/vm_bundles", "app")],
     registry: Some(load_leases),
     idle: Some(open_desktop_sessions),
     ..Holder::NONE

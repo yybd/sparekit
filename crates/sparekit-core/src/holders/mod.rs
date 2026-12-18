@@ -201,7 +201,7 @@ pub fn lists(dirs: &[(String, PathBuf)]) -> Lists {
 
 /// Where each agent's data is on this machine, for `lists`.
 pub fn chat_dirs(home: &Path) -> Vec<(String, PathBuf)> {
-    ALL.iter().filter_map(|a| Some((a.id.to_string(), home.join(a.chats?.0)))).collect()
+    ALL.iter().filter_map(|a| Some((a.id.to_string(), crate::platform::place(home, a.chats?.0)))).collect()
 }
 
 /// Where each agent makes worktrees on this machine.
@@ -226,7 +226,7 @@ pub fn scratch_dirs() -> Vec<(String, PathBuf)> {
 
 /// What the agents keep on disk: title, folder, kind.
 pub fn data(home: &Path) -> Vec<(String, PathBuf, String)> {
-    ALL.iter().flat_map(|a| a.data.iter()).map(|(t, p, w)| (t.to_string(), home.join(p), w.to_string())).collect()
+    ALL.iter().flat_map(|a| a.data.iter()).map(|(t, p, w)| (t.to_string(), crate::platform::place(home, p), w.to_string())).collect()
 }
 
 /// True when there is nothing at this path, as far as can be told: one that can't even be

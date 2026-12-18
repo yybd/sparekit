@@ -401,7 +401,7 @@ fn handle(
                 "free_bytes": disk.map(|d| d.0),
                 "disk_bytes": disk.map(|d| d.1),
                 "memory": memory_now(),
-                "trash": crate::trash::look(&home().join(".Trash")),
+                "trash": crate::trash::look(&trash()),
                 "agents": crate::interfaces::mcp::links(&home(), &mcp_server()),
                 // Whether this page can ask for removals, and where its last request stands.
                 "can_act": doer.key.is_some(),
@@ -425,7 +425,7 @@ fn handle(
         }
         // Shows it in Finder, and nothing else: emptying it is the person's to do.
         ("POST", "/api/open-trash") if marked => {
-            crate::platform::show(&home().join(".Trash"));
+            crate::platform::show(&trash());
             respond(&mut s, "202 Accepted", "application/json", "{}")
         }
         _ => respond(&mut s, "404 Not Found", "text/plain", "not found"),
@@ -467,6 +467,11 @@ fn mail(via: &str) -> serde_json::Value {
     let mut out: serde_json::Map<String, Value> = crate::words::all().iter().map(|w| (w.lang.to_string(), per(w))).collect();
     out.insert("address".into(), crate::contact::ADDRESS.into());
     Value::Object(out)
+}
+
+/// The user's trash; no folder at all when the system has none.
+fn trash() -> std::path::PathBuf {
+    crate::platform::places(&home()).trash.unwrap_or_default()
 }
 
 #[cfg(test)]
