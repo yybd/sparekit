@@ -476,6 +476,73 @@ fn keeps(
     (no, Some(quiet))
 }
 
+/// The facts this provider answers each question with. It says no other: a test build stops on one.
+pub const ANSWERS: &[(&str, &[&str])] = &[
+    ("use", &["proc_agent_inside", "proc_busy", "proc_connected", "proc_net_unknown", "proc_self", "proc_tests", "proc_tty", "proc_window", "session_busy", "session_running"]),
+    ("recent", &["proc_age_unknown", "proc_young", "session_recent"]),
+    ("made_by", &["proc_launchd_unknown", "proc_parent", "proc_server_yours", "session_elsewhere", "session_no_record", "session_unsaved"]),
+];
+
+/// What this provider's facts say, in English: `{name}` is the fact's value of that name.
+pub const WORDS: &[(&str, &str)] = &[
+    ("cb_proc", "the command that started it"),
+    ("cb_proc_device", "starting it again from Android Studio or Xcode"),
+    ("cb_session", "a message to the same session in the Claude app"),
+    ("proc_age_unknown", "couldn't tell how long it has been running"),
+    ("proc_agent_inside", "{command} (pid {pid}) is running under it"),
+    ("proc_busy", "it is working now ({cpu}% CPU)"),
+    ("proc_connected", "{n} open network connection(s)"),
+    ("proc_count", "pid {pid}, {n} process(es) in all"),
+    ("proc_device_state", "what its open apps haven't saved; the device and its data stay"),
+    ("proc_launchd_unknown", "couldn't check whether the system runs it as a service"),
+    ("proc_net_unknown", "couldn't check whether anything is connected to it"),
+    ("proc_orphan", "what started it has ended"),
+    ("proc_parent", "what started it is still running"),
+    ("proc_ports", "listens on port {ports}"),
+    ("proc_running", "running in it: {names}"),
+    ("proc_self", "sparekit itself is running under it"),
+    ("proc_server_yours", "a server people also start for themselves and leave on; only you know if it is still needed"),
+    ("proc_state", "what it holds in memory; files on disk stay"),
+    ("proc_tests", "Xcode is building or running tests"),
+    ("proc_tty", "it belongs to an open terminal"),
+    ("proc_window", "its window is open"),
+    ("proc_young", "running for {hours} hour(s); anything under {limit} hours is kept"),
+    ("session_busy", "it is working now, or waiting for an answer"),
+    ("session_elsewhere", "it isn't an open session of the Claude app: close it where it was opened"),
+    ("session_loses", "timers and watches it set, and remote control until it is opened again; the conversation and the files stay"),
+    ("session_no_record", "{agent} keeps no record of when it last worked, so it is shown only"),
+    ("session_quiet", "quiet for {hours} hours"),
+    ("session_quiet_days", "quiet for {days} days"),
+    ("session_recent", "quiet for {hours} hour(s); it can be stopped after {limit} hours"),
+    ("session_running", "something it was asked to run is still running: {names}"),
+    ("session_unsaved", "its conversation wasn't found on disk, so it might not come back"),
+];
+
+/// Emulators, simulators and servers left running. Their memory, not disk: each is stopped,
+/// never removed.
+pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
+    id: "processes",
+    kinds: &[
+        crate::provider::stop("proc-emulator", "Android emulator"),
+        crate::provider::stop("proc-simulator", "iOS simulator"),
+        crate::provider::stop("proc-dev", "dev server"),
+        crate::provider::stop("proc-mcp", "MCP server"),
+        crate::provider::stop("proc-shell", "agent's shell"),
+        crate::provider::stop("proc-session", "agent session"),
+    ],
+    words: WORDS,
+    answers: ANSWERS,
+    needs: &[],
+    on: |cfg| cfg.processes,
+    discover: |look| {
+        let mut scope = ProcScope::default();
+        let found = discover(look.cfg, &mut scope).into_iter().map(|it| (it, None)).collect();
+        look.processes = scope;
+        found
+    },
+    find: |cfg, old| discover(cfg, &mut ProcScope::default()).into_iter().find(|i| i.same(old)),
+};
+
 /// Above this share of a processor, a process is doing something.
 const BUSY: f64 = 2.0;
 /// An emulator runs a whole system: it is never quite still.

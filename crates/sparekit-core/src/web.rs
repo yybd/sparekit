@@ -717,11 +717,13 @@ mod tests {
         let src = include_str!("items.rs");
         let from = src.find("pub fn fact_en").unwrap();
         let body = &src[from..from + src[from..].find("other => other").unwrap()];
+        // The engine's words, and every provider's.
         let codes: std::collections::BTreeSet<&str> = body
             .lines()
             .filter_map(|l| l.strip_prefix("        \"")?.split_once('"'))
             .filter(|(_, rest)| rest.starts_with(" =>") || rest.starts_with(" if"))
             .map(|(c, _)| c)
+            .chain(crate::provider::ALL.iter().flat_map(|p| p.words.iter().map(|w| w.0)))
             .collect();
         assert!(codes.len() > 100, "{}", codes.len());
         let missing: Vec<&str> = codes.into_iter().filter(|c| *c != "cb_build" && !en.contains_key(&format!("f_{c}"))).collect();

@@ -40,11 +40,13 @@ pub struct Look<'a> {
     pub notes: Vec<String>,
     /// The list of processes, when a provider read it: an error there is said once.
     pub procs: Result<Vec<(i32, String)>, String>,
+    /// What the processes provider looked at, and the machine's memory.
+    pub processes: crate::model::ProcScope,
 }
 
 impl<'a> Look<'a> {
     pub fn new(cfg: &'a Config, worktrees: &'a [Worktree]) -> Self {
-        Self { cfg, now: crate::util::now_secs(), worktrees, sources: Vec::new(), notes: Vec::new(), procs: Ok(vec![]) }
+        Self { cfg, now: crate::util::now_secs(), worktrees, sources: Vec::new(), notes: Vec::new(), procs: Ok(vec![]), processes: Default::default() }
     }
 }
 
@@ -87,6 +89,19 @@ impl Action {
 
 /// The questions the engine answers itself for every item that has a place on disk:
 /// a program with a file open in it, the user's "always keep", a claim, what it frees.
+impl Action {
+    /// The engine's own questions of an item of this action. A process has no files to be
+    /// open, claimed or freed: of it the engine asks only the user's "always keep".
+    pub fn engine_asks(self) -> &'static [&'static str] {
+        match self {
+            Action::Show => &[],
+            Action::Worktree => crate::evidence::QUESTIONS,
+            Action::Trash | Action::Vendor => ENGINE_ASKS,
+            Action::Stop => &["keep"],
+        }
+    }
+}
+
 pub const ENGINE_ASKS: &[&str] = &["use", "keep", "claims", "worth"];
 
 /// The facts the engine answers its own questions with, for every provider.
@@ -118,11 +133,7 @@ pub struct Kind {
 impl Kind {
     /// Every question an item of this kind answers, in the order they are shown.
     pub fn questions(&self) -> Vec<&'static str> {
-        let mut v: Vec<&'static str> = match self.action {
-            Action::Show => vec![],
-            Action::Worktree => crate::evidence::QUESTIONS.to_vec(),
-            Action::Trash | Action::Vendor | Action::Stop => ENGINE_ASKS.to_vec(),
-        };
+        let mut v: Vec<&'static str> = self.action.engine_asks().to_vec();
         for q in self.asks {
             if !v.contains(q) {
                 v.push(q);
@@ -141,7 +152,7 @@ pub const fn trash(id: &'static str, name: &'static str, asks: &'static [&'stati
 pub const fn vendor(id: &'static str, name: &'static str, asks: &'static [&'static str]) -> Kind {
     Kind { id, name, action: Action::Vendor, asks }
 }
-const fn stop(id: &'static str, name: &'static str) -> Kind {
+pub const fn stop(id: &'static str, name: &'static str) -> Kind {
     Kind { id, name, action: Action::Stop, asks: STOP }
 }
 
@@ -171,20 +182,15 @@ pub const ALL: &[&Provider] = &[
     &crate::agent_temp::PROVIDER,
     &crate::items::DEVICES,
     &crate::worktree_builds::PROVIDER,
+    &crate::procs::PROVIDER,
 ];
 
-/// Families the engine judges itself and that aren't providers yet: a worktree is its own
-/// structure, and a process is stopped, not removed.
-const STOP: &[&str] = &["use", "recent", "made_by"];
-pub const BUILT_IN: &[Kind] = &[
-    Kind { id: "worktree", name: "worktree", action: Action::Worktree, asks: &[] },
-    stop("proc-emulator", "Android emulator"),
-    stop("proc-simulator", "iOS simulator"),
-    stop("proc-dev", "dev server"),
-    stop("proc-mcp", "MCP server"),
-    stop("proc-shell", "agent's shell"),
-    stop("proc-session", "agent session"),
-];
+/// What every process is asked before it is stopped.
+pub const STOP: &[&str] = &["use", "recent", "made_by"];
+
+/// The family the engine judges itself and that isn't a provider yet: a worktree is its own
+/// structure.
+pub const BUILT_IN: &[Kind] = &[Kind { id: "worktree", name: "worktree", action: Action::Worktree, asks: &[] }];
 
 pub fn of_kind(kind: &str) -> Option<&'static Provider> {
     ALL.iter().copied().find(|p| p.kinds.iter().any(|k| k.id == kind))

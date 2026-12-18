@@ -22,6 +22,8 @@ use std::process::Command;
 
 pub struct Found {
     pub items: Vec<Item>,
+    /// What the processes provider looked at: its items are among `items`.
+    pub processes: crate::model::ProcScope,
     pub sources: Vec<Source>,
     pub notes: Vec<String>,
 }
@@ -58,7 +60,9 @@ pub fn discover(cfg: &Config, known: &Known, worktrees: &[crate::model::Worktree
     let mut look = crate::provider::Look::new(cfg, worktrees);
     let found = crate::provider::discover_all(&mut look);
     let procs = look.procs.clone();
-    finish(cfg, known, found, look.sources, look.notes, &procs)
+    let mut f = finish(cfg, known, found, look.sources, look.notes, &procs);
+    f.processes = look.processes;
+    f
 }
 
 /// The facts this provider answers each question with. It says no other: a test build stops on one.
@@ -231,7 +235,7 @@ fn finish(
             "Couldn't list running processes ({e}), so no Android emulator is marked removable."
         ));
     }
-    Found { items, sources, notes }
+    Found { items, sources, notes, processes: Default::default() }
 }
 
 /// The item with this id as it is now, without measuring sizes. For the recheck.
@@ -703,7 +707,6 @@ pub fn fact_en(x: &Fact) -> String {
     match x.code.as_str() {
         "booted" => format!("the simulator is running ({})", a("state")),
         "emulator_running" => format!("the emulator is running (pid {})", a("pid")),
-        "procs_unknown" => "couldn't check whether the emulator is running".into(),
         "recent" => format!(
             "used {} day(s) ago; anything used in the last {} days is kept",
             a("days"),
@@ -732,8 +735,6 @@ pub fn fact_en(x: &Fact) -> String {
             a("days"),
             a("limit")
         ),
-        "procs_in_repo" => format!("{} (pid {}) is working in its repo", a("command"), a("pid")),
-        "procs_unknown_repo" => "couldn't check which processes work in its repo".into(),
         "wt_in_use" => format!("{} (pid {}) is using its worktree", a("command"), a("pid")),
         "wt_session_recent" => format!(
             "the open session \"{}\" of its worktree was active {} day(s) ago; it has to be quiet for {} days",
@@ -815,38 +816,10 @@ pub fn fact_en(x: &Fact) -> String {
         "cache_report_only" => format!("sparekit doesn't remove caches: only {} itself knows what it is using", a("tool")),
         "build_output" => format!("build output only ({}); your files stay", a("name")),
         "cb_build" => a("how"),
-        "proc_self" => "sparekit itself is running under it".into(),
-        "proc_agent_inside" => format!("{} (pid {}) is running under it", a("command"), a("pid")),
-        "proc_young" => format!("running for {} hour(s); anything under {} hours is kept", a("hours"), a("limit")),
-        "proc_window" => "its window is open".into(),
-        "proc_tests" => "Xcode is building or running tests".into(),
-        "proc_age_unknown" => "couldn't tell how long it has been running".into(),
-        "proc_launchd_unknown" => "couldn't check whether the system runs it as a service".into(),
-        "proc_tty" => "it belongs to an open terminal".into(),
-        "proc_net_unknown" => "couldn't check whether anything is connected to it".into(),
-        "proc_connected" => format!("{} open network connection(s)", a("n")),
-        "proc_busy" => format!("it is working now ({}% CPU)", a("cpu")),
-        "proc_parent" => "what started it is still running".into(),
-        "proc_server_yours" => "a server people also start for themselves and leave on; only you know if it is still needed".into(),
-        "session_no_record" => format!("{} keeps no record of when it last worked, so it is shown only", a("agent")),
-        "session_busy" => "it is working now, or waiting for an answer".into(),
-        "session_recent" => format!("quiet for {} hour(s); it can be stopped after {} hours", a("hours"), a("limit")),
-        "session_running" => format!("something it was asked to run is still running: {}", a("names")),
-        "session_elsewhere" => "it isn't an open session of the Claude app: close it where it was opened".into(),
-        "session_unsaved" => "its conversation wasn't found on disk, so it might not come back".into(),
-        "session_quiet" => format!("quiet for {} hours", a("hours")),
-        "session_quiet_days" => format!("quiet for {} days", a("days")),
-        "session_loses" => "timers and watches it set, and remote control until it is opened again; the conversation and the files stay".into(),
-        "cb_session" => "a message to the same session in the Claude app".into(),
-        "proc_orphan" => "what started it has ended".into(),
-        "proc_running" => format!("running in it: {}", a("names")),
-        "proc_ports" => format!("listens on port {}", a("ports")),
-        "proc_count" => format!("pid {}, {} process(es) in all", a("pid"), a("n")),
+        "procs_unknown" => "couldn't check whether the emulator is running".into(),
+        "procs_in_repo" => format!("{} (pid {}) is working in its repo", a("command"), a("pid")),
+        "procs_unknown_repo" => "couldn't check which processes work in its repo".into(),
         "proc_cwd" => format!("started in {}", tilde(Path::new(&a("path")))),
-        "proc_state" => "what it holds in memory; files on disk stay".into(),
-        "proc_device_state" => "what its open apps haven't saved; the device and its data stay".into(),
-        "cb_proc" => "the command that started it".into(),
-        "cb_proc_device" => "starting it again from Android Studio or Xcode".into(),
         "model_open" => format!("{} (pid {}) has it open", a("command"), a("pid")),
         "open_unknown" => "couldn't check whether a process has it open".into(),
         "files_open" => format!("{} (pid {}) is using files in it", a("command"), a("pid")),

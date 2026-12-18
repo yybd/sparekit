@@ -1,7 +1,7 @@
 use crate::classify::{classify, Ctx};
 use crate::config::Config;
 use crate::discover::discover;
-use crate::model::{ScanReport, Totals, Worktree};
+use crate::model::{Item, ScanReport, Totals, Worktree};
 use crate::size::{measure_all, Known, Tree};
 use crate::state::State;
 use crate::util::{canon, human, iso, now_secs, tilde};
@@ -70,6 +70,13 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         &known,
         &worktrees,
     );
+    // Processes come from their provider with the rest, and are stopped, not removed: a list
+    // of their own.
+    let proc_scope = std::mem::take(&mut dev.processes);
+    let stops = |i: &Item| crate::provider::kind(&i.kind).is_some_and(|k| k.action == crate::provider::Action::Stop);
+    let (mut processes, items): (Vec<Item>, Vec<Item>) = std::mem::take(&mut dev.items).into_iter().partition(stops);
+    dev.items = items;
+    processes.sort_by(|a, b| b.mem_bytes.cmp(&a.mem_bytes).then(a.name.cmp(&b.name)));
     // Who depends on each folder, by name. Shown, never decided by.
     let owners = if cfg.check_processes { crate::holders::Owners::load() } else { Default::default() };
     for w in worktrees.iter_mut() {
@@ -107,10 +114,9 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     }
     dev.items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.name.cmp(&b.name)));
 
-    let mut proc_scope = crate::model::ProcScope::default();
-    let processes = crate::procs::discover(cfg, &mut proc_scope);
-
-    let mut processes = processes;
+    for it in processes.iter_mut() {
+        crate::evidence::settle_item(cfg, it, &open);
+    }
     // The project each thing belongs to: a checkout that is a worktree counts for its repo.
     let project = |p: &std::path::Path| -> Option<PathBuf> {
         let c = crate::util::canon(crate::holders::checkout(p)?);
