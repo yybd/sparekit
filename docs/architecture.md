@@ -219,5 +219,5 @@ So that this page says what is, not what will be:
 
 - A worktree's facts are worded with the core's, not in its provider's file: some need more
   than a template can say.
-- Removal on a machine with no screen, by a policy the owner approved beforehand: decided,
-  not designed yet. Today a person approves every removal.
+- Removal on a machine with no screen, by a policy the owner approved beforehand: designed
+  and approved ([policy.md](policy.md)), not built. Today a person approves every removal.
