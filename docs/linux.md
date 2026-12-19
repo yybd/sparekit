@@ -194,6 +194,10 @@ reasons, log and restore. What is missing, in the order it is being built:
 
 ## What it is built and tried on
 
+The dialog, the app and the reason `kdialog` isn't used are checked on a screen in a
+container by [checks/linux](../checks/linux/README.md), from the packages a release
+carries. They are run by hand before a version.
+
 1. A Linux container on the developer's Mac, for every change: compile and the whole suite.
 2. A real machine, for what a container can't show: other users' processes, a real disk,
    systemd, a desktop's trash.
