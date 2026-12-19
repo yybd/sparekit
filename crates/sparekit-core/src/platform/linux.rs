@@ -209,6 +209,15 @@ fn asked(program: &Path, any_screen: bool, title: &str, text: &str, no: &str, ye
         // Whatever the environment says, not through X11.
         ask.env("GDK_BACKEND", "wayland");
     }
+    // The words are UTF-8 whatever this process was started with: where the locale isn't,
+    // the dialog refuses any word that isn't ASCII.
+    let utf8 = ["LC_ALL", "LC_CTYPE", "LANG"].iter().find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty())).is_some_and(|l| {
+        let l = l.to_lowercase();
+        l.contains("utf-8") || l.contains("utf8")
+    });
+    if !utf8 {
+        ask.env("LC_ALL", "C.UTF-8");
+    }
     let out = ask
         // Only options every version has: one it doesn't know ends it, which is a no.
         .args(["--question", "--no-markup", "--default-cancel", "--width=560", "--timeout=600"])
@@ -301,13 +310,16 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let program = |code: &str| {
             let p = t.path().join(format!("says-{code}"));
-            std::fs::write(&p, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\nexit {code}\n")).unwrap();
+            std::fs::write(&p, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\necho \"${{LC_ALL:-${{LC_CTYPE:-$LANG}}}}\" > \"$0.locale\"\nexit {code}\n")).unwrap();
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
             p
         };
         assert!(asked(&program("0"), true, "Remove?", "a\n--ok-label=x; $(touch /nowhere)", "Keep", "Remove"));
         let args = std::fs::read_to_string(t.path().join("says-0.args")).unwrap();
         assert!(args.contains("--default-cancel") && args.contains("--no-markup") && args.contains("--text=a\n--ok-label=x; $(touch /nowhere)\n"), "{args}");
+        // Whatever this process was started with, the dialog reads its words as UTF-8.
+        let locale = std::fs::read_to_string(t.path().join("says-0.locale")).unwrap().to_lowercase();
+        assert!(locale.contains("utf-8") || locale.contains("utf8"), "{locale}");
         for code in ["1", "5", "255"] {
             assert!(!asked(&program(code), true, "Remove?", "a", "Keep", "Remove"), "{code}");
         }
