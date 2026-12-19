@@ -1,5 +1,5 @@
 //! The sparekit desktop app: the core's live page in a window, its scans on a timer, and a
-//! menu bar item with the total that is safe to remove.
+//! menu bar item (a tray icon on Linux) with the total that is safe to remove.
 //!
 //! The window shows the same page `sparekit serve` does, from the same local server. The
 //! page is given no access to this process (no Tauri commands, no capabilities). It can ask
@@ -11,8 +11,6 @@ mod dialog;
 
 use sparekit_core::util::{human, now_secs};
 use sparekit_core::{contact, web, Config, State};
-use std::io::Write;
-use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 use tauri::menu::{MenuBuilder, MenuItem, MenuItemBuilder};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
@@ -68,7 +66,7 @@ fn main() {
     });
 }
 
-/// An app opened from Finder gets a bare PATH. git may need tools from Homebrew (git-lfs
+/// An app opened from Finder or a desktop's menu gets a bare PATH. git may need tools from Homebrew (git-lfs
 /// as a filter, for one); without them it can't judge a worktree.
 fn use_shell_tools() {
     let mut path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin:/usr/sbin:/sbin".into());
@@ -109,7 +107,7 @@ fn show(app: &AppHandle) {
             }
             // Anything else belongs in the browser, not in this window.
             if matches!(to.scheme(), "http" | "https") {
-                let _ = Command::new("open").arg(to.as_str()).spawn();
+                sparekit_core::util::open(to.as_str());
             } else {
                 open_mail(to.as_str());
             }
@@ -163,7 +161,9 @@ impl MenuBar {
             .on_menu_event(|app, e| match e.id().as_ref() {
                 "open" => show(app),
                 "scan" => app.state::<web::Page>().rescan(),
-                "copy" => copy(&web::mcp_command()),
+                "copy" => {
+                    sparekit_core::util::copy(&web::mcp_command());
+                }
                 "contact" => {
                     let w = words::for_locale(sys_locale::get_locale().as_deref());
                     open_mail(&contact::mailto(contact::Topic::Support, w, "app"));
@@ -217,19 +217,6 @@ impl MenuBar {
 /// the page may ask for a link, and only this address is opened.
 fn open_mail(link: &str) {
     if link.starts_with(&format!("mailto:{}?", contact::ADDRESS)) {
-        let _ = Command::new("open").arg(link).spawn();
-    }
-}
-
-fn copy(text: &str) {
-    let child = Command::new("pbcopy")
-        .env("LC_CTYPE", "UTF-8") // Otherwise a path that isn't ASCII comes out wrong.
-        .stdin(Stdio::piped())
-        .spawn();
-    if let Ok(mut c) = child {
-        if let Some(mut i) = c.stdin.take() {
-            let _ = i.write_all(text.as_bytes());
-        }
-        let _ = c.wait();
+        sparekit_core::util::open(link);
     }
 }

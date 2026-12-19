@@ -86,6 +86,8 @@ pub struct App {
     pub ask_rules: String,
     pub rules_note: String,
     pub rule_looser: String,
+    pub rule_sooner: String,
+    pub rules_note_held: String,
     pub change: String,
     pub from_to: String,
     pub ask_support: String,

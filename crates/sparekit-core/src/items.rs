@@ -874,6 +874,7 @@ pub fn method_en(it: &Resource) -> String {
     match it.method.as_str() {
         "simctl-delete" => format!("xcrun simctl delete {}", it.key),
         "simctl-runtime-delete" => format!("xcrun simctl runtime delete {}", it.key),
+        "trash" if it.facts.iter().any(|f| f.code == "held_note") => "held by sparekit".into(),
         "trash" => "moved to the Trash".into(),
         "rustup-uninstall" => format!("rustup toolchain uninstall {}", it.key),
         _ => "sparekit doesn't remove it".into(),

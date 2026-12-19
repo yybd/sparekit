@@ -971,7 +971,9 @@ const RULES_OF = {
   vm: [],
   procs: ["min_process_hours", "session_quiet_hours"],
 };
-const RULE_ORDER = [...new Set(Object.values(RULES_OF).flat())];
+const RULE_ORDER = [...new Set(Object.values(RULES_OF).flat()), "hold_days"];
+// What a lower number does: offers more, or deletes what is held sooner.
+const looserText = x => x.key === "hold_days" ? "y_sooner" : "y_looser";
 const rulesNow = r => data.rules || r.rules || [];
 function renderRules(r) {
   renderAdvanced(r);
@@ -979,7 +981,7 @@ function renderRules(r) {
   if (r.settings_error) mine.push(t("y_error", { e: said(r.settings_error) }));
   for (const x of rulesNow(r)) {
     const unit = t("y_unit_" + x.unit);
-    mine.push(t("y_" + x.key, { v: x.value, unit }) + " " + (x.changed ? t(x.looser ? "y_looser" : "y_stricter", { d: x.default, unit }) : t("y_default")));
+    mine.push(t("y_" + x.key, { v: x.value, unit }) + " " + (x.changed ? t(x.looser ? looserText(x) : "y_stricter", { d: x.default, unit }) : t("y_default")));
   }
   if ((r.keep || []).length) mine.push(t("y_keep", { paths: r.keep.map(tilde).join(", ") }));
   if ((r.local_files || []).length) mine.push(t("y_local", { names: r.local_files.join(", ") }));
@@ -1031,7 +1033,7 @@ function renderAdvanced(r) {
     return el("div", { class: "knob" },
       el("label", { for: "knob-" + x.key }, t("rl_" + x.key)),
       i, el("span", {}, t("y_unit_" + x.unit)), el("span", { class: "sub def" }, t("advDefault", { d: x.default })),
-      x.changed ? el("div", { class: "sub chg" }, rich(t(x.looser ? "y_looser" : "y_stricter", { d: x.default, unit: t("y_unit_" + x.unit) }))) : null);
+      x.changed ? el("div", { class: "sub chg" }, rich(t(x.looser ? looserText(x) : "y_stricter", { d: x.default, unit: t("y_unit_" + x.unit) }))) : null);
   }), save, el("p", { class: "sub" }, t("advNote")));
   check();
   $("advForm").onsubmit = e => {

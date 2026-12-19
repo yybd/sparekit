@@ -243,7 +243,9 @@ pub const LISTS_SERVICES: &str = "launchctl";
 pub const ONLY_KINDS: &[&str] = &[];
 
 /// `alert` can show something here, when a person sits at the screen.
-pub const HAS_ALERT: bool = true;
+pub fn has_alert() -> bool {
+    true
+}
 
 /// A system alert with two buttons; true only when the person pressed `yes`. The words go
 /// in as arguments, never as script.
@@ -261,6 +263,22 @@ pub fn alert(title: &str, text: &str, no: &str, yes: &str) -> bool {
 /// Show a folder to the person, in the system's file manager.
 pub fn show(folder: &Path) {
     let _ = Command::new("/usr/bin/open").arg(folder).status();
+}
+
+/// Open a link or a folder in whatever the system uses for it.
+pub fn open(what: &str) {
+    let _ = Command::new("/usr/bin/open").arg(what).status();
+}
+
+/// Put a text where the person can paste it from.
+pub fn copy(text: &str) -> bool {
+    use std::io::Write;
+    // Otherwise a path that isn't ASCII comes out wrong.
+    let child = Command::new("/usr/bin/pbcopy").env("LC_CTYPE", "UTF-8").stdin(std::process::Stdio::piped()).spawn();
+    child.is_ok_and(|mut c| {
+        let wrote = c.stdin.take().is_some_and(|mut i| i.write_all(text.as_bytes()).is_ok());
+        c.wait().is_ok_and(|s| s.success()) && wrote
+    })
 }
 
 

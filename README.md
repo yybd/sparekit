@@ -160,10 +160,12 @@ curl -LO https://github.com/yybd/sparekit/releases/latest/download/sparekit-linu
 tar -xzf sparekit-linux-$(uname -m).tar.gz && sudo install sparekit-linux-$(uname -m)/sparekit* /usr/local/bin/
 ```
 
-It does there what it does on macOS, without the desktop app and its page: `scan`,
-`remove`, `stop` and `restore` from a terminal, and `run-policy` for a machine nobody sits
-at. A machine with no trash keeps what was removed in a folder of sparekit's own for 30
-days (`hold_days`), then deletes it. What was tried on Linux and what wasn't is in
+It does there what it does on macOS, without the desktop app: `scan`, `remove`, `stop`
+and `restore` from a terminal, `serve` for the page in a browser, and `run-policy` for a
+machine nobody sits at. An agent's removal through MCP asks in a `zenity` dialog where
+there is a screen. A machine with no trash keeps what was removed in a folder of
+sparekit's own for 30 days (`hold_days`), then deletes it; `sparekit held` lists it, and
+`sparekit held --empty` deletes it now. What was tried on Linux and what wasn't is in
 [docs/linux.md](docs/linux.md).
 
 With the desktop app, copy the command from its menu bar item instead: it points to the

@@ -173,16 +173,66 @@ pub fn local_snapshots() -> usize {
     0
 }
 
-/// No dialog is shown here yet: a person answers in the terminal.
-pub const HAS_ALERT: bool = false;
+/// The program that shows a dialog, where the system's packages put it. Never by name: a
+/// program of that name earlier in `PATH` would answer for the person.
+const DIALOG: &str = "/usr/bin/zenity";
 
-pub fn alert(_: &str, _: &str, _: &str, _: &str) -> bool {
-    false
+/// The dialog program, when there is a screen to show it on and the program is the
+/// system's own: a file of root's that nobody else can write.
+fn dialog(program: &Path) -> Option<&Path> {
+    use std::os::unix::fs::MetadataExt;
+    let screen = ["WAYLAND_DISPLAY", "DISPLAY"].iter().any(|v| std::env::var_os(v).is_some_and(|s| !s.is_empty()));
+    let m = std::fs::metadata(program).ok()?;
+    (screen && m.is_file() && m.uid() == 0 && m.mode() & 0o022 == 0).then_some(program)
+}
+
+/// `alert` can show something here: a desktop is running and has the dialog program.
+pub fn has_alert() -> bool {
+    dialog(Path::new(DIALOG)).is_some()
+}
+
+/// A dialog with two buttons; true only when the person pressed `yes`. Return and Escape
+/// answer no, and so does a dialog nobody answered in ten minutes or that couldn't be shown.
+pub fn alert(title: &str, text: &str, no: &str, yes: &str) -> bool {
+    let Some(program) = dialog(Path::new(DIALOG)) else { return false };
+    asked(program, title, text, no, yes)
+}
+
+/// The words go in as one argument each, after their option's name, and are shown as they
+/// are: no markup is read from them.
+fn asked(program: &Path, title: &str, text: &str, no: &str, yes: &str) -> bool {
+    let out = std::process::Command::new(program)
+        // Only options every version has: one it doesn't know ends it, which is a no.
+        .args(["--question", "--no-markup", "--default-cancel", "--width=560", "--timeout=600"])
+        .args([format!("--title={title}"), format!("--text={text}"), format!("--ok-label={yes}"), format!("--cancel-label={no}")])
+        .stdin(std::process::Stdio::null())
+        .output();
+    // 0 is the button that does it; 1 is the other one or Escape, 5 is nobody answering.
+    matches!(out, Ok(o) if o.status.code() == Some(0))
 }
 
 /// Show a folder to the person, in the desktop's file manager, when there is one.
 pub fn show(folder: &Path) {
-    let _ = std::process::Command::new("xdg-open").arg(folder).status();
+    open(&folder.to_string_lossy());
+}
+
+/// Open a link or a folder in whatever the desktop uses for it.
+pub fn open(what: &str) {
+    let _ = std::process::Command::new("xdg-open").arg(what).stdin(std::process::Stdio::null()).spawn().and_then(|mut c| c.wait());
+}
+
+/// Put a text where the person can paste it from. False when the desktop has no way.
+pub fn copy(text: &str) -> bool {
+    use std::io::Write;
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|s| !s.is_empty());
+    let ways: &[&[&str]] = if wayland { &[&["wl-copy"], &["xclip", "-selection", "clipboard"]] } else { &[&["xclip", "-selection", "clipboard"], &["xsel", "--clipboard", "--input"]] };
+    ways.iter().any(|w| {
+        let child = std::process::Command::new(w[0]).args(&w[1..]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+        child.is_ok_and(|mut c| {
+            let wrote = c.stdin.take().is_some_and(|mut i| i.write_all(text.as_bytes()).is_ok());
+            c.wait().is_ok_and(|s| s.success()) && wrote
+        })
+    })
 }
 
 pub fn state_dir(home: &Path) -> PathBuf {
@@ -233,6 +283,30 @@ pub fn places(home: &Path) -> Places {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only the button that does it is a yes: the other one, Escape, nobody answering and a
+    /// program that didn't run are all a no. Each word reaches the program as its own
+    /// argument, whatever is in it.
+    #[test]
+    fn only_the_button_that_does_it_is_a_yes() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let program = |code: &str| {
+            let p = t.path().join(format!("says-{code}"));
+            std::fs::write(&p, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\nexit {code}\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            p
+        };
+        assert!(asked(&program("0"), "Remove?", "a\n--ok-label=x; $(touch /nowhere)", "Keep", "Remove"));
+        let args = std::fs::read_to_string(t.path().join("says-0.args")).unwrap();
+        assert!(args.contains("--default-cancel") && args.contains("--no-markup") && args.contains("--text=a\n--ok-label=x; $(touch /nowhere)\n"), "{args}");
+        for code in ["1", "5", "255"] {
+            assert!(!asked(&program(code), "Remove?", "a", "Keep", "Remove"), "{code}");
+        }
+        assert!(!asked(&t.path().join("not-there"), "Remove?", "a", "Keep", "Remove"));
+        // A program the user could have written isn't asked at all, screen or no screen.
+        assert_eq!(dialog(&program("0")), None);
+    }
 
     #[test]
     fn a_place_is_where_the_user_set_it_or_the_usual_one() {

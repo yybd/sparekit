@@ -172,15 +172,14 @@ reasons, log and restore. What is missing, in the order it is being built:
    It shows commands to copy, because nothing there can ask the person (see 2). The app is
    Tauri, which builds for Linux: its menu bar item becomes a tray icon, and it is packed
    as `.deb` and AppImage. With it comes the scan on a timer.
-2. **A window that asks.** On macOS an agent's removal through MCP opens a system alert
-   for the person. On Linux there is none, so an agent can scan and explain and can't
-   remove. `zenity` or `kdialog` where there is a screen; refusal where there isn't.
+2. **Asking under KDE.** An agent's removal through MCP opens a `zenity` dialog where
+   there is a screen ([design.md](design.md#asking-on-linux)); tried on a made-up screen:
+   Return and Escape answer no, only the button removes, no screen refuses. `kdialog` isn't
+   used yet.
 3. **A developer's machine.** The machine it was tried on is a file server. Not seen on a
    desktop with real repos and an agent installed: removing a worktree and stopping a
    process, the desktop's trash in its file manager, where Claude Code, Codex and Cursor
    keep their data on Linux, tools' versions and AI models.
-4. **The holding folder's own controls**: `hold_days` on the page's settings, and a
-   command that shows what is held, says when it goes, and empties it.
 5. **Installing**: a package for a package manager, and how to connect the MCP server to
    agents on Linux.
 6. Texts that explain a rule still say "the Trash" on a machine that has none.

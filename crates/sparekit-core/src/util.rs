@@ -219,6 +219,16 @@ pub fn id_for(p: &Path) -> String {
     format!("{:012x}", h & 0xffff_ffff_ffff)
 }
 
+/// Open a link or a folder in whatever this system uses for it.
+pub fn open(what: &str) {
+    crate::platform::open(what)
+}
+
+/// Put a text where the person can paste it from. False when this system has no way.
+pub fn copy(text: &str) -> bool {
+    crate::platform::copy(text)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

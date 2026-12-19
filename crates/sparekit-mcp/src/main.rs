@@ -285,11 +285,10 @@ impl Server {
                     .results
                     .iter()
                     .map(|r| match r.outcome.as_str() {
-                        "removed" if !r.trashed.is_empty() => format!(
-                            "moved to the Trash {} {} (the space comes back when the Trash is emptied)",
-                            r.id,
-                            r.path.as_deref().map(tilde).unwrap_or_default()
-                        ),
+                        "removed" if !r.trashed.is_empty() => {
+                            let (went, frees) = sparekit_core::held::went(&self.cfg);
+                            format!("{went} {} {} ({frees})", r.id, r.path.as_deref().map(tilde).unwrap_or_default())
+                        }
                         "removed" => format!(
                             "removed {} {} (free space +{}){}{}",
                             r.id,
@@ -454,14 +453,17 @@ impl Server {
     }
 }
 
-/// Ask the user in a macOS dialog the agent can't answer. Ok(true) only on `verb`.
+/// Ask the user in a dialog of the system, which the agent can't answer. Ok(true) only on
+/// `verb`.
 fn system_dialog(message: &str, verb: &str) -> Result<bool, String> {
-    if !cfg!(target_os = "macos") {
-        return Err("this client can't ask the user, and there's no system dialog here; use the sparekit CLI".into());
-    }
     let mut msg: String = message.chars().take(1800).collect();
     if msg.len() < message.len() {
         msg.push_str("\n…and more: see the sparekit page.");
+    }
+    if !cfg!(target_os = "macos") {
+        // Whatever this system asks with, when a person sits at its screen.
+        return sparekit_core::ask::system_question("sparekit", &msg, "Cancel", verb)
+            .ok_or_else(|| "this client can't ask the user, and there's no system dialog here; use the sparekit CLI".to_string());
     }
     let out = std::process::Command::new("osascript")
         .args([

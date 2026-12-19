@@ -28,7 +28,7 @@
 //! | Where sparekit keeps its files | `state_dir` |
 //! | Where this system keeps things: a path with `{app}`, `{caches}` or `{data}`; and the places only it has | `place`, `places`, `temp`, `trashed`, `untrashed` |
 //! | May sparekit remove, stop and bring back here, or only look | `can_change`, `OS`, `LISTS_OPEN`, `LISTS_SERVICES`, `ONLY_KINDS`, `SYSTEM_PROGRAMS`, `APP_FOLDERS` |
-//! | Ask the person; show a folder | `HAS_ALERT`, `alert`, `show` |
+//! | Ask the person; show a folder, open a link, give a text to paste | `has_alert`, `alert`, `show`, `open`, `copy` |
 //! | A value of a property list; local snapshots | `plist`, `local_snapshots` |
 
 #[cfg(unix)]

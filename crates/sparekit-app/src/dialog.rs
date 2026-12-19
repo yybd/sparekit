@@ -10,6 +10,9 @@ pub fn ask(_: &Question) -> bool {
     false
 }
 
+/// Whether this file draws the question itself. Where it doesn't, the system's dialog does.
+pub const OWN: bool = cfg!(target_os = "macos");
+
 #[cfg(target_os = "macos")]
 pub use mac::ask;
 

@@ -93,6 +93,14 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// On a machine with no trash: what sparekit holds of what it removed, and when each
+    /// is deleted. `--empty` deletes it all now, after asking: it can't be restored then.
+    Held {
+        #[arg(long)]
+        empty: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// What sparekit removed, what it checked then, and what came back.
     Receipt {
         #[arg(long)]
@@ -239,6 +247,47 @@ fn main() -> ExitCode {
                 std::thread::park();
             }
         }
+        Cmd::Held { empty, json } => {
+            use sparekit_core::held;
+            let Some((dir, true)) = held::bin(&cfg) else {
+                println!("This machine has a trash: what sparekit removes goes there, and emptying it is yours to do.");
+                return ExitCode::SUCCESS;
+            };
+            let list = held::waiting(&cfg);
+            if json && !empty {
+                println!("{}", serde_json::to_string_pretty(&list).unwrap());
+                return ExitCode::SUCCESS;
+            }
+            if list.is_empty() {
+                println!("Nothing is held in {}.", tilde(dir));
+                return ExitCode::SUCCESS;
+            }
+            let now = sparekit_core::util::now_secs();
+            for w in &list {
+                let left = w.goes_at.saturating_sub(now) / 86_400;
+                println!("{}  removed {}  deleted in {left} day(s)", human(w.bytes), &sparekit_core::util::iso(w.since)[..10]);
+                println!("  {}", w.holds.join(", "));
+            }
+            let total = human(list.iter().map(|w| w.bytes).sum());
+            println!("{total} held in {}. Bring one back: sparekit restore", tilde(dir));
+            if !empty {
+                return ExitCode::SUCCESS;
+            }
+            if !std::io::stdin().is_terminal() {
+                return fail(NO_ONE);
+            }
+            print!("\nDelete all {} of it now? It can't be restored after that. [y/N] ", list.len());
+            std::io::stdout().flush().ok();
+            let mut answer = String::new();
+            if std::io::stdin().read_line(&mut answer).is_err() || !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+                println!("Nothing deleted.");
+                return ExitCode::SUCCESS;
+            }
+            match held::empty(&cfg) {
+                Ok(gone) => println!("Deleted {} folder(s): {total} is free.", gone.len()),
+                Err(e) => return fail(&e),
+            }
+        }
         Cmd::Restore { ids, json } => {
             if ids.is_empty() {
                 let list = match removed(&cfg) {
@@ -350,11 +399,10 @@ fn main() -> ExitCode {
                 for r in &rep.results {
                     let path = r.path.as_deref().map(tilde).unwrap_or_default();
                     match r.outcome.as_str() {
-                        "removed" if !r.trashed.is_empty() => println!(
-                            "moved to the Trash  {}  {path}  (empty the Trash to free {})",
-                            r.id,
-                            r.size_bytes.map(human).unwrap_or("its space".into())
-                        ),
+                        "removed" if !r.trashed.is_empty() => {
+                            let (went, frees) = sparekit_core::held::went(&cfg);
+                            println!("{went}  {}  {path}  ({}: {frees})", r.id, r.size_bytes.map(human).unwrap_or("its space".into()))
+                        }
                         "removed" => {
                             println!(
                                 "removed  {}  {path}  (free space +{})",
@@ -508,6 +556,7 @@ fn rule_en(r: &sparekit_core::settings::Rule) -> String {
         "device_days" => "a simulator, its runtime or an emulator is kept after its last use for",
         "tool_days" => "DerivedData, device support and tool versions are kept after their last use for",
         "model_idle_days" => "a downloaded model is kept after it was downloaded or last read for",
+        "hold_days" => "what was removed is held, and can be restored, before it is deleted for",
         "worktree_build_days" => "build folders in a worktree that stays are kept until it has been quiet for",
         "build_stale_days" => "a repo's build folders are kept until nobody has worked in it for",
         "min_process_hours" => "a forgotten process is kept until it has run for",

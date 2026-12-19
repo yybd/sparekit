@@ -151,7 +151,13 @@ pub const RANGE: std::ops::RangeInclusive<u64> = 1..=3650;
 
 /// Each threshold as the file says now, or its default.
 pub fn now(state_dir: &Path) -> Result<Vec<Rule>, String> {
+    now_on(state_dir, Config::from_env().held_dir)
+}
+
+/// The same, on a machine that holds what it removes in `held_dir`, or has a trash (None).
+pub(crate) fn now_on(state_dir: &Path, held_dir: Option<PathBuf>) -> Result<Vec<Rule>, String> {
     let mut cfg = Config::isolated(state_dir.to_path_buf());
+    cfg.held_dir = held_dir;
     let d = |k: &str| rules(&cfg, &File::default()).iter().find(|r| r.key == k).map(|r| r.default).unwrap_or(0);
     let (device, tool) = (d("device_days"), d("tool_days"));
     let (recent, wt, build, model, hours, quiet, save, min) = (
@@ -251,7 +257,7 @@ fn rules(cfg: &Config, f: &File) -> Vec<Rule> {
         changed: value != default && (set || SPLIT.contains(&key)),
         looser: set && if lower_is_looser { value < default } else { value > default },
     };
-    vec![
+    let mut all = vec![
         rule("recent_days", cfg.recent_days as u64, 7, "days", f.recent_days.is_some(), true),
         rule("device_days", cfg.device_days as u64, 7, "days", f.device_days.is_some(), true),
         rule("tool_days", cfg.tool_days as u64, 7, "days", f.tool_days.is_some(), true),
@@ -262,7 +268,12 @@ fn rules(cfg: &Config, f: &File) -> Vec<Rule> {
         rule("session_quiet_hours", cfg.session_quiet_hours, 24, "hours", f.session_quiet_hours.is_some(), true),
         rule("save_limit_mb", cfg.save_limit_bytes / MB, 100, "MB", f.save_limit_mb.is_some(), false),
         rule("min_build_mb", cfg.min_build_bytes / MB, 20, "MB", f.min_build_mb.is_some(), true),
-    ]
+    ];
+    // Only where sparekit holds what it removes: with a trash, the person empties it.
+    if crate::held::bin(cfg).is_some_and(|(_, held)| held) {
+        all.push(rule("hold_days", cfg.hold_days as u64, 30, "days", f.hold_days.is_some(), true));
+    }
+    all
 }
 
 /// The path in `keep` that `p` is, is under, or holds. Both ways `p` can be written count:
@@ -378,6 +389,20 @@ mod tests {
             assert_eq!(cfg.recent_days, 7, "{bad}");
             assert!(cfg.keep.is_empty());
         }
+    }
+
+    /// How long a removed thing is held is a rule only where sparekit holds it; fewer days
+    /// delete sooner, so that is the change a person is asked about.
+    #[test]
+    fn the_days_a_removed_thing_is_held_are_a_rule_only_where_it_is_held() {
+        let t = tempfile::tempdir().unwrap();
+        let key = |held: Option<PathBuf>| now_on(t.path(), held).unwrap().into_iter().find(|r| r.key == "hold_days");
+        assert_eq!(key(None), None);
+        let r = key(Some(t.path().join("held"))).unwrap();
+        assert_eq!((r.value, r.default, r.unit.as_str(), r.changed), (30, 30, "days", false));
+        std::fs::write(path(t.path()), r#"{"hold_days": 0}"#).unwrap();
+        let r = key(Some(t.path().join("held"))).unwrap();
+        assert_eq!((r.value, r.changed, r.looser), (1, true, true), "never under a day");
     }
 
     #[test]

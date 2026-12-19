@@ -107,13 +107,14 @@ pub fn change_rules(
             let moved = w.app.from_to.replace("{a}", &c.from.to_string()).replace("{b}", &c.to.to_string()).replace("{unit}", &w.unit(&c.unit));
             let mut lines = vec![Line::new(moved)];
             if c.looser {
-                lines.push(Line::new(w.app.rule_looser.clone()));
+                lines.push(Line::new(if c.key == "hold_days" { w.app.rule_sooner.clone() } else { w.app.rule_looser.clone() }));
             }
             Row { name: w.rule(&c.key), size: None, lines }
         };
         let q = Question {
             title: w.app.ask_rules.to_string(),
-            note: w.app.rules_note.to_string(),
+            // What is asked about: more offered, or what is held deleted sooner.
+            note: if list.iter().filter(|c| c.looser).all(|c| c.key == "hold_days") { w.app.rules_note_held.to_string() } else { w.app.rules_note.to_string() },
             groups: vec![Group { rows: list.iter().map(row).collect(), ..Default::default() }],
             danger: false,
             yes: &w.app.change,
@@ -508,9 +509,16 @@ fn item_row(w: &Words, i: &Resource) -> Row {
     Row { name: i.name.clone(), size: Some(ltr(&size)), lines }
 }
 
-/// Can this process put a question on the user's screen? Not over SSH, and not off a Mac.
+/// Can this process put a question on the user's screen? Not over SSH, and not where the
+/// system has no screen or nothing to ask with.
 pub fn can_ask_system() -> bool {
-    crate::platform::HAS_ALERT && std::env::var_os("SSH_CONNECTION").is_none() && std::env::var_os("SSH_TTY").is_none()
+    crate::platform::has_alert() && std::env::var_os("SSH_CONNECTION").is_none() && std::env::var_os("SSH_TTY").is_none()
+}
+
+/// Ask a plain question in the system's dialog. None when nothing here can ask; true only
+/// when the person pressed `yes`.
+pub fn system_question(title: &str, text: &str, no: &str, yes: &str) -> Option<bool> {
+    can_ask_system().then(|| crate::platform::alert(title, text, no, yes))
 }
 
 /// How much of the list one alert holds: it doesn't scroll.

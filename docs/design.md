@@ -142,7 +142,7 @@ it would delete, and what that costs, before anything is deleted.
 7. **The user confirms, not the agent.** The CLI asks y/N on a terminal and refuses without
    one. It had a `--yes` until 2026-12-18: a script or an agent with a shell could pass it
    as easily as a person, so it was taken away. The MCP server asks through elicitation when the client
-   supports it, and otherwise through a macOS system dialog. The app asks in a native dialog.
+   supports it, and otherwise through a dialog of the system (macOS's own; `zenity` on Linux). The app asks in a native dialog.
    The MCP server has no argument an agent
    could set to confirm on the user's behalf.
    The one exception, approved by the owner on 2026-12-18: on a machine no one sits at,
@@ -765,8 +765,33 @@ what would go to it goes to a folder of sparekit's own, `held` in its data folde
 - **The item says so**: "sparekit holds it for 30 days and then deletes it", in place of
   the Trash's line, in the scan and before the removal.
 
-Not built yet: the page's "in the Trash" count for this folder, and a command that shows
-or empties it by hand.
+- **The page says so too**: how much is held and for how many days, in place of the
+  Trash's line, with a button that opens the folder.
+- **`hold_days` is a rule like the others**, listed only on a machine that holds. Fewer
+  days delete sooner, so on the page that change is saved only after the person says yes.
+- **`sparekit held` lists it**: each removal's size, what is in it, and in how many days
+  it is deleted. `sparekit held --empty` deletes all of it now, as emptying a trash does:
+  only from a terminal, after a yes, each deletion logged first.
+
+## Asking on Linux
+
+Asked for by the owner on 2026-12-19. Where an agent's client can't ask (no elicitation),
+and for the page outside a terminal, macOS shows a system alert. Linux shows a dialog of
+`zenity` (`platform/linux.rs`):
+
+- **Only `/usr/bin/zenity`, never by name**, and only when it is a file of root's that
+  nobody else can write: a program of that name earlier in `PATH` would answer for the
+  person.
+- **Only with a screen** (`WAYLAND_DISPLAY` or `DISPLAY`) and never over SSH. With none,
+  it refuses as before: a person answers in a terminal, or a policy does.
+- **The button that removes is not the default.** Return and Escape answer no, and so do
+  ten minutes with no answer, a dialog that couldn't be shown, and any option a version
+  of zenity doesn't know.
+- The words go in as arguments and are shown as written: no markup is read from them.
+
+What this doesn't stop: on X11 any program of the same user can press a button in another
+program's window, so an agent that set out to answer for the person could, as one that
+fakes a terminal can. On Wayland it can't. KDE's `kdialog` isn't used: it wasn't tried.
 
 ## Restore
 
