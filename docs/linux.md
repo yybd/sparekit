@@ -3,7 +3,7 @@
 The plan and its order are in [systems.md](systems.md). This is Linux's table: each
 question `platform` asks, and its answer.
 
-**It scans on Linux, in a container; no real machine yet.** `platform/procfs.rs` reads
+**It scans on Linux: in a container, and on one real machine.** `platform/procfs.rs` reads
 `/proc` and has tests on a made-up `/proc`; `platform/linux.rs` answers the rest. On a real
 Linux machine sparekit refuses to remove, stop, restore or run a policy
 (`Config::only_looks`, from `platform::can_change`): it only scans. *seen* was looked at in
@@ -36,6 +36,18 @@ Two things only Linux showed:
   on file systems where files never share blocks; on btrfs, XFS, ZFS and bcachefs it stays
   unknown until shared blocks are asked about.
 
+On a real machine (a Raspberry Pi 5 file server, Debian 12 arm64, ext4, as root), with the
+program built in that container:
+
+- A scan read all 267 processes `ps` lists, every user's, and the memory and swap numbers
+  `free` gives, in a tenth of a second. The machine holds no code, so it found nothing.
+- Two made-up repos and a pip cache in a folder of their own: the sizes are `du`'s to the
+  byte, and the repo a process stood in was kept for that process.
+- A server has no trash, so nothing was offered there either. Until the owner decides
+  what a machine with no trash does, Linux servers only look.
+- Three processes in Docker containers stand, as the host reads them, in `/config`, `/`
+  and `/app`: paths of the container's own view (*seen*).
+
 ## Before anything is removed or stopped on Linux
 
 Known to be open, beyond trying it all on a real machine:
@@ -46,7 +58,9 @@ Known to be open, beyond trying it all on a real machine:
   Linux until this is two readings a moment apart.
 - **Which programs are the system's own.** `procs.rs` tells them by macOS's folders
   (`/Applications`, `/System`, `/Library`). Linux's are not listed.
-- **A process in a container** shows a path in the container's own view (*check*).
+- **A process in a container** shows a path in the container's own view (*seen*). One
+  that works in a repo of the host's, mounted into it, isn't seen as working there: the
+  mounts of its namespace have to be read before a removal may rely on this.
 - **`XDG_CACHE_HOME` and `XDG_CONFIG_HOME`** aren't read: `{caches}` is `~/.cache` and
   `{app}` is `~/.config`.
 - **Yarn's cache** is `~/.cache/yarn` on Linux, and the shared table looks for

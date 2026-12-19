@@ -4,7 +4,7 @@ sparekit runs on macOS only. This is the plan for Linux and Windows: what is sha
 each needs, in what order, and what has to be true before anything is removed there.
 [linux.md](linux.md) and [windows.md](windows.md) hold each system's table.
 
-**Step 0 and the shared steps S1 to S3 are built**, on macOS. Linux scans in a container; it has not run on a real Linux machine. Rows marked *check* are assumptions to verify on a
+**Step 0 and the shared steps S1 to S3 are built**, on macOS. Linux scans in a container and on one real machine (a Raspberry Pi file server). Rows marked *check* are assumptions to verify on a
 real machine first; rows marked *seen* were looked at on one (an Ubuntu 24.04 arm64
 container, and a Windows 11 ARM64 virtual machine).
 
@@ -72,7 +72,7 @@ hard parts of its own: who works inside a folder, paths, and the Recycle Bin.
 | Stage | What | Ends when |
 |---|---|---|
 | 1 (done) | S1, S2, S3 on macOS | the suite passes and a real scan says what it said before |
-| 2 (in a container) | Linux answers ([linux.md](linux.md)), scan only. It compiles, the whole suite passes and a scan matches `du` in a container | a real scan on a Linux machine, compared by hand |
+| 2 (done) | Linux answers ([linux.md](linux.md)), scan only. It compiles, the whole suite passes, and a scan matches `du`, `ps` and `free` in a container and on a real machine | a real scan on a Linux machine, compared by hand |
 | 3 | S4, S5, S6, S7 | CI green on macOS and Linux |
 | 4 | Linux removes: build output and caches, then worktrees; `run-policy` | removals and restores on a real machine, on throwaway repos |
 | 5 | Windows answers ([windows.md](windows.md)), scan only | as stage 2 |
