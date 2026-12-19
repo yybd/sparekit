@@ -184,8 +184,9 @@ reasons, log and restore. What is missing, in the order it is being built:
 3. **A developer's machine.** On the Ubuntu desktop of 1, at a terminal: a worktree was
    removed (its branch and commit stayed, and it can be restored), a process working in a
    repo kept that repo's build folder, and a dev server left behind by a closed terminal
-   was found and kept while younger than the rule. Not seen yet: a process stopped, the
-   desktop's trash in its file manager (a new Ubuntu has no trash folder until something
+   was found, kept while younger than the rule, and stopped once it was older: the
+   process ended, its port was free, and the build folder it had kept was offered. Not
+   seen yet: the desktop's trash in its file manager (a new Ubuntu has no trash folder until something
    is thrown away, so sparekit held what it removed itself), where Claude Code, Codex and
    Cursor keep their data on Linux, tools' versions and AI models.
 4. **A package manager's own list.** `install.sh` and a `.deb` are on each release; no
