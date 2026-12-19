@@ -1,12 +1,17 @@
 # A version tag builds the Linux programs and attaches them to that version's release.
 # They are linked statically (musl): one file that runs on any distribution.
-# Run by hand, it builds the same files and keeps them for a week, without a release.
+# Run by hand, it builds the same files and keeps them for a week, without a release; given
+# a tag, it builds that tag and attaches the files to its release (to build one again).
 name: release
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "A version tag to build and attach to its release (empty: build this branch, keep for a week)"
+        required: false
 
 concurrency:
   group: release-${{ github.ref }}
@@ -29,8 +34,11 @@ jobs:
     env:
       TARGET: ${{ matrix.arch }}-unknown-linux-musl
       NAME: sparekit-linux-${{ matrix.arch }}
+      TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG || github.ref }}
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
       - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add "$TARGET"
       # What is shipped is what was tested: the suite runs on this same commit first.
@@ -42,18 +50,19 @@ jobs:
           cp "target/$TARGET/release/sparekit" "target/$TARGET/release/sparekit-mcp" LICENSE README.md "$NAME/"
           # It must run with nothing else installed, and say the version it was built from.
           "$NAME/sparekit" --version
-          if ldd "$NAME/sparekit" >/dev/null 2>&1; then echo "not statically linked"; exit 1; fi
+          # A program that needs a library lists it with an arrow; a static one lists none.
+          if ldd "$NAME/sparekit" 2>&1 | grep -q '=>'; then echo "not statically linked"; exit 1; fi
           tar -czf "$NAME.tar.gz" "$NAME"
           sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256"
       - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes || true
-          gh release upload "$GITHUB_REF_NAME" "$NAME.tar.gz" "$NAME.tar.gz.sha256" --clobber
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes || true
+          gh release upload "$TAG" "$NAME.tar.gz" "$NAME.tar.gz.sha256" --clobber
       - name: Keep for a week
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        if: env.TAG == ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.NAME }}
