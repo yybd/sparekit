@@ -49,6 +49,8 @@ struct Snapshot {
     tcp: Result<Vec<Tcp>, String>,
     /// Pids launchd runs as services or apps.
     launchd: Result<HashSet<i32>, String>,
+    /// Where the system's own programs and installed apps are.
+    system: &'static [&'static str],
 }
 
 fn f(code: &str) -> Fact {
@@ -58,7 +60,7 @@ fn f(code: &str) -> Fact {
 // ---------- reading the machine ----------
 
 fn ps() -> Result<Vec<P>, String> {
-    Ok(crate::platform::processes()?.into_iter().filter(|p| !p.ended).map(known).collect())
+    Ok(crate::platform::processes()?.into_iter().filter(|p| !p.ended && !p.contained).map(known).collect())
 }
 
 /// Only the program is kept of what a process calls itself, and its arguments as words.
@@ -80,6 +82,7 @@ fn snapshot() -> Result<Snapshot, String> {
         procs: ps()?,
         tcp: crate::platform::sockets().map(|v| v.into_iter().map(|s| (s.pid, s.name, s.connected)).collect()),
         launchd: crate::platform::services(),
+        system: crate::platform::SYSTEM_PROGRAMS,
     })
 }
 
@@ -262,7 +265,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
             .map(|c| c.cwd.clone())
             .or_else(|| dirs.iter().find(|d| d.pid == p.pid).map(|d| d.cwd.clone()))
             // An app's own folder isn't a project someone works on.
-            .filter(|c| c != Path::new("/") && !c.starts_with("/Applications"));
+            .filter(|c| c != Path::new("/") && !crate::platform::APP_FOLDERS.iter().any(|d| c.starts_with(d)));
         let record = named.iter().find(|c| c.pid == p.pid);
         let sid = record.and_then(|c| c.session_id.as_deref()).unwrap_or_default();
         let back = Back { saved: conversation_saved(cfg, sid), in_app: open.contains(sid) };
@@ -503,7 +506,7 @@ fn judge(s: &Snapshot, min_hours: u64) -> Vec<Resource> {
             ("proc-emulator", avd)
         } else if p.ppid == 1
             && !s.launchd.as_ref().is_ok_and(|l| l.contains(&p.pid))
-            && !["/Applications/", "/System/", "/usr/libexec/", "/Library/"].iter().any(|d| p.exe.starts_with(d))
+            && !s.system.iter().any(|d| p.exe.starts_with(d))
         {
             match leftover(p) {
                 Some(x) => x,
@@ -954,7 +957,7 @@ mod tests {
         }
     }
     fn snap(procs: Vec<P>) -> Snapshot {
-        Snapshot { uid: 501, me: 9999, procs, tcp: Ok(vec![]), launchd: Ok(HashSet::from([2])) }
+        Snapshot { uid: 501, me: 9999, procs, tcp: Ok(vec![]), launchd: Ok(HashSet::from([2])), system: &["/Applications/", "/System/"] }
     }
     fn one(s: &Snapshot) -> Resource {
         let v = judge(s, 24);
@@ -1099,7 +1102,7 @@ mod tests {
 
     /// What the system said about a process, as `known` gets it.
     fn told(pid: i32, name: &str, command: &str) -> crate::platform::Process {
-        crate::platform::Process { pid, ppid: 1, uid: 501, ended: false, start: "Sun Dec 13 10:00:00 2026".into(), elapsed: 9, cpu: 0.4, cpu_secs: 1.5, tty: false, name: name.into(), command: command.into() }
+        crate::platform::Process { pid, ppid: 1, uid: 501, ended: false, contained: false, start: "Sun Dec 13 10:00:00 2026".into(), elapsed: 9, cpu: 0.4, cpu_secs: 1.5, tty: false, name: name.into(), command: command.into() }
     }
 
     #[test]

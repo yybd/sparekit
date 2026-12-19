@@ -994,7 +994,9 @@ fn to_trash(from: &Path, to: &Path) -> Result<(), String> {
     if let Some(slot) = to.parent().filter(|p| !p.exists()) {
         crate::held::make(slot)?;
     }
-    fs::rename(from, to).map_err(|e| format!("couldn't move {} to the Trash: {e}", tilde(from)))
+    fs::rename(from, to).map_err(|e| format!("couldn't move {} to the Trash: {e}", tilde(from)))?;
+    crate::platform::trashed(from, to);
+    Ok(())
 }
 
 /// Run the removal for an item that passed the recheck. `plan` is from `trash_plan`.
@@ -1025,7 +1027,9 @@ pub fn remove_one(cfg: &Config, it: &Resource, plan: &[(PathBuf, PathBuf)]) -> R
                 if let Err(e) = to_trash(from, to) {
                     // All of it or none of it.
                     for (from, to) in moved.iter().rev() {
-                        let _ = fs::rename(to, from);
+                        if fs::rename(to, from).is_ok() {
+                            crate::platform::untrashed(to);
+                        }
                     }
                     return Err(e);
                 }

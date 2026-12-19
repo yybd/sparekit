@@ -325,6 +325,7 @@ fn restore_moves(r: &Removed) -> Result<(), String> {
             }
         }
         fs::rename(to, from).map_err(|e| format!("couldn't move {} back: {e}", tilde(to)))?;
+        crate::platform::untrashed(to);
     }
     Ok(())
 }

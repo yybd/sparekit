@@ -36,12 +36,32 @@ fn stat(root: &Path, pid: i32) -> Option<(String, Vec<String>)> {
     Some((s[open + 1..close].to_string(), s[close + 1..].split_whitespace().map(str::to_string).collect()))
 }
 
-/// Every process. `hz` is the kernel's clock ticks a second. Err when `/proc` can't be read.
-pub fn processes(root: &Path, hz: u64) -> Result<Vec<Process>, String> {
+/// Each process's start and the processor time it has used, in ticks: one reading, to set
+/// beside a later one.
+pub fn ticks(root: &Path) -> HashMap<i32, (u64, u64)> {
+    pids(root)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|pid| {
+            let (_, f) = stat(root, pid)?;
+            let num = |i: usize| f.get(i).and_then(|v| v.parse::<u64>().ok());
+            Some((pid, (num(19)?, num(11)? + num(12)?)))
+        })
+        .collect()
+}
+
+/// A reading of `ticks`, and how many seconds ago it was made.
+pub type Before<'a> = (&'a HashMap<i32, (u64, u64)>, f64);
+
+/// Every process. `hz` is the kernel's clock ticks a second. `before` is an earlier reading
+/// of `ticks` and how many seconds ago it was made: with it, `cpu` is how busy the process
+/// is now. Err when `/proc` can't be read.
+pub fn processes(root: &Path, hz: u64, before: Option<Before>) -> Result<Vec<Process>, String> {
     let hz = hz.max(1) as f64;
     let up: f64 = text(root.join("uptime")).and_then(|s| s.split_whitespace().next()?.parse().ok()).ok_or("how long the system is up can't be read")?;
     let boot = text(root.join("stat")).and_then(|s| field(&s, "btime")).ok_or("when the system started can't be read")?;
     let mut out = vec![];
+    let mine = fs::read_link(root.join("self/ns/mnt")).ok();
     for pid in pids(root)? {
         // One that ended between the listing and now is simply not there.
         let Some((comm, f)) = stat(root, pid) else { continue };
@@ -65,11 +85,19 @@ pub fn processes(root: &Path, hz: u64) -> Result<Vec<Process>, String> {
             ppid: ppid as i32,
             uid: uid as u32,
             ended: f.first().is_some_and(|s| s == "Z"),
+            // Its mounts are not this machine's. One that can't be asked is another user's,
+            // which is never offered either.
+            contained: matches!((&mine, fs::read_link(dir.join("ns/mnt"))), (Some(a), Ok(b)) if *a != b),
             // Ticks since the system started, and when it started: no other process ever has both.
             start: format!("{boot}+{started}"),
             elapsed: elapsed as u64,
-            // Over its whole life, as Linux's own `ps` counts it.
-            cpu: if elapsed > 0.0 { 100.0 * cpu_secs / elapsed } else { 0.0 },
+            cpu: match before.and_then(|(was, secs)| Some((was.get(&pid).filter(|w| w.0 == started)?.1, secs)).filter(|(_, secs)| *secs > 0.0)) {
+                // Since the earlier reading: what it is doing now.
+                Some((was, secs)) => 100.0 * (user + sys).saturating_sub(was) as f64 / hz / secs,
+                // One that started since, or no earlier reading: over its whole life.
+                None if elapsed > 0.0 => 100.0 * cpu_secs / elapsed,
+                None => 0.0,
+            },
             cpu_secs,
             tty: tty != 0,
             name,
@@ -393,7 +421,7 @@ mod tests {
     #[test]
     fn processes_are_read_whole_whatever_they_call_themselves() {
         let t = proc();
-        let all = processes(t.path(), 100).unwrap();
+        let all = processes(t.path(), 100, None).unwrap();
         let p = |pid| all.iter().find(|p| p.pid == pid).unwrap();
         assert_eq!(all.len(), 4);
         assert_eq!(p(40).name, t.path().join("opt/claude").to_string_lossy(), "the name it was started by, not the version it leads to");
@@ -403,10 +431,17 @@ mod tests {
         assert_eq!(n.command, "/opt/my tools/node /home/me/repo/node_modules/.bin/vite --port 8080");
         assert_eq!((n.cpu_secs, n.elapsed, n.start.as_str()), (40.0, 500, "1800000000+50000"));
         assert_eq!(n.cpu, 100.0 * 40.0 / 500.5);
+        // With a reading from two seconds ago, it is what the process did since: 100 ticks
+        // of 100 a second. A process that sat idle all its life and works now is busy.
+        assert_eq!(ticks(t.path())[&20], (50_000, 4000));
+        let busy = |was: (u64, u64)| processes(t.path(), 100, Some((&HashMap::from([(20, was)]), 2.0))).unwrap().into_iter().find(|p| p.pid == 20).unwrap().cpu;
+        assert_eq!(busy((50_000, 3900)), 50.0);
+        assert_eq!(busy((50_000, 4000)), 0.0);
+        assert_eq!(busy((49_000, 3900)), 100.0 * 40.0 / 500.5, "another process had this pid then");
         assert!(p(10).tty);
         // Another user's process is still counted, by the name the kernel gives it.
         assert_eq!((p(30).name.as_str(), p(30).command.as_str(), p(30).ended, p(30).uid), ("sshd", "sshd", true, 0));
-        assert!(processes(&t.path().join("nothing"), 100).is_err());
+        assert!(processes(&t.path().join("nothing"), 100, None).is_err());
     }
 
     #[test]

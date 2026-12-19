@@ -3,10 +3,11 @@
 The plan and its order are in [systems.md](systems.md). This is Linux's table: each
 question `platform` asks, and its answer.
 
-**On Linux sparekit scans, and removes one kind: a repo's build folders.** That is
-`platform::ONLY_KINDS`. Every other kind (worktrees, processes, sessions, tools' versions,
-models) is shown with the reason `not_here`, and stays: `remove` and `stop` refuse it, also
-when an older scan offered it. `platform/procfs.rs` reads `/proc` and has tests on a made-up
+**On Linux sparekit does what it does on macOS**: it scans, removes, stops and brings
+back every kind (the owner's word, 2026-12-19; `platform::ONLY_KINDS` is empty). What a
+system hasn't opened yet would be shown with the reason `not_here`, and stay. Not on Linux:
+the desktop app and its page, and what only macOS has (Xcode, simulators).
+`platform/procfs.rs` reads `/proc` and has tests on a made-up
 `/proc`; `platform/linux.rs` answers the rest. *seen* was looked at on a real machine or in
 a container; *check* is an assumption.
 
@@ -65,12 +66,20 @@ the command line needs a person at a terminal, so it ran as a server would: by a
 
 Known to be open, beyond trying it all on a real machine:
 
-- **How busy a process is.** `cpu` is the share of a processor over the process's whole
-  life, as Linux's `ps` counts it; on macOS it is how busy it is now. A process that sat
-  idle for days and started working a minute ago reads as idle. `stop` must not open on
-  Linux until this is two readings a moment apart.
-- **Which programs are the system's own.** `procs.rs` tells them by macOS's folders
-  (`/Applications`, `/System`, `/Library`). Linux's are not listed.
+- **How busy a process is**: answered. Its processor time is read twice, half a second
+  or more apart, and `cpu` is what it did between (*seen*: a made-up busy process read
+  102%, where `ps` said 98.9%, and an idle one 0).
+- **Which programs are the system's own**: answered, in `platform::SYSTEM_PROGRAMS`
+  (`/usr/lib`, `/usr/libexec`, `/usr/sbin`, `/snap` and the like; not `/usr/bin`,
+  `/usr/local` or `/opt`, where `node` and `python` live). A process in a container is
+  never offered. *seen*: a scan as root of a server with 220 processes of its own and 47
+  in containers offered none.
+- **The desktop's trash**: a thing moved into `Trash/files` gets its `.trashinfo` note,
+  and loses it when it comes back. Tried in the tests only: no desktop was at hand.
+- **Removing a worktree and stopping a process were not carried out on a real machine**:
+  both need a person at a terminal. Their dry runs were: of three made-up worktrees, the
+  merged one would go, the one with an unsaved file and the one a process stood in stay;
+  of two made-up dev servers, both stay (young, and one busy).
 - **A process in a container** names files as the container sees them. Answered: for a
   process in another mount namespace, its `mountinfo` and this machine's say where the
   file is here, and that path is what counts (*seen*: a container standing in a repo

@@ -26,8 +26,8 @@
 //! | A link; a file only its owner reads; a path from bytes | `symlink`, `private`, `only_mine`, `path_of` |
 //! | A path's one form; is a path inside a folder | `one_form`, `inside` |
 //! | Where sparekit keeps its files | `state_dir` |
-//! | Where this system keeps things: a path with `{app}`, `{caches}` or `{data}`; and the places only it has | `place`, `places`, `temp` |
-//! | May sparekit remove, stop and bring back here, or only look | `can_change`, `ONLY_KINDS` |
+//! | Where this system keeps things: a path with `{app}`, `{caches}` or `{data}`; and the places only it has | `place`, `places`, `temp`, `trashed`, `untrashed` |
+//! | May sparekit remove, stop and bring back here, or only look | `can_change`, `ONLY_KINDS`, `SYSTEM_PROGRAMS`, `APP_FOLDERS` |
 //! | Ask the person; show a folder | `HAS_ALERT`, `alert`, `show` |
 //! | A value of a property list; local snapshots | `plist`, `local_snapshots` |
 
@@ -78,6 +78,9 @@ pub struct Process {
     pub uid: u32,
     /// Already ended, and waiting for its parent to notice.
     pub ended: bool,
+    /// It runs in a container: its files and its parents are another system's, and it is
+    /// never a thing sparekit would stop.
+    pub contained: bool,
     /// When it started, as the system writes it. With the pid it names one process for good.
     pub start: String,
     /// Seconds since it started.

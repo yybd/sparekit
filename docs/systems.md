@@ -75,7 +75,7 @@ hard parts of its own: who works inside a folder, paths, and the Recycle Bin.
 | 1 (done) | S1, S2, S3 on macOS | the suite passes and a real scan says what it said before |
 | 2 (done) | Linux answers ([linux.md](linux.md)), scan only. It compiles, the whole suite passes, and a scan matches `du`, `ps` and `free` in a container and on a real machine | a real scan on a Linux machine, compared by hand |
 | 3 | S4, S5, S6, S7 | CI green on macOS and Linux |
-| 4 (begun) | Linux removes: a repo's build folders and `run-policy` are open, tried on a real machine. Then the other kinds that come back, then worktrees | removals and restores on a real machine, on throwaway repos |
+| 4 (open) | Linux removes, stops and brings back every kind. Build folders were removed and restored on a real machine by a policy; worktrees and processes went as far as their dry runs there | a person removes a worktree and stops a process at a terminal, on a real machine |
 | 5 | Windows answers ([windows.md](windows.md)), scan only | as stage 2 |
 | 6 | Windows removes | as stage 4 |
 | 7 | The app on each system | |

@@ -14,15 +14,71 @@ pub fn can_change() -> Result<(), String> {
     Ok(())
 }
 
-/// The kinds sparekit removes here, and brings back: build folders of repos, which come
-/// back by a build. Worktrees, processes, sessions and every other kind are shown and
-/// stay, until each was tried on a real machine.
-pub const ONLY_KINDS: &[&str] = &["build-dir"];
+/// Empty: every kind is removed here, as on macOS (the owner's word, 2026-12-19).
+pub const ONLY_KINDS: &[&str] = &[];
 
+/// Where the system's own programs are, and those of installed apps: a process of one,
+/// left with no parent, isn't something a developer forgot. `/usr/bin` and `/usr/local`
+/// and `/opt` are not here: `node` and `python` live there.
+pub const SYSTEM_PROGRAMS: &[&str] = &["/usr/lib/", "/usr/lib64/", "/usr/libexec/", "/usr/sbin/", "/sbin/", "/lib/", "/lib64/", "/usr/share/", "/snap/", "/var/lib/"];
+
+/// Where apps are installed: an app standing in its own folder isn't working on a project.
+pub const APP_FOLDERS: &[&str] = &["/opt", "/snap", "/usr/share", "/usr/lib"];
+
+/// The desktop's trash keeps a note beside each thing in it, saying where it was and
+/// when: without it the file manager shows the thing with no way back. Written only
+/// for a move into a trash's `files` folder; sparekit's own holding folder has none.
+pub fn trashed(from: &Path, to: &Path) {
+    let Some(info) = info_of(to) else { return };
+    let _ = std::fs::create_dir_all(info.parent().unwrap_or(Path::new("/")));
+    // Every byte but letters, digits and `/-_.~` is written as %XX.
+    let path: String = from.to_string_lossy().bytes().map(|b| if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    let at = crate::util::iso(crate::util::now_secs());
+    let _ = std::fs::write(info, format!("[Trash Info]\nPath={path}\nDeletionDate={}\n", at.trim_end_matches('Z')));
+}
+
+/// The note goes when the thing is moved back.
+pub fn untrashed(to: &Path) {
+    if let Some(info) = info_of(to) {
+        let _ = std::fs::remove_file(info);
+    }
+}
+
+/// `Trash/info/<name>.trashinfo` for `Trash/files/<name>`.
+fn info_of(to: &Path) -> Option<PathBuf> {
+    let files = to.parent().filter(|p| p.file_name().is_some_and(|n| n == "files"))?;
+    let mut name = to.file_name()?.to_os_string();
+    name.push(".trashinfo");
+    Some(files.parent()?.join("info").join(name))
+}
+
+/// The last reading of every process's processor time, and when it was made.
+static EARLIER: std::sync::Mutex<Option<(std::collections::HashMap<i32, (u64, u64)>, std::time::Instant)>> = std::sync::Mutex::new(None);
+
+/// How far apart two readings must be to say how busy a process is: at 100 ticks a second,
+/// a process using 2% of a processor shows in half a second.
+const APART: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Every process, with how busy it is now: its processor time is read twice, `APART` or
+/// more from each other. A process that idled for days and began working a minute ago is
+/// busy, which its average over its whole life would hide.
 pub fn processes() -> Result<Vec<Process>, String> {
     // SAFETY: sysconf only reads a setting.
     let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    procfs::processes(Path::new(PROC), u64::try_from(hz).ok().filter(|n| *n > 0).unwrap_or(100))
+    let hz = u64::try_from(hz).ok().filter(|n| *n > 0).unwrap_or(100);
+    let mut earlier = EARLIER.lock().unwrap_or_else(|e| e.into_inner());
+    let (was, at) = match earlier.take().filter(|(_, at)| at.elapsed() >= APART) {
+        Some(r) => r,
+        None => {
+            let r = (procfs::ticks(Path::new(PROC)), std::time::Instant::now());
+            std::thread::sleep(APART);
+            r
+        }
+    };
+    let out = procfs::processes(Path::new(PROC), hz, Some((&was, at.elapsed().as_secs_f64())));
+    // Kept for the next reading of this run; an old one would say what it did, not what it does.
+    *earlier = (at.elapsed() < std::time::Duration::from_secs(60)).then_some((was, at));
+    out
 }
 
 pub fn open_files(only_cwd: bool) -> Result<Vec<Open>, String> {
@@ -150,5 +206,32 @@ pub fn places(home: &Path) -> Places {
         cache_dirs: vec![],
         rustup: vec!["/usr/bin/rustup".into(), "/usr/local/bin/rustup".into()],
         work_folders: vec!["Developer", "Projects", "projects", "code", "src"],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_thing_in_the_desktops_trash_has_its_note_and_loses_it_when_it_comes_back() {
+        let t = tempfile::tempdir().unwrap();
+        let files = t.path().join("Trash/files");
+        std::fs::create_dir_all(&files).unwrap();
+        let to = files.join("node_modules 2");
+        trashed(Path::new("/home/me/my repo/node_modules"), &to);
+        let info = t.path().join("Trash/info/node_modules 2.trashinfo");
+        let text = std::fs::read_to_string(&info).unwrap();
+        let mut lines = text.lines();
+        assert_eq!(lines.next(), Some("[Trash Info]"));
+        assert_eq!(lines.next(), Some("Path=/home/me/my%20repo/node_modules"));
+        let date = lines.next().unwrap().strip_prefix("DeletionDate=").unwrap();
+        assert!(date.len() == 19 && date.as_bytes()[10] == b'T', "{date}");
+        untrashed(&to);
+        assert!(!info.exists());
+        // sparekit's own holding folder is no trash: nothing is written beside it.
+        let held = t.path().join("held/1700000000-1/node_modules");
+        trashed(Path::new("/home/me/repo/node_modules"), &held);
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 1);
     }
 }

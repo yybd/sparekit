@@ -49,7 +49,7 @@ pub fn parse_ps(line: &str, names: &HashMap<i32, &str>) -> Option<Process> {
     let elapsed = etime(word())?;
     let start = (0..5).map(|_| word()).collect::<Vec<_>>().join(" ");
     let name = names.get(&pid).copied().unwrap_or("").to_string();
-    Some(Process { pid, ppid, uid, ended, start, elapsed, cpu, cpu_secs, tty, name, command: rest.trim().to_string() })
+    Some(Process { pid, ppid, uid, ended, contained: false, start, elapsed, cpu, cpu_secs, tty, name, command: rest.trim().to_string() })
 }
 
 /// `ps`'s processor time: `m:ss.ss`, the minutes without a limit.
@@ -221,6 +221,17 @@ pub fn memory(pid: i32) -> Mem {
 pub fn can_change() -> Result<(), String> {
     Ok(())
 }
+
+/// Where the system's own programs are, and those of installed apps: a process of one,
+/// left with no parent, isn't something a developer forgot.
+pub const SYSTEM_PROGRAMS: &[&str] = &["/Applications/", "/System/", "/usr/libexec/", "/Library/"];
+
+/// Where apps are installed: an app standing in its own folder isn't working on a project.
+pub const APP_FOLDERS: &[&str] = &["/Applications"];
+
+/// The system's trash keeps no record beside what is moved into it.
+pub fn trashed(_from: &Path, _to: &Path) {}
+pub fn untrashed(_to: &Path) {}
 
 /// Empty: every kind is removed here.
 pub const ONLY_KINDS: &[&str] = &[];
