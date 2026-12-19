@@ -243,13 +243,13 @@ pub const LISTS_SERVICES: &str = "launchctl";
 pub const ONLY_KINDS: &[&str] = &[];
 
 /// `alert` can show something here, when a person sits at the screen.
-pub fn has_alert() -> bool {
+pub fn has_alert(_any_screen: bool) -> bool {
     true
 }
 
 /// A system alert with two buttons; true only when the person pressed `yes`. The words go
 /// in as arguments, never as script.
-pub fn alert(title: &str, text: &str, no: &str, yes: &str) -> bool {
+pub fn alert(_any_screen: bool, title: &str, text: &str, no: &str, yes: &str) -> bool {
     let script = "on run argv\n\
         set r to display alert (item 1 of argv) message (item 2 of argv) as critical \
         buttons {item 3 of argv, item 4 of argv} default button 1 cancel button 1 giving up after 600\n\

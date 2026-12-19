@@ -45,6 +45,9 @@ pub struct Config {
     /// there for `hold_days`, and is then deleted.
     pub held_dir: Option<PathBuf>,
     pub hold_days: u32,
+    /// On Linux: ask in a dialog on an X11 screen too, where another program of the user
+    /// could press its button. Off, a dialog is shown under Wayland only.
+    pub dialog_on_x11: bool,
     /// Git-ignored files that aren't build output are copied out before a worktree is
     /// removed, up to this many bytes. Above it, the worktree is kept.
     pub save_limit_bytes: u64,
@@ -165,6 +168,7 @@ impl Config {
             held_dir: (!own.trash.as_ref().is_some_and(|d| d.is_dir())).then(|| place("{data}/sparekit/held")),
             trash_dir: own.trash,
             hold_days: 30,
+            dialog_on_x11: true,
             save_limit_bytes: 100 * 1024 * 1024,
             caches: true,
             xcode_dir: own.xcode,
@@ -274,6 +278,7 @@ impl Config {
             trash_dir: None,
             held_dir: None,
             hold_days: 30,
+            dialog_on_x11: true,
             save_limit_bytes: 100 * 1024 * 1024,
             caches: false,
             xcode_dir: None,

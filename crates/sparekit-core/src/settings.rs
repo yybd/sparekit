@@ -40,6 +40,7 @@ struct File {
     save_limit_mb: Option<u64>,
     min_build_mb: Option<u64>,
     hold_days: Option<u64>,
+    dialog_on_x11: Option<bool>,
     #[serde(default)]
     keep: Vec<String>,
     #[serde(default)]
@@ -112,6 +113,9 @@ pub fn apply(cfg: &mut Config, home: &Path) {
     // Never less than a day: what was removed a moment ago can still be asked back.
     if let Some(v) = f.hold_days {
         cfg.hold_days = v.clamp(1, u32::MAX as u64) as u32;
+    }
+    if let Some(v) = f.dialog_on_x11 {
+        cfg.dialog_on_x11 = v;
     }
     if let Some(v) = f.model_idle_days {
         cfg.model_idle_days = v.min(u32::MAX as u64) as u32;
@@ -389,6 +393,13 @@ mod tests {
             assert_eq!(cfg.recent_days, 7, "{bad}");
             assert!(cfg.keep.is_empty());
         }
+    }
+
+    #[test]
+    fn the_dialog_on_x11_is_on_until_the_file_turns_it_off() {
+        assert!(with("{}").dialog_on_x11);
+        assert!(!with(r#"{"dialog_on_x11": false}"#).dialog_on_x11);
+        assert!(with(r#"{"dialog_on_x11": "no"}"#).settings_error.is_some());
     }
 
     /// How long a removed thing is held is a rule only where sparekit holds it; fewer days

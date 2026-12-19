@@ -340,6 +340,7 @@ developer can change it. `settings.json` in the state folder holds what they cha
 | `tool_days` | 7 | the same for DerivedData, device support and versions of tools |
 | `worktree_build_days` | 7 | how long a kept worktree must be quiet before its build folders are offered |
 | `build_stale_days` | 30 | how long a repo must be untouched before its build folders are offered |
+| `dialog_on_x11` | true | Linux: ask in a dialog on an X11 screen too. `false`: under Wayland only, where no other program can press the button |
 | `hold_days` | 30 | on a machine with no trash: how long a removed thing waits before it is deleted (never under 1) |
 | `model_idle_days` | 30 | how long a downloaded model is kept after it was downloaded or last known to be read |
 | `min_process_hours` | 24 | how long a forgotten process must have run |
@@ -791,7 +792,9 @@ and for the page outside a terminal, macOS shows a system alert. Linux shows a d
 
 What this doesn't stop: on X11 any program of the same user can press a button in another
 program's window, so an agent that set out to answer for the person could, as one that
-fakes a terminal can. On Wayland it can't. KDE's `kdialog` isn't used: it wasn't tried.
+fakes a terminal can. On Wayland it can't. The owner chose on 2026-12-19 to ask on X11
+all the same, with a way to turn it off: `"dialog_on_x11": false` in the settings shows
+the dialog under Wayland only. KDE's `kdialog` isn't used: it wasn't tried.
 
 ## Restore
 

@@ -179,29 +179,37 @@ const DIALOG: &str = "/usr/bin/zenity";
 
 /// The dialog program, when there is a screen to show it on and the program is the
 /// system's own: a file of root's that nobody else can write.
-fn dialog(program: &Path) -> Option<&Path> {
+///
+/// `any_screen` off: only under Wayland, where no other program can press its button.
+fn dialog(program: &Path, any_screen: bool) -> Option<&Path> {
     use std::os::unix::fs::MetadataExt;
-    let screen = ["WAYLAND_DISPLAY", "DISPLAY"].iter().any(|v| std::env::var_os(v).is_some_and(|s| !s.is_empty()));
+    let set = |v: &str| std::env::var_os(v).is_some_and(|s| !s.is_empty());
+    let screen = set("WAYLAND_DISPLAY") || (any_screen && set("DISPLAY"));
     let m = std::fs::metadata(program).ok()?;
     (screen && m.is_file() && m.uid() == 0 && m.mode() & 0o022 == 0).then_some(program)
 }
 
 /// `alert` can show something here: a desktop is running and has the dialog program.
-pub fn has_alert() -> bool {
-    dialog(Path::new(DIALOG)).is_some()
+pub fn has_alert(any_screen: bool) -> bool {
+    dialog(Path::new(DIALOG), any_screen).is_some()
 }
 
 /// A dialog with two buttons; true only when the person pressed `yes`. Return and Escape
 /// answer no, and so does a dialog nobody answered in ten minutes or that couldn't be shown.
-pub fn alert(title: &str, text: &str, no: &str, yes: &str) -> bool {
-    let Some(program) = dialog(Path::new(DIALOG)) else { return false };
-    asked(program, title, text, no, yes)
+pub fn alert(any_screen: bool, title: &str, text: &str, no: &str, yes: &str) -> bool {
+    let Some(program) = dialog(Path::new(DIALOG), any_screen) else { return false };
+    asked(program, any_screen, title, text, no, yes)
 }
 
 /// The words go in as one argument each, after their option's name, and are shown as they
 /// are: no markup is read from them.
-fn asked(program: &Path, title: &str, text: &str, no: &str, yes: &str) -> bool {
-    let out = std::process::Command::new(program)
+fn asked(program: &Path, any_screen: bool, title: &str, text: &str, no: &str, yes: &str) -> bool {
+    let mut ask = std::process::Command::new(program);
+    if !any_screen {
+        // Whatever the environment says, not through X11.
+        ask.env("GDK_BACKEND", "wayland");
+    }
+    let out = ask
         // Only options every version has: one it doesn't know ends it, which is a no.
         .args(["--question", "--no-markup", "--default-cancel", "--width=560", "--timeout=600"])
         .args([format!("--title={title}"), format!("--text={text}"), format!("--ok-label={yes}"), format!("--cancel-label={no}")])
@@ -297,15 +305,15 @@ mod tests {
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
             p
         };
-        assert!(asked(&program("0"), "Remove?", "a\n--ok-label=x; $(touch /nowhere)", "Keep", "Remove"));
+        assert!(asked(&program("0"), true, "Remove?", "a\n--ok-label=x; $(touch /nowhere)", "Keep", "Remove"));
         let args = std::fs::read_to_string(t.path().join("says-0.args")).unwrap();
         assert!(args.contains("--default-cancel") && args.contains("--no-markup") && args.contains("--text=a\n--ok-label=x; $(touch /nowhere)\n"), "{args}");
         for code in ["1", "5", "255"] {
-            assert!(!asked(&program(code), "Remove?", "a", "Keep", "Remove"), "{code}");
+            assert!(!asked(&program(code), true, "Remove?", "a", "Keep", "Remove"), "{code}");
         }
-        assert!(!asked(&t.path().join("not-there"), "Remove?", "a", "Keep", "Remove"));
+        assert!(!asked(&t.path().join("not-there"), true, "Remove?", "a", "Keep", "Remove"));
         // A program the user could have written isn't asked at all, screen or no screen.
-        assert_eq!(dialog(&program("0")), None);
+        assert_eq!(dialog(&program("0"), true), None);
     }
 
     #[test]

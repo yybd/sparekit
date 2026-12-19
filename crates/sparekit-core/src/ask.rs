@@ -512,13 +512,20 @@ fn item_row(w: &Words, i: &Resource) -> Row {
 /// Can this process put a question on the user's screen? Not over SSH, and not where the
 /// system has no screen or nothing to ask with.
 pub fn can_ask_system() -> bool {
-    crate::platform::has_alert() && std::env::var_os("SSH_CONNECTION").is_none() && std::env::var_os("SSH_TTY").is_none()
+    crate::platform::has_alert(any_screen()) && std::env::var_os("SSH_CONNECTION").is_none() && std::env::var_os("SSH_TTY").is_none()
+}
+
+/// Whether a dialog may be shown on a screen where another program could answer it (X11):
+/// the settings say, and a file that can't be read says no.
+fn any_screen() -> bool {
+    let cfg = Config::from_env();
+    cfg.dialog_on_x11 && cfg.settings_error.is_none()
 }
 
 /// Ask a plain question in the system's dialog. None when nothing here can ask; true only
 /// when the person pressed `yes`.
 pub fn system_question(title: &str, text: &str, no: &str, yes: &str) -> Option<bool> {
-    can_ask_system().then(|| crate::platform::alert(title, text, no, yes))
+    can_ask_system().then(|| crate::platform::alert(any_screen(), title, text, no, yes))
 }
 
 /// How much of the list one alert holds: it doesn't scroll.
@@ -537,7 +544,7 @@ pub fn system_dialog(q: &Question) -> bool {
     if all.len() > ALERT_ITEMS {
         text.push_str(&format!("\n\n+ {}", all.len() - ALERT_ITEMS));
     }
-    crate::platform::alert(&q.title, &text, q.no, q.yes)
+    crate::platform::alert(any_screen(), &q.title, &text, q.no, q.yes)
 }
 
 #[cfg(test)]
