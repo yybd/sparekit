@@ -166,12 +166,13 @@ root it is given, so its tests run on a made-up `/proc` in a temp dir, on any sy
 From the command line and through an agent, Linux is as macOS: the same commands, rules,
 reasons, log and restore. What is missing, in the order it is being built:
 
-1. **The app.** The page is served on Linux by `sparekit serve`, and was tried in a
-   browser against a real machine: it names the holding folder where there is no trash,
-   `/proc` and systemd where macOS has `lsof` and `launchctl`, and the system by its name.
-   It shows commands to copy, because nothing there can ask the person (see 2). The app is
-   Tauri, which builds for Linux: its menu bar item becomes a tray icon, and it is packed
-   as `.deb` and AppImage. With it comes the scan on a timer.
+1. **The app, on a real desktop.** The page is served on Linux by `sparekit serve`, and
+   was tried in a browser against a real machine: it names the holding folder where there
+   is no trash, `/proc` and systemd where macOS has `lsof` and `launchctl`, and the system
+   by its name. The app is the same code as on macOS (a window on that page, a tray icon,
+   the scans on a timer) and asks through the dialog of 2. The release workflow builds it
+   and packs it as `sparekit-app_*.deb`; *check*: it wasn't run yet, on any desktop. No
+   AppImage.
 2. **Asking under KDE.** An agent's removal through MCP opens a `zenity` dialog where
    there is a screen ([design.md](design.md#asking-on-linux)); tried on a made-up screen:
    Return and Escape answer no, only the button removes, no screen refuses. `kdialog` isn't
