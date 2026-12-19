@@ -115,14 +115,39 @@ machine, whether sparekit's MCP server is connected to it, and how to connect it
 
 ## The platform
 
-Every question asked of the system (`ps`, `lsof`, `plutil`, `tmutil`, the alert, free
-space, the machine's id, a process's memory, a file's numbers, what a folder holds) is in
-`platform/`: `unix.rs` for what macOS and Linux answer the same way, `macos.rs` and
-`macos_files.rs` for the rest. No other file names a system, calls one or runs one of its
-programs, and a test fails when one does. A tool that belongs to someone else (`git`,
-`xcrun simctl`, `rustup`) is run by the code that knows it. A second system answers the
-same questions in its own file, and the compiler lists what it hasn't answered:
-[systems.md](systems.md).
+Every question asked of the system (processes, open files, free space, the machine's id,
+a process's memory, a file's numbers, what a folder holds, the alert) is in `platform/`.
+No other file names a system, calls one or runs one of its programs, and a test fails
+when one does (`the_system_is_asked_from_one_place`). The folder answers; it decides
+nothing.
+
+| File | Holds |
+|---|---|
+| `mod.rs` | the table of questions, the types every system answers with, the test |
+| `unix.rs` | what macOS and Linux answer the same way |
+| `macos.rs`, `macos_files.rs` | the rest, as macOS answers it |
+| `linux.rs` | the rest, as Linux answers it |
+| `procfs.rs` | reading a folder shaped like `/proc`; it is given the folder, so its tests run on every system |
+
+**The format: one question, one answer for each system.** Every system gives the same
+functions and constants, by the same names; the core calls `platform::processes()` and
+doesn't know which system it is on. The table of them is at the top of `platform/mod.rs`.
+Three things run through it:
+
+- **Places by token.** The core writes `{caches}/pip`, and `place` says where that is:
+  `~/Library/Caches/pip` on macOS, `~/.cache/pip` on Linux. The tokens are `{app}`,
+  `{caches}` and `{data}`. Places only one system has (Xcode, the trash) come from
+  `places`.
+- **"None" is an answer.** `list_in_full` gives none on Linux, and the core reads file by
+  file. `trash` is none on a machine with no trash, and the holding folder takes its place.
+- **Opening by steps.** `can_change` closes a whole system, and `ONLY_KINDS` opens one
+  kind at a time: a kind that isn't open is shown with the reason `not_here`.
+
+A tool that belongs to someone else (`git`, `xcrun simctl`, `rustup`) is not the system:
+it is run by the code that knows it. What is the same on every system (`sqlite.rs`,
+`held.rs`) is outside the folder. A new system is one file here, three lines in `mod.rs`,
+and an answer to each question; the compiler lists what it hasn't answered. The plan for
+each is in [systems.md](systems.md).
 
 ## The evidence set
 

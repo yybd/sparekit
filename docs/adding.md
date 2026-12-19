@@ -175,6 +175,17 @@ texts take its `name`.
 A holder with a list passes `a_list_that_is_not_there_is_absent_and_one_that_is_broken_is_unreadable`:
 add it there. Then `cargo test --workspace`, and a real `sparekit scan`.
 
+## Taking one out
+
+- **Without code**: `skip` in the settings leaves parts of the scan out (`devices`,
+  `caches`, `ai`, `processes`), and so do the `--no-…` flags of `scan`.
+- **In code**: delete its line from `provider::ALL` or `holders::ALL`. The file stands by
+  itself, and the tests say what still names it.
+
+Nothing is loaded while sparekit runs: a provider or a holder is compiled in. Code from
+outside, in a program that deletes files, is a risk sparekit doesn't take. The one way in
+with no code is a claim.
+
 ## Checklist
 
 | | Resource provider | Resource holder |

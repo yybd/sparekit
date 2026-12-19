@@ -161,6 +161,29 @@ The suite builds its cases with `touch`, `cp` and `sleep`, which Linux has. Two 
 APFS clones and stay macOS only. What is new: `platform/linux.rs` reads `/proc` through a
 root it is given, so its tests run on a made-up `/proc` in a temp dir, on any system.
 
+## What macOS has and Linux doesn't yet
+
+From the command line and through an agent, Linux is as macOS: the same commands, rules,
+reasons, log and restore. What is missing, in the order it is being built:
+
+1. **The page and the app.** `sparekit serve` runs on Linux; the page wasn't tried in a
+   browser there, and parts of it are macOS's (the button that opens the Trash, the count
+   of what is in it, texts that say `lsof`). The app is Tauri, which builds for Linux: its
+   menu bar item becomes a tray icon, and it is packed as `.deb` and AppImage. With it
+   comes the scan on a timer.
+2. **A window that asks.** On macOS an agent's removal through MCP opens a system alert
+   for the person. On Linux there is none, so an agent can scan and explain and can't
+   remove. `zenity` or `kdialog` where there is a screen; refusal where there isn't.
+3. **A developer's machine.** The machine it was tried on is a file server. Not seen on a
+   desktop with real repos and an agent installed: removing a worktree and stopping a
+   process, the desktop's trash in its file manager, where Claude Code, Codex and Cursor
+   keep their data on Linux, tools' versions and AI models.
+4. **The holding folder's own controls**: `hold_days` on the page's settings, and a
+   command that shows what is held, says when it goes, and empties it.
+5. **Installing**: a package for a package manager, and how to connect the MCP server to
+   agents on Linux.
+6. **The other nine languages** still say `lsof` in the page's texts.
+
 ## What it is built and tried on
 
 1. A Linux container on the developer's Mac, for every change: compile and the whole suite.
