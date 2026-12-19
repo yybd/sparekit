@@ -91,8 +91,8 @@ pub fn discover(cfg: &Config, now: u64, sources: &mut Vec<Source>) -> Vec<(Resou
     if !models.is_empty() {
         let open = if cfg.check_processes { open_files() } else { Ok(vec![]) };
         sources.push(match open {
-            Ok(_) => Source::new("ai", "ai-model", "s_openFiles", &[], "Model files open in a program (lsof): checked".into()),
-            Err(_) => Source::new("ai", "ai-model", "s_openFilesFail", &[], "Model files open in a program (lsof): couldn't run".into()),
+            Ok(_) => Source::new("ai", "ai-model", "s_openFiles", &[], format!("Model files open in a program ({}): checked", crate::platform::LISTS_OPEN)),
+            Err(_) => Source::new("ai", "ai-model", "s_openFilesFail", &[], format!("Model files open in a program ({}): couldn't run", crate::platform::LISTS_OPEN)),
         });
         for mut it in models {
             judge(cfg, now, &open, &mut it);

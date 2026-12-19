@@ -233,6 +233,9 @@ pub const APP_FOLDERS: &[&str] = &["/Applications"];
 pub fn trashed(_from: &Path, _to: &Path) {}
 pub fn untrashed(_to: &Path) {}
 
+/// What lists the files and folders processes have open: named where a scan says what it read.
+pub const LISTS_OPEN: &str = "lsof";
+
 /// Empty: every kind is removed here.
 pub const ONLY_KINDS: &[&str] = &[];
 
@@ -349,6 +352,7 @@ pub fn places(home: &Path) -> super::Places {
         .map(|(n, p)| (n.to_string(), home.join(p)))
         .collect(),
         cache_dirs: vec![
+            ("Yarn", "{caches}/Yarn", "yarn cache clean"),
             ("CocoaPods", "{caches}/CocoaPods", "pod cache clean --all"),
             ("SwiftPM", "{caches}/org.swift.swiftpm", "swift package purge-cache"),
             ("Xcode Previews simulators", "{data}/Developer/Xcode/UserData/Previews", "xcrun simctl --set previews delete all"),

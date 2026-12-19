@@ -14,6 +14,9 @@ pub fn can_change() -> Result<(), String> {
     Ok(())
 }
 
+/// What lists the files and folders processes have open: named where a scan says what it read.
+pub const LISTS_OPEN: &str = "/proc";
+
 /// Empty: every kind is removed here, as on macOS (the owner's word, 2026-12-19).
 pub const ONLY_KINDS: &[&str] = &[];
 
@@ -190,8 +193,23 @@ pub fn temp() -> PathBuf {
 
 /// A place under the home folder. `{app}` is where programs keep their data, `{caches}`
 /// what they can make again, `{data}` what tools put beside those.
+/// Each is where the user's `XDG_…_HOME` says, when that is a whole path.
 pub fn place(home: &Path, p: &str) -> PathBuf {
-    home.join(p.replacen("{app}", ".config", 1).replacen("{caches}", ".cache", 1).replacen("{data}", ".local/share", 1))
+    for (token, var, usual) in [("{app}", "XDG_CONFIG_HOME", ".config"), ("{caches}", "XDG_CACHE_HOME", ".cache"), ("{data}", "XDG_DATA_HOME", ".local/share")] {
+        if let Some(rest) = p.strip_prefix(token) {
+            return placed(home, std::env::var_os(var).map(PathBuf::from), usual, rest);
+        }
+    }
+    home.join(p)
+}
+
+/// `rest` under the folder the user set, or under the usual one in the home folder.
+fn placed(home: &Path, set: Option<PathBuf>, usual: &str, rest: &str) -> PathBuf {
+    let base = set.filter(|d| d.is_absolute()).unwrap_or_else(|| home.join(usual));
+    match rest.trim_start_matches('/') {
+        "" => base,
+        rest => base.join(rest),
+    }
 }
 
 pub fn places(home: &Path) -> Places {
@@ -203,7 +221,7 @@ pub fn places(home: &Path) -> Places {
         ios_backups: None,
         simctl: None,
         vm_dirs: vec![("libvirt".into(), home.join(".local/share/libvirt/images"))],
-        cache_dirs: vec![],
+        cache_dirs: vec![("Yarn", "{caches}/yarn", "yarn cache clean")],
         rustup: vec!["/usr/bin/rustup".into(), "/usr/local/bin/rustup".into()],
         work_folders: vec!["Developer", "Projects", "projects", "code", "src"],
     }
@@ -212,6 +230,16 @@ pub fn places(home: &Path) -> Places {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_place_is_where_the_user_set_it_or_the_usual_one() {
+        let home = Path::new("/home/me");
+        assert_eq!(placed(home, None, ".cache", "/pip"), Path::new("/home/me/.cache/pip"));
+        assert_eq!(placed(home, Some("/fast/cache".into()), ".cache", "/pip"), Path::new("/fast/cache/pip"));
+        assert_eq!(placed(home, Some("relative".into()), ".cache", "/pip"), Path::new("/home/me/.cache/pip"), "the rule: only a whole path counts");
+        assert_eq!(placed(home, None, ".config", ""), Path::new("/home/me/.config"));
+        assert_eq!(place(home, ".npm/_cacache"), Path::new("/home/me/.npm/_cacache"));
+    }
 
     #[test]
     fn a_thing_in_the_desktops_trash_has_its_note_and_loses_it_when_it_comes_back() {

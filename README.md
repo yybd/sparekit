@@ -146,6 +146,26 @@ cargo install --path crates/sparekit-mcp
 claude mcp add --scope user sparekit -- ~/.cargo/bin/sparekit-mcp
 ```
 
+### On Linux
+
+The command-line program and the MCP server, as one file each that runs on any
+distribution (x86_64 and arm64; nothing else to install). From a version's
+[release](https://github.com/yybd/sparekit/releases):
+
+```bash
+curl -LO https://github.com/yybd/sparekit/releases/latest/download/sparekit-linux-$(uname -m).tar.gz
+```
+
+```bash
+tar -xzf sparekit-linux-$(uname -m).tar.gz && sudo install sparekit-linux-$(uname -m)/sparekit* /usr/local/bin/
+```
+
+It does there what it does on macOS, without the desktop app and its page: `scan`,
+`remove`, `stop` and `restore` from a terminal, and `run-policy` for a machine nobody sits
+at. A machine with no trash keeps what was removed in a folder of sparekit's own for 30
+days (`hold_days`), then deletes it. What was tried on Linux and what wasn't is in
+[docs/linux.md](docs/linux.md).
+
 With the desktop app, copy the command from its menu bar item instead: it points to the
 server inside the app.
 
@@ -165,7 +185,8 @@ resources), step by step, is in [docs/adding.md](docs/adding.md); the formats ar
 
 State (the last scan, the removal log, the lock, and copies of git-ignored files from
 removed worktrees under `saved/`) lives in
-`~/Library/Application Support/sparekit/`, or wherever `SPAREKIT_STATE_DIR` points.
+`~/Library/Application Support/sparekit/` (on Linux `~/.local/state/sparekit/`), or
+wherever `SPAREKIT_STATE_DIR` points.
 
 ## Setup
 

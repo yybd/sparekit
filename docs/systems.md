@@ -46,7 +46,7 @@ systems.
 | S4 (done) | **SQLite linked in** (`rusqlite`, bundled), in place of the `sqlite3` program: `sqlite.rs`. The tests build their databases the same way. | Neither Linux (*seen*) nor Windows has the program by default. One way to read on all three is one way to test. |
 | S5 | **Words by system.** The scan says which system it ran on; the page picks "Trash" or "Recycle Bin", and hides what a system doesn't have rather than saying it couldn't be read. | |
 | S6 | **A second made-up machine.** `tests/providers.rs` builds one machine laid out as a Mac. It gets a second layout for each system, built from the places table. | The only way to try every provider on a system no one has scanned yet. |
-| S7 | **CI on three systems.** The repo is public, so GitHub's Linux, Windows and macOS runners are free. Every workflow still has `concurrency` and a time limit. | |
+| S7 (Linux and macOS) | **CI on three systems.** The repo is public, so GitHub's Linux, Windows and macOS runners are free. Every workflow still has `concurrency` and a time limit. | |
 
 ## The gate: scan first, remove last
 

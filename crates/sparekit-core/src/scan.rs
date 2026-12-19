@@ -176,8 +176,8 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     }
     sources.extend(ctx.hosts.sources.iter().cloned());
     sources.push(match &ctx.procs {
-        Ok(p) => format!("Processes working inside a folder (lsof): {} checked", p.len()),
-        Err(_) => "Processes working inside a folder (lsof): couldn't run".into(),
+        Ok(p) => format!("Processes working inside a folder ({}): {} checked", crate::platform::LISTS_OPEN, p.len()),
+        Err(_) => format!("Processes working inside a folder ({}): couldn't run", crate::platform::LISTS_OPEN),
     });
     if cfg.recent_days > 0 {
         sources.push(format!(

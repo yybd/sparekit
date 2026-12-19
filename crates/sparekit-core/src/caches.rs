@@ -146,9 +146,9 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     discover: |look| {
         let ctx = Ctx::new(look.cfg, look.now);
         match &ctx.cwd {
-            Ok(p) => look.sources.push(Source::new("caches", "build-dir", "s_lsofBuild", &[("n", p.len().to_string())], format!("Processes working in a repo (lsof): {} checked", p.len()))),
+            Ok(p) => look.sources.push(Source::new("caches", "build-dir", "s_lsofBuild", &[("n", p.len().to_string())], format!("Processes working in a repo ({}): {} checked", crate::platform::LISTS_OPEN, p.len()))),
             Err(e) => {
-                look.sources.push(Source::new("caches", "build-dir", "s_psFail", &[], "Processes working in a repo (lsof): couldn't run".into()));
+                look.sources.push(Source::new("caches", "build-dir", "s_psFail", &[], format!("Processes working in a repo ({}): couldn't run", crate::platform::LISTS_OPEN)));
                 look.notes.push(format!("Couldn't list running processes ({e}), so no build folder is marked removable."));
             }
         }

@@ -176,7 +176,6 @@ impl Config {
                 ("Homebrew", "{caches}/Homebrew", "brew cleanup --prune=all"),
                 ("npm", ".npm/_cacache", "npm cache clean --force"),
                 ("pnpm", "{data}/pnpm/store", "pnpm store prune"),
-                ("Yarn", "{caches}/Yarn", "yarn cache clean"),
                 ("pip", "{caches}/pip", "pip cache purge"),
                 ("uv", ".cache/uv", "uv cache prune"),
                 ("Go modules", "go/pkg/mod", "go clean -modcache"),

@@ -85,11 +85,17 @@ Known to be open, beyond trying it all on a real machine:
   file is here, and that path is what counts (*seen*: a container standing in a repo
   mounted into it kept that repo). A path in the container's own file system stays as it
   was read. Not tried: a container run without root, and one in another machine's VM.
-- **`XDG_CACHE_HOME` and `XDG_CONFIG_HOME`** aren't read: `{caches}` is `~/.cache` and
-  `{app}` is `~/.config`.
-- **Yarn's cache** is `~/.cache/yarn` on Linux, and the shared table looks for
-  `{caches}/Yarn`: it isn't found.
-- **Texts** still say `lsof` and "Trash" (S5).
+- **`XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME`** are read: `{app}`,
+  `{caches}` and `{data}` are where they say, when that is a whole path.
+- **Yarn's cache** is found by its Linux name, `~/.cache/yarn`.
+- **Texts**: what a scan says it read names `/proc`, not `lsof`. The page's own texts
+  still say `lsof`: they are for the app, which isn't on Linux.
+- **Getting it**: a version tag builds one statically linked file for each of x86_64 and
+  arm64 and attaches them to the release (`.github/workflows/release.yml`). The arm64
+  file was built in a container and ran on the real machine, the MCP server too. No
+  version was tagged yet, so there is nothing to download.
+- **CI** runs the suite on Linux x86_64, Linux arm64 and macOS on every push
+  (`.github/workflows/ci.yml`). Written, and not yet run: nothing was pushed.
 
 ## The one that decides safety: who works inside a folder
 

@@ -604,7 +604,7 @@ fn the_scan_says_what_it_looked_at() {
     f.add("x");
     let r = f.scan();
     assert!(r.sources.iter().any(|s| s.contains("Git repos under")), "{:?}", r.sources);
-    assert!(r.sources.iter().any(|s| s.contains("lsof")), "{:?}", r.sources);
+    assert!(r.sources.iter().any(|s| s.contains("Processes working inside a folder")), "{:?}", r.sources);
 }
 
 fn codex_db(dir: &Path, rows: &[(&Path, &str, i64)]) {
