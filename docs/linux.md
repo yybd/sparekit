@@ -166,11 +166,12 @@ root it is given, so its tests run on a made-up `/proc` in a temp dir, on any sy
 From the command line and through an agent, Linux is as macOS: the same commands, rules,
 reasons, log and restore. What is missing, in the order it is being built:
 
-1. **The page and the app.** `sparekit serve` runs on Linux; the page wasn't tried in a
-   browser there, and parts of it are macOS's (the button that opens the Trash, the count
-   of what is in it, texts that say `lsof`). The app is Tauri, which builds for Linux: its
-   menu bar item becomes a tray icon, and it is packed as `.deb` and AppImage. With it
-   comes the scan on a timer.
+1. **The app.** The page is served on Linux by `sparekit serve`, and was tried in a
+   browser against a real machine: it names the holding folder where there is no trash,
+   `/proc` and systemd where macOS has `lsof` and `launchctl`, and the system by its name.
+   It shows commands to copy, because nothing there can ask the person (see 2). The app is
+   Tauri, which builds for Linux: its menu bar item becomes a tray icon, and it is packed
+   as `.deb` and AppImage. With it comes the scan on a timer.
 2. **A window that asks.** On macOS an agent's removal through MCP opens a system alert
    for the person. On Linux there is none, so an agent can scan and explain and can't
    remove. `zenity` or `kdialog` where there is a screen; refusal where there isn't.
@@ -182,7 +183,7 @@ reasons, log and restore. What is missing, in the order it is being built:
    command that shows what is held, says when it goes, and empties it.
 5. **Installing**: a package for a package manager, and how to connect the MCP server to
    agents on Linux.
-6. **The other nine languages** still say `lsof` in the page's texts.
+6. Texts that explain a rule still say "the Trash" on a machine that has none.
 
 ## What it is built and tried on
 

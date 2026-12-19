@@ -389,6 +389,8 @@ fn handle(
                 .ok()
                 .and_then(|r| serde_json::to_value(r).ok())
                 .unwrap_or(Value::Null);
+            let cfg = doer.cfg.current();
+            let bin = bin(&cfg);
             let st = status.lock().unwrap();
             let disk = disk_bytes(&home());
             let body = json!({
@@ -401,7 +403,12 @@ fn handle(
                 "free_bytes": disk.map(|d| d.0),
                 "disk_bytes": disk.map(|d| d.1),
                 "memory": memory_now(),
-                "trash": crate::trash::look(&trash()),
+                "trash": crate::trash::look(&bin.0),
+                // Set on a machine with no trash: what is removed waits in sparekit's own
+                // folder this many days, and is then deleted.
+                "held_days": bin.1.then_some(cfg.hold_days),
+                // What this system is called and asks with, for the texts that name them.
+                "system": {"os": crate::platform::OS, "lists_open": crate::platform::LISTS_OPEN, "services": crate::platform::LISTS_SERVICES},
                 "agents": crate::interfaces::mcp::links(&home(), &mcp_server()),
                 // Whether this page can ask for removals, and where its last request stands.
                 "can_act": doer.key.is_some(),
@@ -425,7 +432,7 @@ fn handle(
         }
         // Shows it in Finder, and nothing else: emptying it is the person's to do.
         ("POST", "/api/open-trash") if marked => {
-            crate::platform::show(&trash());
+            crate::platform::show(&bin(&doer.cfg.current()).0);
             respond(&mut s, "202 Accepted", "application/json", "{}")
         }
         _ => respond(&mut s, "404 Not Found", "text/plain", "not found"),
@@ -469,9 +476,10 @@ fn mail(via: &str) -> serde_json::Value {
     Value::Object(out)
 }
 
-/// The user's trash; no folder at all when the system has none.
-fn trash() -> std::path::PathBuf {
-    crate::platform::places(&home()).trash.unwrap_or_default()
+/// Where removed things wait, and whether that is sparekit's own holding folder: the
+/// user's trash where there is one. No folder at all when the system has neither.
+fn bin(cfg: &Config) -> (std::path::PathBuf, bool) {
+    crate::held::bin(cfg).map(|(d, held)| (d.to_path_buf(), held)).unwrap_or_default()
 }
 
 #[cfg(test)]

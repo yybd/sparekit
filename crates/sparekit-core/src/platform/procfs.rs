@@ -328,8 +328,10 @@ pub fn computer(file: &Path) -> Option<[u8; 16]> {
 /// The system's version, as `os-release` names it.
 pub fn os_version(file: &Path) -> Option<String> {
     let s = text(file.to_path_buf())?;
-    let v = s.lines().find_map(|l| l.strip_prefix("VERSION_ID="))?.trim().trim_matches('"').to_string();
-    (!v.is_empty() && v.len() < 20).then_some(v)
+    let value = |key: &str| s.lines().find_map(|l| l.strip_prefix(key)).map(|v| v.trim().trim_matches('"').to_string()).filter(|v| !v.is_empty() && v.len() < 20);
+    // "debian 12": the number alone says little without whose it is.
+    let v = value("VERSION_ID=")?;
+    Some(value("ID=").map_or(v.clone(), |id| format!("{id} {v}")))
 }
 
 #[cfg(test)]
@@ -494,5 +496,7 @@ mod tests {
         assert_eq!(computer(&id), None);
         fs::write(&os, "NAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\n").unwrap();
         assert_eq!(os_version(&os).as_deref(), Some("24.04"));
+        fs::write(&os, "NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\nVERSION_ID=\"24.04\"\n").unwrap();
+        assert_eq!(os_version(&os).as_deref(), Some("ubuntu 24.04"));
     }
 }

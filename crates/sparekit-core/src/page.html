@@ -234,7 +234,7 @@
     <p class="pressure" id="pressure" hidden></p>
     <section>
       <div class="sect"><h2 data-t="canGo"></h2><div class="by" id="by"></div></div>
-      <p class="sub" data-t="canGoText"></p>
+      <p class="sub" id="canGoText"></p>
       <input type="search" class="find" id="find_space" dir="auto" autocomplete="off" spellcheck="false">
       <div id="said_space"></div>
       <div id="groups"></div>
@@ -369,7 +369,9 @@ function few(s) {
 function fill(s, args) { return few(s.replace(/\{(\w+)\}/g, (m, k) => args[k] == null ? m : iso(String(args[k])))); }
 function t(key, args) {
   const s = (T[lang] && T[lang][key]) ?? T.en[key] ?? key;
-  return args ? fill(s, args) : s;
+  // {how}: what lists open files on this system (lsof, /proc), wherever a text names it.
+  const sys = (data && data.system) || {};
+  return fill(s, { how: sys.lists_open || "lsof", os: sys.os || "macOS", svc: sys.services || "launchctl", ...args });
 }
 // What the program answers in English when something didn't go, in the page's language.
 const SAID = [
@@ -576,7 +578,7 @@ const tickedAll = proc => (proc ? stoppable(data.report) : things(data.report)).
 function price(x) {
   if (isWt(x)) return t(x.ignored_other.length ? "price_wtCopies" : "price_wt", { n: x.ignored_other.length });
   if (isProc(x)) return t("price_proc");
-  if (x.method === "trash") return t(losesMine(x) ? "price_trashOnly" : "price_trash");
+  if (x.method === "trash") return t((data.held_days ? "price_held" : "price_trash") + (losesMine(x) ? "Only" : ""));
   return t(DOWNLOADS.includes(x.kind) ? "price_download" : "price_final");
 }
 function subOf(x, withKind) {
@@ -766,7 +768,7 @@ function renderBar(proc) {
   const size = (proc ? mem : human)(sum(list, bytesOf));
   const trash = sum(list.filter(x => x.method === "trash"), bytesOf);
   const unseen = tickedAll(proc).length - list.length;
-  const note = busy ? t("go_" + says.state, says) : !list.length ? t(proc ? "pickSomeProc" : "pickSome") : trash ? t("trashNote", { size: human(trash) }) : "";
+  const note = busy ? t("go_" + says.state, says) : !list.length ? t(proc ? "pickSomeProc" : "pickSome") : trash ? t(data.held_days ? "heldNote" : "trashNote", { size: human(trash), days: data.held_days }) : "";
   const more = !busy && unseen ? t("findHidden", { n: unseen }) : "";
   const b = el("button", { class: "now", "data-k": "act" }, inApp
     ? t(!list.length ? (proc ? "go_stopNone" : "go_removeNone") : (proc ? (list.every(isSess) ? "go_stopSess" : "go_stop") : "go_remove") + (list.length === 1 ? "One" : ""), { n: list.length, size })
@@ -785,7 +787,7 @@ function renderSaid() {
   let line = "";
   if (says.state === "done") {
     const n = done.length;
-    if (n) line = back ? t("go_back", { n }) : proc ? t("go_stopped", { n }) + (says.freed ? " " + t("go_stoppedRam", { size: mem(says.freed) }) : "") : says.trashed === n ? t("go_allTrashed", { n }) : t("go_removed", { n, size: human(says.freed) }) + (says.trashed ? " " + t("go_trashed", { n: says.trashed }) : "");
+    if (n) line = back ? t("go_back", { n }) : proc ? t("go_stopped", { n }) + (says.freed ? " " + t("go_stoppedRam", { size: mem(says.freed) }) : "") : says.trashed === n ? t(data.held_days ? "go_allHeld" : "go_allTrashed", { n }) : t("go_removed", { n, size: human(says.freed) }) + (says.trashed ? " " + t(data.held_days ? "go_held" : "go_trashed", { n: says.trashed }) : "");
     if (kept.length) line += (line ? " " : "") + t("go_kept", { n: kept.length });
   } else line = t("go_" + says.state, { ...says, why: said(says.why) });
   const x = el("button", { class: "link", "data-k": "hide" }, t("hide"));
@@ -845,9 +847,13 @@ function showFree() {
   const ours = (data.history || []).reduce((n, r) => n + (r.in_trash_bytes || 0), 0);
   const held = seen ? Math.max(tr.bytes, ours) : ours;
   $("trash").hidden = seen && !held && !tr.measuring;
-  $("trashT").replaceChildren(...(held ? [el("b", {}, human(held)), " ", t("trashIn")] : [t(seen ? "trashMeasuring" : "trashUnseen")]));
+  // A machine with no trash: the same line is about sparekit's own holding folder.
+  const days = data.held_days;
+  $("canGoText").textContent = t(days ? "canGoHeld" : "canGoText");
+  $("trashOpen").textContent = t(days ? "heldOpen" : "trashOpen");
+  $("trashT").replaceChildren(...(held ? [el("b", {}, human(held)), " ", t(days ? "heldIn" : "trashIn")] : [t(!seen ? "trashUnseen" : days ? "heldMeasuring" : "trashMeasuring")]));
   $("trashHow").textContent = [
-    t("trashHow"),
+    days ? t("heldHow", { days }) : t("trashHow"),
     held && !seen ? t("trashRest") : "",
     ours ? t(seen && ours < held ? "trashOurs" : "trashAllOurs", { size: human(ours) }) : "",
   ].filter(Boolean).join(" · ");
@@ -1094,7 +1100,7 @@ function renderHistory() {
   b.onclick = () => { histShown += PAGE; render(); };
   $("history").replaceChildren(...(h.length ? [] : [el("p", { class: "empty" }, t("histNone"))]), ...h.slice(0, histShown).map(r => {
     const box = el("div", { class: "receipt" });
-    const freed = r.trashed ? t("histTrash") : r.freed_bytes == null ? t("histNotMeasured") : t("histFreed", { size: human(Math.max(0, r.freed_bytes)) });
+    const freed = r.trashed ? t(data.held_days ? "histHeld" : "histTrash") : r.freed_bytes == null ? t("histNotMeasured") : t("histFreed", { size: human(Math.max(0, r.freed_bytes)) });
     const can = !r.restored_at && r.restorable;
     box.append(el("div", { class: "back" }, el("span", {}, el("b", {}, ltr(r.path ? tilde(r.path) : r.name, ""))), can ? backButton(r) : null),
       el("div", { class: "sub" }, t("kind_" + r.kind), " · ", t("histRemoved", { ago: ago(secs(r.time)) }), " · ", freed));

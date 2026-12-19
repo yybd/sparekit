@@ -56,6 +56,8 @@ pub struct App {
     pub g_now: String,
     pub g_trash: String,
     pub g_trash_note: String,
+    pub g_held: String,
+    pub g_held_note: String,
     pub g_worktrees: String,
     pub l_where: String,
     pub l_quiet: String,

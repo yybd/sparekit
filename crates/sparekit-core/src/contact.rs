@@ -37,12 +37,12 @@ pub fn mailto(topic: Topic, w: &Words, via: &str) -> String {
     format!("mailto:{ADDRESS}?subject={}&body={}", encode(&subject(topic)), encode(&body))
 }
 
-/// "macOS 15.2 · arm64". Read once: it doesn't change while sparekit runs.
+/// "macOS 15.2 · arm64", "Linux debian 12 · aarch64". Read once: it doesn't change while sparekit runs.
 fn system() -> &'static str {
     static S: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     S.get_or_init(|| {
         match crate::platform::os_version() {
-            Some(v) => format!("macOS {v} · {}", std::env::consts::ARCH),
+            Some(v) => format!("{} {v} · {}", crate::platform::OS, std::env::consts::ARCH),
             None => format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH),
         }
     })

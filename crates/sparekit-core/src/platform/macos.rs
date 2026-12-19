@@ -235,6 +235,9 @@ pub fn untrashed(_to: &Path) {}
 
 /// What lists the files and folders processes have open: named where a scan says what it read.
 pub const LISTS_OPEN: &str = "lsof";
+/// This system's name, and what says which programs it keeps running.
+pub const OS: &str = "macOS";
+pub const LISTS_SERVICES: &str = "launchctl";
 
 /// Empty: every kind is removed here.
 pub const ONLY_KINDS: &[&str] = &[];

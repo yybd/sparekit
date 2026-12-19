@@ -400,6 +400,10 @@ fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], 
     let sessions: Vec<Resource> = scan.sessions.to_vec();
     // What can't be taken back comes first.
     let (mut now, mut wts, mut trash, mut ends) = (vec![], vec![], vec![], vec![]);
+    let held_days = ok
+        .iter()
+        .filter_map(|id| scan.items.iter().find(|i| &i.id == id))
+        .find_map(|i| i.facts.iter().find(|f| f.code == "held_note").and_then(|f| f.args.get("days").cloned()));
     for id in ok {
         if let Some(t) = scan.worktrees.iter().find(|t| &t.id == id) {
             total += t.frees_bytes.or(t.size_bytes).unwrap_or(0);
@@ -416,7 +420,11 @@ fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], 
     let groups = [
         Group::new(&w.app.g_now, vec![], now),
         Group::new(&w.app.g_worktrees, vec![], wts),
-        Group::new(&w.app.g_trash, vec![Line::new(w.app.g_trash_note.clone())], trash),
+        match held_days {
+            // A machine with no trash: sparekit holds it, and says for how long.
+            Some(days) => Group::new(&w.app.g_held, vec![Line::new(w.app.g_held_note.replace("{days}", &days))], trash),
+            None => Group::new(&w.app.g_trash, vec![Line::new(w.app.g_trash_note.clone())], trash),
+        },
         Group::new("", vec![Line::of(&w.app.l_closing, w.app.closing.clone())], ends),
     ];
     let size = if stop { human_mem(total) } else { human(total) };

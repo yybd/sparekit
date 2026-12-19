@@ -16,6 +16,9 @@ pub fn can_change() -> Result<(), String> {
 
 /// What lists the files and folders processes have open: named where a scan says what it read.
 pub const LISTS_OPEN: &str = "/proc";
+/// This system's name, and what says which programs it keeps running.
+pub const OS: &str = "Linux";
+pub const LISTS_SERVICES: &str = "systemd";
 
 /// Empty: every kind is removed here, as on macOS (the owner's word, 2026-12-19).
 pub const ONLY_KINDS: &[&str] = &[];

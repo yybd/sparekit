@@ -151,7 +151,7 @@ fn devices(look: &mut crate::provider::Look) -> crate::provider::Found {
     }
     if let Some(d) = &cfg.android_sdk {
         let code = if d.is_dir() { "s_sdk" } else { "s_sdkMissing" };
-        say("android-image", code, &[("path", tilde(d))], format!("Android system images ({}/system-images)", place(d)));
+        say("android-image", code, &[("path", tilde(d))], format!("Android system images ({})", place(&d.join("system-images"))));
     }
     match &ctx.procs {
         Ok(p) => say("android-avd", "s_ps", &[("n", p.len().to_string())], format!("Running processes, for emulators: {} checked", p.len())),
