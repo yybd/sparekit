@@ -718,6 +718,7 @@
     "f_devices_with_apps": "simuladores sobre él con apps instaladas ({n}): {names}",
     "f_not_deletable": "simctl dice que no se puede eliminar (viene con Xcode)",
     "f_no_trash": "no hay carpeta de la Papelera a la que moverlo",
+    "f_not_here": "sparekit aún no elimina ni detiene este tipo en este sistema: solo lo muestra",
     "f_vm_computer_report_only": "sparekit no elimina máquinas virtuales: esta de {tool} es un equipo completo, con su sistema, sus apps y sus archivos",
     "f_vm_computer": "la máquina entera: su sistema, sus apps y todos los archivos que contiene",
     "f_vm_report_only": "sparekit no elimina máquinas virtuales: el disco de {tool} contiene todas las imágenes, contenedores y volúmenes",

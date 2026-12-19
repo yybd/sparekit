@@ -222,6 +222,9 @@ pub fn can_change() -> Result<(), String> {
     Ok(())
 }
 
+/// Empty: every kind is removed here.
+pub const ONLY_KINDS: &[&str] = &[];
+
 /// `alert` can show something here, when a person sits at the screen.
 pub const HAS_ALERT: bool = true;
 

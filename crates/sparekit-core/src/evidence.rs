@@ -252,6 +252,11 @@ pub fn of_item(cfg: &crate::config::Config, it: &crate::model::Resource, open: &
 
 /// The set, and what it allows: an item stays when any question wasn't read or found something.
 pub fn settle_item(cfg: &crate::config::Config, it: &mut crate::model::Resource, open: &Result<Vec<crate::hosts::CwdProc>, String>) {
+    // A kind that wasn't tried on this system yet is shown, and stays.
+    if cfg.closed(&it.kind) && it.method != crate::model::Method::None && !it.blockers.iter().any(|f| f.code == "not_here") {
+        it.blockers.push(Fact::new("not_here", &[]));
+        it.removable = false;
+    }
     it.evidence = of_item(cfg, it, open);
     if it.removable && !allows(&it.evidence) {
         for c in it.evidence.iter().filter(|c| !c.clear() && c.found.is_empty()) {
@@ -295,7 +300,7 @@ mod tests {
             "tree_dirty", "tree_dirty_unknown", "tree_proc", "tree_proc_claude", "tree_proc_desktop", "tree_proc_open", "tree_procs_unknown",
             "unread_sessions", "unread_desktop", "wt_session_unread", "tree_held_desktop", "tree_held_desktop_nodays", "tree_quiet_desktop",
             "tree_held_chat", "tree_held_chat_nodays", "tree_quiet_chat", "unread_chat", "tree_held_recent", "claimed", "unread_claim",
-            "kept_by_you", "tree_locked", "tree_locked_reason", "tree_detached", "tree_no_head", "tree_ignored", "tree_release",
+            "kept_by_you", "not_here", "tree_locked", "tree_locked_reason", "tree_detached", "tree_no_head", "tree_ignored", "tree_release",
             "tree_release_unknown", "wt_ignored_unlisted", "wt_build_unreadable", "wt_nested_repo",
         ];
         for c in codes {

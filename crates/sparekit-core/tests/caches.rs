@@ -805,3 +805,25 @@ fn with_no_trash_a_build_folder_is_held_then_deleted() {
     assert!(!nm.exists() && !matches!(&back, Ok(b) if b.iter().any(|x| x.outcome == "restored")), "nothing comes back");
     assert!(sparekit_core::proof::history(&fx.cfg).is_ok());
 }
+
+/// A system that removes build folders only: one of a repo goes and comes back; a tool's
+/// old version is shown with the reason, and stays.
+#[test]
+fn where_only_build_folders_are_removed_other_kinds_stay() {
+    let mut fx = fx();
+    fx.cfg.only_kinds = vec!["build-dir".into()];
+    let r = fx.repo("old");
+    fx.age_repo(&r);
+    let nm = r.join("node_modules");
+    let s = fx.scan();
+    let it = fx.item(&s, "build-dir", &nm).clone();
+    assert!(it.removable, "{:?}", it.blockers);
+    let rep = remove(&fx.cfg, std::slice::from_ref(&it.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
+    sparekit_core::restore(&fx.cfg, std::slice::from_ref(&it.id), "test").unwrap();
+    assert!(nm.join("pkg/index.js").is_file());
+
+    for i in s.items.iter().filter(|i| i.kind != "build-dir" && i.method.as_str() != "none") {
+        assert!(!i.removable && codes(i).contains(&"not_here"), "{} {}: {:?}", i.kind, i.name, i.blockers);
+    }
+}

@@ -974,3 +974,27 @@ fn an_unread_list_shows_as_unread_in_the_evidence_of_every_worktree() {
         assert_eq!(check(w, "files", "").state, "skipped");
     }
 }
+
+/// On a system where only some kinds are removed, a worktree is shown with the reason,
+/// and stays: also when the scan that offered it was made before.
+#[test]
+fn a_kind_not_tried_on_this_system_is_shown_and_stays() {
+    let mut f = fx();
+    let wt = f.add("feat");
+    commit(&wt, "a.txt", "a\n");
+    git(&f.repo, &["merge", "-q", "--ff-only", "feat"]);
+    let offered = f.scan();
+    let id = find(&offered, &wt).id.clone();
+    assert!(find(&offered, &wt).removable);
+
+    f.cfg.only_kinds = vec!["build-dir".into()];
+    let rep = remove(&f.cfg, std::slice::from_ref(&id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "refused", "{:?}", rep.results[0]);
+    assert!(wt.exists());
+
+    let r = f.scan();
+    let w = find(&r, &wt);
+    assert!(!w.removable);
+    assert!(w.blockers.iter().any(|b| b.code == "not_here"), "{:?}", w.blockers);
+    assert_eq!(r.totals.removable_count, 0);
+}

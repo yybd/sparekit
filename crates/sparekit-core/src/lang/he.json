@@ -718,6 +718,7 @@
     "f_devices_with_apps": "ב-{n} סימולטורים שמשתמשים בו מותקנות אפליקציות: {names}",
     "f_not_deletable": "simctl אומר שאי אפשר למחוק אותו (הוא מגיע עם Xcode)",
     "f_no_trash": "אין תיקיית פח להעביר אליה",
+    "f_not_here": "sparekit עדיין לא מסיר ולא עוצר סוג כזה במערכת הזו: הוא רק מציג אותו",
     "f_vm_computer_report_only": "sparekit לא מסיר מכונות וירטואליות: זו של {tool} היא מחשב שלם, עם המערכת, האפליקציות והקבצים שלו",
     "f_vm_computer": "המכונה כולה: המערכת, האפליקציות וכל קובץ שבה",
     "f_vm_report_only": "sparekit לא מסיר מכונות וירטואליות: הדיסק של {tool} מחזיק כל image, container ו-volume",

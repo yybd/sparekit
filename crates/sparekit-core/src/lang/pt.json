@@ -718,6 +718,7 @@
     "f_devices_with_apps": "simuladores nele com apps instalados ({n}): {names}",
     "f_not_deletable": "o simctl diz que não pode ser apagado (vem com o Xcode)",
     "f_no_trash": "não há pasta do Lixo para onde movê-lo",
+    "f_not_here": "o sparekit ainda não remove nem para este tipo neste sistema: só o mostra",
     "f_vm_computer_report_only": "o sparekit não remove máquinas virtuais: esta do {tool} é um computador inteiro, com o sistema, os apps e os arquivos dele",
     "f_vm_computer": "a máquina inteira: o sistema, os apps e todos os arquivos dentro dela",
     "f_vm_report_only": "o sparekit não remove máquinas virtuais: o disco do {tool} guarda todas as imagens, contêineres e volumes",

@@ -27,7 +27,7 @@
 //! | A path's one form; is a path inside a folder | `one_form`, `inside` |
 //! | Where sparekit keeps its files | `state_dir` |
 //! | Where this system keeps things: a path with `{app}`, `{caches}` or `{data}`; and the places only it has | `place`, `places`, `temp` |
-//! | May sparekit remove, stop and bring back here, or only look | `can_change` |
+//! | May sparekit remove, stop and bring back here, or only look | `can_change`, `ONLY_KINDS` |
 //! | Ask the person; show a folder | `HAS_ALERT`, `alert`, `show` |
 //! | A value of a property list; local snapshots | `plist`, `local_snapshots` |
 

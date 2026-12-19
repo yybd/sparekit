@@ -3,10 +3,11 @@
 The plan and its order are in [systems.md](systems.md). This is Linux's table: each
 question `platform` asks, and its answer.
 
-**It scans on Linux: in a container, and on one real machine.** `platform/procfs.rs` reads
-`/proc` and has tests on a made-up `/proc`; `platform/linux.rs` answers the rest. On a real
-Linux machine sparekit refuses to remove, stop, restore or run a policy
-(`Config::only_looks`, from `platform::can_change`): it only scans. *seen* was looked at in
+**On Linux sparekit scans, and removes one kind: a repo's build folders.** That is
+`platform::ONLY_KINDS`. Every other kind (worktrees, processes, sessions, tools' versions,
+models) is shown with the reason `not_here`, and stays: `remove` and `stop` refuse it, also
+when an older scan offered it. `platform/procfs.rs` reads `/proc` and has tests on a made-up
+`/proc`; `platform/linux.rs` answers the rest. *seen* was looked at on a real machine or in
 a container; *check* is an assumption.
 
 Shared with macOS in `platform/unix.rs`: a file's numbers (`meta`), `symlink`, `private`,
@@ -49,7 +50,18 @@ program built in that container:
 - Three processes in Docker containers stand, as the host reads them, in `/config`, `/`
   and `/app`: paths of the container's own view (*seen*).
 
-## Before anything is removed or stopped on Linux
+Removal, on the same machine, of made-up repos in a folder of their own. A removal from
+the command line needs a person at a terminal, so it ran as a server would: by a policy.
+
+- Of three old repos, the policy removed the build folder of the one nobody stood in. The
+  one a process stood in stayed, and so did the one a Docker container stood in through
+  a mount.
+- The folder went to the holding folder, readable by its owner only; git saw the repo as
+  before; `restore` put it back, to the byte.
+- Removed again and made to look 31 days old: a scan left it, and the next policy run
+  deleted it, wrote that in the log, and the disk got those 30 MB back.
+
+## Before anything more is removed or stopped on Linux
 
 Known to be open, beyond trying it all on a real machine:
 
@@ -59,9 +71,11 @@ Known to be open, beyond trying it all on a real machine:
   Linux until this is two readings a moment apart.
 - **Which programs are the system's own.** `procs.rs` tells them by macOS's folders
   (`/Applications`, `/System`, `/Library`). Linux's are not listed.
-- **A process in a container** shows a path in the container's own view (*seen*). One
-  that works in a repo of the host's, mounted into it, isn't seen as working there: the
-  mounts of its namespace have to be read before a removal may rely on this.
+- **A process in a container** names files as the container sees them. Answered: for a
+  process in another mount namespace, its `mountinfo` and this machine's say where the
+  file is here, and that path is what counts (*seen*: a container standing in a repo
+  mounted into it kept that repo). A path in the container's own file system stays as it
+  was read. Not tried: a container run without root, and one in another machine's VM.
 - **`XDG_CACHE_HOME` and `XDG_CONFIG_HOME`** aren't read: `{caches}` is `~/.cache` and
   `{app}` is `~/.config`.
 - **Yarn's cache** is `~/.cache/yarn` on Linux, and the shared table looks for
@@ -77,8 +91,8 @@ default (*seen*).
 - A process of another user can't be read without root. It is counted, and reported as
   not read, as `lsof` does on macOS. On a machine where `/proc` hides other users'
   processes (`hidepid`), they aren't even counted: the scan says it saw only its own user's.
-- A process inside a container shows a path in the container's own view. *check* what
-  `/proc/<pid>/cwd` reads as from outside, and whether `/proc/<pid>/root` is needed.
+- A process inside a container shows a path in the container's own view: `procfs` turns
+  it into this machine's by the two `mountinfo` files (`host_path`).
 - The rule stays: if `/proc` can't be read, nothing is removable.
 
 ## The answers

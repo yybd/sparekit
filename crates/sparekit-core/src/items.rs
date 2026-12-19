@@ -730,6 +730,7 @@ pub fn fact_en(x: &Fact) -> String {
         "devices_with_apps" => format!("simulators on it have apps installed: {}", a("names")),
         "not_deletable" => "simctl says it can't be deleted (it comes with Xcode)".into(),
         "no_trash" => "there is no Trash folder to move it to".into(),
+        "not_here" => "sparekit doesn't remove or stop this kind on this system yet: it only shows it".into(),
         "downloaded_only" => "nothing of yours: only downloaded files".into(),
         "frees_nothing" => "removing it frees nothing: all of it is shared with files that stay (hard links or clones)".into(),
         "frees_little" => format!("removing it frees only {}: the rest is shared with files that stay", a("bytes")),

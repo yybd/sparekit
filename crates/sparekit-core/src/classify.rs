@@ -263,6 +263,9 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     if let Some(k) = crate::settings::kept(ctx.cfg, p) {
         unchecked.push(crate::model::Fact::new("kept_by_you", &[("path", crate::util::tilde(k))]));
     }
+    if ctx.cfg.closed("worktree") {
+        unchecked.push(crate::model::Fact::new("not_here", &[]));
+    }
     unchecked.extend(ctx.claims.on(p));
     // A build folder is named for what a tool puts in it, and may hold a key or a `.env`
     // someone put there. Reading them all is slow: only when nothing else keeps the worktree.

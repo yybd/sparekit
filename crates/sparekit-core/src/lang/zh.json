@@ -718,6 +718,7 @@
     "f_devices_with_apps": "其上有 {n} 个模拟器装有 App：{names}",
     "f_not_deletable": "simctl 表示它无法删除（它随 Xcode 一起提供）",
     "f_no_trash": "没有可以移入的废纸篓文件夹",
+    "f_not_here": "在此系统上，sparekit 尚不移除或停止这一类：仅显示",
     "f_vm_computer_report_only": "sparekit 不会移除虚拟机：这台 {tool} 虚拟机是一整台电脑，有它的系统、App 和文件",
     "f_vm_computer": "整台机器：它的系统、它的 App 和其中的每一个文件",
     "f_vm_report_only": "sparekit 不会移除虚拟机：{tool} 的磁盘里装着每一个映像、容器和卷",

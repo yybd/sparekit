@@ -91,13 +91,29 @@ const SYSTEM: &[&str] = &["/usr/lib/", "/usr/lib64/", "/lib/", "/lib64/", "/dev/
 /// the caller must then treat every folder as possibly in use.
 pub fn open_files(root: &Path, only_cwd: bool) -> Result<Vec<Open>, String> {
     let (mut out, mut read) = (vec![], 0);
+    let mine = fs::read_link(root.join("self/ns/mnt")).ok();
+    let mut ours: Option<Vec<Mount>> = None;
     for pid in pids(root)? {
         let dir = root.join(pid.to_string());
         let Ok(cwd) = fs::read_link(dir.join("cwd")) else { continue };
         read += 1;
         let command = stat(root, pid).map(|s| s.0).unwrap_or_default();
+        // A process in a container names files as the container sees them. Where the file
+        // is one of this machine's, mounted into it, its path here is what counts.
+        let theirs = match (&mine, fs::read_link(dir.join("ns/mnt")).ok()) {
+            (Some(a), Some(b)) if *a != b => Some(mounts(&dir.join("mountinfo"))),
+            _ => None,
+        };
+        if theirs.is_some() && ours.is_none() {
+            ours = Some(mounts(&root.join("self/mountinfo")));
+        }
+        let here = |path: PathBuf| match (&theirs, &ours) {
+            (Some(t), Some(o)) => path.to_str().and_then(|p| host_path(t, o, p)).unwrap_or(path),
+            _ => path,
+        };
         let mut seen = HashSet::new();
         let mut add = |path: PathBuf, fd: &str| {
+            let path = here(path);
             let s = path.to_string_lossy();
             // A file that was deleted while open is no one's folder any more.
             if !s.starts_with('/') || s.ends_with(" (deleted)") || (fd != "cwd" && SYSTEM.iter().any(|d| s.starts_with(d))) {
@@ -130,6 +146,46 @@ pub fn open_files(root: &Path, only_cwd: bool) -> Result<Vec<Open>, String> {
         return Err(format!("no process's working folder could be read under {}", root.display()));
     }
     Ok(out)
+}
+
+/// One line of a `mountinfo`: a part of a file system (`root`, a path inside the one on
+/// device `dev`) shown at `point`.
+pub(crate) struct Mount {
+    dev: String,
+    root: String,
+    point: String,
+}
+
+fn mounts(file: &Path) -> Vec<Mount> {
+    // A space in a path is written `\040`, and so are a tab, a newline and a backslash.
+    let plain = |s: &str| s.replace("\\040", " ").replace("\\011", "\t").replace("\\012", "\n").replace("\\134", "\\");
+    text(file.to_path_buf())
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let mut f = l.split(' ').skip(2);
+            Some(Mount { dev: f.next()?.to_string(), root: plain(f.next()?), point: plain(f.next()?) })
+        })
+        .collect()
+}
+
+/// `path` cut of the folder `dir` it is in: "" for the folder itself, "/x" below it.
+fn below<'a>(path: &'a str, dir: &str) -> Option<&'a str> {
+    let rest = path.strip_prefix(dir.trim_end_matches('/'))?;
+    (rest.is_empty() || rest.starts_with('/')).then_some(rest)
+}
+
+/// Where a path of another mount namespace is on this machine: by the mount it is under
+/// there, and a mount of the same device here that shows that part. None when it is in a
+/// file system this machine doesn't show, such as the container's own.
+fn host_path(theirs: &[Mount], ours: &[Mount], path: &str) -> Option<PathBuf> {
+    // The mount it is under: the longest point, and of two on one point the later, which
+    // covers the earlier.
+    let (m, rest) = theirs.iter().rev().filter_map(|m| Some((m, below(path, &m.point)?))).max_by_key(|(m, _)| m.point.trim_end_matches('/').len())?;
+    let inside = format!("{}{rest}", m.root.trim_end_matches('/'));
+    let (o, rest) = ours.iter().rev().filter(|o| o.dev == m.dev).filter_map(|o| Some((o, below(&inside, &o.root)?))).max_by_key(|(o, _)| o.root.trim_end_matches('/').len())?;
+    let at = format!("{}{rest}", o.point.trim_end_matches('/'));
+    Some(PathBuf::from(if at.is_empty() { "/".to_string() } else { at }))
 }
 
 /// An address as `/proc/net/tcp` writes it: the bytes in hex, each four in the machine's
@@ -251,6 +307,25 @@ pub fn os_version(file: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_in_a_container_is_found_on_this_machine() {
+        let m = |dev: &str, root: &str, point: &str| Mount { dev: dev.into(), root: root.into(), point: point.into() };
+        let ours = [m("8:2", "/", "/"), m("8:17", "/", "/srv/data"), m("0:30", "/", "/proc")];
+        let theirs = [m("0:99", "/", "/"), m("8:2", "/home/me/repo", "/app"), m("8:17", "/music", "/app/music"), m("8:2", "/etc/hosts", "/etc/hosts")];
+        let at = |p: &str| host_path(&theirs, &ours, p).map(|p| p.to_string_lossy().into_owned());
+        assert_eq!(at("/app").as_deref(), Some("/home/me/repo"));
+        assert_eq!(at("/app/node_modules/x").as_deref(), Some("/home/me/repo/node_modules/x"));
+        assert_eq!(at("/app/music/a b").as_deref(), Some("/srv/data/music/a b"), "the mount nearest the file");
+        assert_eq!(at("/etc/hosts").as_deref(), Some("/etc/hosts"));
+        assert_eq!(at("/application"), None, "a name that only begins the same is the container's own");
+        assert_eq!(at("/config"), None, "the container's own file system isn't on this machine");
+        // A part of a disk this machine shows only from a folder down.
+        let ours = [m("8:17", "/shared", "/mnt/shared")];
+        let theirs = [m("8:17", "/shared/code", "/work"), m("8:17", "/private", "/p")];
+        assert_eq!(host_path(&theirs, &ours, "/work/a").unwrap(), PathBuf::from("/mnt/shared/code/a"));
+        assert_eq!(host_path(&theirs, &ours, "/p/a"), None);
+    }
     use std::os::unix::fs::symlink;
 
     /// A made-up `/proc`: a shell, a dev server it started in a repo, and a process of

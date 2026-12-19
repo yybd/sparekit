@@ -126,7 +126,7 @@ pub const ENGINE_ASKS: &[&str] = &["use", "keep", "claims", "worth"];
 /// The facts the engine answers its own questions with, for every provider.
 pub const ENGINE_ANSWERS: &[(&str, &[&str])] = &[
     ("use", &["files_open", "open_unknown"]),
-    ("keep", &["kept_by_you"]),
+    ("keep", &["kept_by_you", "not_here"]),
     ("claims", &["claimed", "unread_claim"]),
     ("worth", &["frees_little", "frees_nothing", "other_disk", "no_trash"]),
 ];

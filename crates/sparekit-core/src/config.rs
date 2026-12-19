@@ -111,6 +111,8 @@ pub struct Config {
     /// Why sparekit only looks on this machine, and removes, stops and brings back nothing:
     /// its system is one it wasn't tried on yet. None where everything is allowed.
     pub only_looks: Option<String>,
+    /// The kinds this system's sparekit removes or stops. Empty: all of them.
+    pub only_kinds: Vec<String>,
     /// Made by `from_env`: a long-running program reads the settings again with `current`.
     pub live: bool,
 }
@@ -244,6 +246,7 @@ impl Config {
             rules: vec![],
             settings_error: None,
             only_looks: crate::platform::can_change().err(),
+            only_kinds: crate::platform::ONLY_KINDS.iter().map(|k| k.to_string()).collect(),
             live: true,
         };
         crate::settings::apply(&mut cfg, &home);
@@ -304,6 +307,7 @@ impl Config {
             rules: vec![],
             settings_error: None,
             only_looks: None,
+            only_kinds: vec![],
             live: false,
         }
     }
@@ -327,7 +331,12 @@ impl Config {
         Self::from_env().scan_roots()
     }
 
-    /// The roots from the settings, else the common code folders that exist.
+    /// Whether things of `kind` only show on this system: removing or stopping them wasn't
+    /// tried here yet.
+    pub fn closed(&self, kind: &str) -> bool {
+        !self.only_kinds.is_empty() && !self.only_kinds.iter().any(|k| k == kind)
+    }
+
     /// Err on a machine where sparekit only looks.
     pub fn can_change(&self) -> Result<(), String> {
         self.only_looks.clone().map_or(Ok(()), Err)

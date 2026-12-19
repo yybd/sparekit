@@ -150,6 +150,10 @@ pub fn run(cfg: &Config, path: &Path, owner: u32, dry_run: bool) -> Result<Run, 
     cfg.can_change()?;
     let now = now_secs();
     let p = read(path, owner, now)?;
+    // What waited its days in the holding folder goes, also in a run that removes nothing.
+    if !dry_run {
+        crate::held::expire(cfg);
+    }
     let mut look = Config { caches: true, ai: true, measure_size: true, ..cfg.clone() };
     // Never less than the user's own rules.
     look.at_least_days(p.older_than_days);

@@ -1,7 +1,7 @@
 //! Linux: enough to scan, and no more. What is a file under `/proc` or `/etc` is read in
 //! `procfs`, which has the tests; this file says where those are, and answers the rest.
-//! **Nothing here has run on a Linux machine yet** (docs/linux.md): so `can_change` refuses,
-//! and sparekit only looks.
+//! A scan was compared with the system's own tools on a real machine (docs/linux.md), and
+//! one kind is removed here so far: `ONLY_KINDS`.
 
 use super::{procfs, Mem, Open, Places, Process, Socket};
 use crate::memory::Memory;
@@ -10,11 +10,14 @@ use std::path::{Path, PathBuf};
 
 const PROC: &str = "/proc";
 
-/// Removing, stopping and bringing back wait until a scan here was compared, by hand, with
-/// what the system's own tools say.
 pub fn can_change() -> Result<(), String> {
-    Err("on Linux sparekit only scans so far: it removes, stops and restores nothing here until its checks were tried on real machines".into())
+    Ok(())
 }
+
+/// The kinds sparekit removes here, and brings back: build folders of repos, which come
+/// back by a build. Worktrees, processes, sessions and every other kind are shown and
+/// stay, until each was tried on a real machine.
+pub const ONLY_KINDS: &[&str] = &["build-dir"];
 
 pub fn processes() -> Result<Vec<Process>, String> {
     // SAFETY: sysconf only reads a setting.

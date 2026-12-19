@@ -54,6 +54,7 @@ On a new system the order is fixed, and each step waits for the one before on a 
 machine, not only in tests:
 
 1. **`scan` only.** `remove`, `stop`, `restore` and `run-policy` refuse, and say why (`Config::only_looks`). The tests, which work in temp dirs with a made-up machine, still try all of it.
+   After it, kinds open one at a time (`platform::ONLY_KINDS`): one that isn't open is shown with the reason `not_here`, and stays.
 2. **Who works inside a folder** passes its tests there, and a scan on a real machine is
    compared by hand with what the system's own tools say (sizes, processes, open folders).
 3. **Kinds that come back by themselves** (build output, caches), to the system's trash.
@@ -74,7 +75,7 @@ hard parts of its own: who works inside a folder, paths, and the Recycle Bin.
 | 1 (done) | S1, S2, S3 on macOS | the suite passes and a real scan says what it said before |
 | 2 (done) | Linux answers ([linux.md](linux.md)), scan only. It compiles, the whole suite passes, and a scan matches `du`, `ps` and `free` in a container and on a real machine | a real scan on a Linux machine, compared by hand |
 | 3 | S4, S5, S6, S7 | CI green on macOS and Linux |
-| 4 | Linux removes: build output and caches, then worktrees; `run-policy` | removals and restores on a real machine, on throwaway repos |
+| 4 (begun) | Linux removes: a repo's build folders and `run-policy` are open, tried on a real machine. Then the other kinds that come back, then worktrees | removals and restores on a real machine, on throwaway repos |
 | 5 | Windows answers ([windows.md](windows.md)), scan only | as stage 2 |
 | 6 | Windows removes | as stage 4 |
 | 7 | The app on each system | |
