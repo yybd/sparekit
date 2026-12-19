@@ -41,6 +41,10 @@ pub struct Config {
     pub vm_dirs: Vec<(String, PathBuf)>,
     /// Where Android files go when removed: the user's Trash.
     pub trash_dir: Option<PathBuf>,
+    /// sparekit's own holding folder, on a machine with no trash: what is removed waits
+    /// there for `hold_days`, and is then deleted.
+    pub held_dir: Option<PathBuf>,
+    pub hold_days: u32,
     /// Git-ignored files that aren't build output are copied out before a worktree is
     /// removed, up to this many bytes. Above it, the worktree is kept.
     pub save_limit_bytes: u64,
@@ -156,7 +160,9 @@ impl Config {
                 .map(|(n, p)| (n.to_string(), home.join(p)))
                 .chain(own.vm_dirs)
                 .collect(),
+            held_dir: (!own.trash.as_ref().is_some_and(|d| d.is_dir())).then(|| place("{data}/sparekit/held")),
             trash_dir: own.trash,
+            hold_days: 30,
             save_limit_bytes: 100 * 1024 * 1024,
             caches: true,
             xcode_dir: own.xcode,
@@ -264,6 +270,8 @@ impl Config {
             avd_home: None,
             vm_dirs: vec![],
             trash_dir: None,
+            held_dir: None,
+            hold_days: 30,
             save_limit_bytes: 100 * 1024 * 1024,
             caches: false,
             xcode_dir: None,

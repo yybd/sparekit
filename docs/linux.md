@@ -43,8 +43,9 @@ program built in that container:
   `free` gives, in a tenth of a second. The machine holds no code, so it found nothing.
 - Two made-up repos and a pip cache in a folder of their own: the sizes are `du`'s to the
   byte, and the repo a process stood in was kept for that process.
-- A server has no trash, so nothing was offered there either. Until the owner decides
-  what a machine with no trash does, Linux servers only look.
+- A server has no trash, so nothing was offered there. Since then such a machine has a
+  holding folder ([design.md](design.md#a-machine-with-no-trash)), tried in the
+  tests on both systems and not yet on that machine.
 - Three processes in Docker containers stand, as the host reads them, in `/config`, `/`
   and `/app`: paths of the container's own view (*seen*).
 
@@ -120,9 +121,9 @@ default (*seen*).
 A Linux server or a small board is the case `run-policy` was built for. There:
 
 - no dialog and no page: the CLI and the policy only;
-- no trash, so only what the policy's kinds can do without one. Today every one of them
-  goes to the Trash, so **on such a machine a policy removes nothing** until the decision
-  in [systems.md](systems.md) about a machine with no trash is made;
+- no trash: what a policy removes waits in sparekit's holding folder for `hold_days`,
+  and is then deleted. Only what is on the home folder's disk can go there: a repo on
+  another disk is kept (`other_disk`);
 - a slow disk: a first scan may take minutes. Measure before changing anything.
 
 ## Tests

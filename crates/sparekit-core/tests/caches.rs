@@ -733,3 +733,75 @@ fn a_policy_removes_only_what_a_person_would_be_offered_and_says_so() {
     // A file owned by the user shows no one's approval outside tests.
     assert!(sparekit_core::policy::run(&fx.cfg, &p, 0, true).unwrap_err().contains("owned by root"));
 }
+
+/// A machine with no trash: what is removed waits in sparekit's own folder, comes back
+/// from there, and is deleted only after the days it is held for.
+#[test]
+fn with_no_trash_a_build_folder_is_held_then_deleted() {
+    let mut fx = fx();
+    fx.cfg.trash_dir = None;
+    let r = fx.repo("old");
+    fx.age_repo(&r);
+    let nm = r.join("node_modules");
+    let s = fx.scan();
+    assert_eq!(codes(fx.item(&s, "build-dir", &nm)), ["no_trash"], "neither a trash nor a holding folder: it stays");
+
+    let held = fx.base.join("state/held");
+    fx.cfg.held_dir = Some(held.clone());
+    fx.cfg.hold_days = 3;
+    let s = fx.scan();
+    let it = fx.item(&s, "build-dir", &nm).clone();
+    assert!(it.removable, "{:?}", it.blockers);
+    let note = it.facts.iter().find(|f| f.code == "held_note").expect("the item says it is held, not trashed");
+    assert_eq!(note.args["days"], "3");
+    assert!(!held.exists(), "a scan makes nothing");
+
+    let rep = remove(&fx.cfg, std::slice::from_ref(&it.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
+    let slots = || -> Vec<std::path::PathBuf> { fs::read_dir(&held).unwrap().flatten().map(|e| e.path()).collect() };
+    assert_eq!(slots().len(), 1);
+    let slot = slots().remove(0);
+    assert!(slot.join("node_modules/pkg/index.js").is_file() && !nm.exists());
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for d in [&held, &slot] {
+            assert_eq!(fs::metadata(d).unwrap().permissions().mode() & 0o777, 0o700, "{}", d.display());
+        }
+    }
+
+    // It comes back, and the folder it waited in goes at the next removal.
+    sparekit_core::restore(&fx.cfg, std::slice::from_ref(&it.id), "test").unwrap();
+    assert!(nm.join("pkg/index.js").is_file());
+    assert!(sparekit_core::held::expire(&fx.cfg).is_empty());
+    assert!(slots().is_empty(), "an emptied folder is cleared away");
+
+    // Removed again, and old enough: only a folder that carries a removal's name, and a
+    // time that has passed, is deleted. A link, a stranger's folder and a time ahead stay.
+    fx.age_repo(&r);
+    let s = fx.scan();
+    let it = fx.item(&s, "build-dir", &nm).clone();
+    let rep = remove(&fx.cfg, std::slice::from_ref(&it.id), false, "test").unwrap();
+    assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
+    assert!(sparekit_core::held::expire(&fx.cfg).is_empty(), "held for less than its days");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let old = held.join(format!("{}-7", now - 3 * 86_400 - 5));
+    fs::rename(slots().remove(0), &old).unwrap();
+    let precious = fx.base.join("precious");
+    fs::create_dir_all(precious.join("work")).unwrap();
+    fs::write(precious.join("work/thesis.txt"), "x").unwrap();
+    std::os::unix::fs::symlink(&precious, held.join(format!("{}-8", now - 9 * 86_400))).unwrap();
+    fs::create_dir_all(held.join("mine/keep")).unwrap();
+    fs::create_dir_all(held.join(format!("{}-9/keep", now + 9 * 86_400))).unwrap();
+    fs::create_dir_all(held.join(format!("{}-10/keep", now - 2 * 86_400))).unwrap();
+
+    assert_eq!(sparekit_core::held::expire(&fx.cfg), vec![old.clone()]);
+    assert!(!old.exists());
+    assert!(precious.join("work/thesis.txt").is_file(), "a link in the holding folder is never followed");
+    assert_eq!(slots().len(), 4, "{:?}", slots());
+    let log = fs::read_to_string(fx.cfg.state_dir.join("log.jsonl")).unwrap();
+    assert!(log.lines().last().unwrap().contains("held-deleted"), "the deletion is written down");
+    // What was deleted is said to be gone, and the log still reads.
+    let back = sparekit_core::restore(&fx.cfg, std::slice::from_ref(&it.id), "test");
+    assert!(!nm.exists() && !matches!(&back, Ok(b) if b.iter().any(|x| x.outcome == "restored")), "nothing comes back");
+    assert!(sparekit_core::proof::history(&fx.cfg).is_ok());
+}

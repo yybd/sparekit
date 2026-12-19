@@ -109,6 +109,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("cb_playwright", "`npx playwright install` in the project that needs it (a download)"),
     ("cb_rust", "`rustup toolchain install {name}` (a download)"),
     ("cb_sdk_part", "the next Android build that needs it, or `sdkmanager \"{part}\"` (a download)"),
+    ("held_note", "sparekit holds it for {days} days and then deletes it: the space comes back then"),
     ("derived_data", "Xcode's build products, logs and index for this project"),
     ("derived_orphan", "for {path}, which is no longer there"),
     ("derived_shared", "shared by every project"),
@@ -429,10 +430,22 @@ fn cache_item(tool: &str, dir: &Path, cmd: &str) -> Resource {
 /// It goes to the Trash: possible only when there is one, on the same disk.
 pub(crate) fn trash(cfg: &Config, it: &mut Resource) {
     it.method = crate::model::Method::Trash;
-    it.facts.push(f("trash_note"));
-    let Some(dir) = cfg.trash_dir.as_ref().filter(|d| d.is_dir()) else {
-        it.blockers.push(f("no_trash"));
-        return;
+    let dir = match crate::held::bin(cfg) {
+        Some((dir, false)) => {
+            it.facts.push(f("trash_note"));
+            dir
+        }
+        // The holding folder is made at the first removal: its disk is that of the
+        // nearest folder above it that exists.
+        Some((dir, true)) => {
+            it.facts.push(Fact::new("held_note", &[("days", cfg.hold_days.to_string())]));
+            dir.ancestors().find(|d| d.is_dir()).unwrap_or(dir)
+        }
+        None => {
+            it.facts.push(f("trash_note"));
+            it.blockers.push(f("no_trash"));
+            return;
+        }
     };
     let disk = |p: &Path| fs::metadata(p).ok().map(|m| crate::platform::meta(&m).dev);
     if it.path.iter().chain(&it.extra_paths).any(|p| disk(p).is_some_and(|d| Some(d) != disk(dir))) {

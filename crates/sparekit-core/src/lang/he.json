@@ -741,6 +741,7 @@
     "f_avd_image": "עולה מ-{image}",
     "f_image_x86": "image של x86: לא יכול לרוץ על Mac עם Apple silicon",
     "f_trash_note": "עובר לפח: מתפנה כשמרוקנים",
+    "f_held_note": "sparekit מחזיק אותו {days} ימים ואז מוחק: מתפנה אז",
     "f_vm_shrink_colima": "להקטנה בעצמך: `docker system prune` מפנה מקום בתוכה; `colima delete` מוחק את המכונה ואת כל מה שבה",
     "f_vm_shrink_docker-desktop": "להקטנה בעצמך: `docker system prune`, או Docker Desktop ← Troubleshoot",
     "f_vm_shrink_parallels": "להקטנה בעצמך: Parallels Desktop ← File ← Free Up Disk Space; גם מחיקת snapshots ישנים עוזרת",

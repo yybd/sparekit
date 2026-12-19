@@ -951,7 +951,9 @@ pub fn item_summary(it: &Resource) -> String {
         out.push(format!("Loses: {}.", fact_en(l)));
     }
     out.push(format!("Comes back: {}.", fact_en(&it.comes_back)));
-    if it.method == "trash" {
+    if let Some(held) = it.facts.iter().find(|f| f.code == "held_note") {
+        out.push(format!("Not in a trash: {}.", fact_en(held)));
+    } else if it.method == "trash" {
         out.push("The space comes back when you empty the Trash.".into());
     }
     out.join("\n")
@@ -963,7 +965,12 @@ pub fn trash_plan(cfg: &Config, it: &Resource) -> Result<Vec<(PathBuf, PathBuf)>
     if it.method != "trash" {
         return Ok(vec![]);
     }
-    let trash = cfg.trash_dir.as_ref().filter(|d| d.is_dir()).ok_or("no Trash folder")?;
+    let trash = match crate::held::bin(cfg).ok_or("no Trash folder")? {
+        (dir, false) => dir.to_path_buf(),
+        // A folder of its own for each removal, named by its time: that is what says when
+        // it may be deleted.
+        (dir, true) => crate::held::slot(dir),
+    };
     let mut plan: Vec<(PathBuf, PathBuf)> = Vec::new();
     let path = it.path.as_ref().ok_or("no path")?;
     for p in std::iter::once(path).chain(it.extra_paths.iter().filter(|x| x.exists())) {
@@ -982,6 +989,9 @@ pub fn trash_plan(cfg: &Config, it: &Resource) -> Result<Vec<(PathBuf, PathBuf)>
 fn to_trash(from: &Path, to: &Path) -> Result<(), String> {
     if fs::symlink_metadata(to).is_ok() {
         return Err(format!("{} appeared in the Trash just now", tilde(to)));
+    }
+    if let Some(slot) = to.parent().filter(|p| !p.exists()) {
+        crate::held::make(slot)?;
     }
     fs::rename(from, to).map_err(|e| format!("couldn't move {} to the Trash: {e}", tilde(from)))
 }

@@ -741,6 +741,7 @@
     "f_avd_image": "startet von {image}",
     "f_image_x86": "ein x86-Abbild: Es kann auf diesem Mac mit Apple Silicon nicht laufen",
     "f_trash_note": "kommt in den Papierkorb: wird beim Leeren frei",
+    "f_held_note": "sparekit bewahrt es {days} Tage auf und löscht es dann: wird dann frei",
     "f_vm_shrink_colima": "um sie selbst zu verkleinern: `docker system prune` gibt Platz darin frei; `colima delete` entfernt die VM und alles darin",
     "f_vm_shrink_docker-desktop": "um sie selbst zu verkleinern: `docker system prune` oder Docker Desktop → Troubleshoot",
     "f_vm_shrink_parallels": "um sie selbst zu verkleinern: Parallels Desktop → File → Free Up Disk Space; auch das Löschen alter Snapshots hilft",

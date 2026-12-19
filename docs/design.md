@@ -127,7 +127,8 @@ it would delete, and what that costs, before anything is deleted.
    can't move the approval to something else.
 3. **Use the owner's own tool to remove.** `git worktree remove` without `--force`, so git
    refuses anything it would lose. For other modules: Trash, or the vendor's command
-   (`xcrun simctl`).
+   (`xcrun simctl`). On a machine with no trash, sparekit's own holding folder stands in
+   for it ([below](#a-machine-with-no-trash)).
 4. **Skip what is in use, dirty or locked.** Report it and say why. One exception, approved by
    the owner on 2026-12-15: uncommitted changes, or an open session that has been quiet for
    7 days, keep a worktree but not the git-ignored build folders inside it. See "Build
@@ -339,6 +340,7 @@ developer can change it. `settings.json` in the state folder holds what they cha
 | `tool_days` | 7 | the same for DerivedData, device support and versions of tools |
 | `worktree_build_days` | 7 | how long a kept worktree must be quiet before its build folders are offered |
 | `build_stale_days` | 30 | how long a repo must be untouched before its build folders are offered |
+| `hold_days` | 30 | on a machine with no trash: how long a removed thing waits before it is deleted (never under 1) |
 | `model_idle_days` | 30 | how long a downloaded model is kept after it was downloaded or last known to be read |
 | `min_process_hours` | 24 | how long a forgotten process must have run |
 | `session_quiet_hours` | 24 | how long an agent session must be quiet before a person can stop it |
@@ -742,6 +744,29 @@ purpose. Stopping sends SIGTERM to the process, waits, and then to what is left 
 it had started. One that ignores it is reported as still running. Simulators go with
 `simctl shutdown`. `sparekit stop` and the MCP's `stop` ask the user the way `remove` does,
 and the log gets the program's name only.
+
+## A machine with no trash
+
+Approved by the owner on 2026-12-19. A server has no trash, and without one nothing that
+"goes to the Trash" could ever be offered there. So where the system has no trash folder,
+what would go to it goes to a folder of sparekit's own, `held` in its data folder
+(`held.rs`). A machine that has a trash never uses it.
+
+- **Each removal gets a folder named by its time** (`<seconds>-<process>`), made at the
+  removal and readable by its owner only. A scan makes nothing.
+- **Everything else is as with a trash**: the same disk only (`other_disk`), the plan
+  logged before the move, all of it or none of it, and `restore` moves it back.
+- **After `hold_days` (30) it is deleted.** This is the one place where sparekit deletes
+  for good something that was the user's. It happens at the start of a removal, never in a
+  scan. Deleted is only a real folder, directly in the holding folder, whose name is a
+  removal's and whose time has passed: never a link, a file, a folder under another name,
+  or a time ahead of the clock. Each deletion is written to the log first, and one that
+  can't be written isn't made.
+- **The item says so**: "sparekit holds it for 30 days and then deletes it", in place of
+  the Trash's line, in the scan and before the removal.
+
+Not built yet: the page's "in the Trash" count for this folder, and a command that shows
+or empties it by hand.
 
 ## Restore
 

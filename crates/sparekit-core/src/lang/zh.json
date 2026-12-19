@@ -741,6 +741,7 @@
     "f_avd_image": "从 {image} 启动",
     "f_image_x86": "x86 映像：无法在这台 Apple 芯片 Mac 上运行",
     "f_trash_note": "移到废纸篓：清空后释放",
+    "f_held_note": "sparekit 保留 {days} 天后删除：届时释放",
     "f_vm_shrink_colima": "要自行缩小它：`docker system prune` 会释放其内部的空间；`colima delete` 会移除这台虚拟机及其中的一切",
     "f_vm_shrink_docker-desktop": "要自行缩小它：`docker system prune`，或 Docker Desktop → Troubleshoot",
     "f_vm_shrink_parallels": "要自行缩小它：Parallels Desktop → 文件 → 释放磁盘空间；删除旧快照也有帮助",

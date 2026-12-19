@@ -741,6 +741,7 @@
     "f_avd_image": "{image} から起動",
     "f_image_x86": "x86 イメージ：この Apple シリコン搭載 Mac では動作しません",
     "f_trash_note": "ゴミ箱へ移動：空にすると解放",
+    "f_held_note": "sparekit が {days} 日間保管してから削除：その時に解放",
     "f_vm_shrink_colima": "自分で小さくするには：`docker system prune` で内部の容量を空けられます。`colima delete` は VM とその中身をすべて削除します",
     "f_vm_shrink_docker-desktop": "自分で小さくするには：`docker system prune`、または Docker Desktop → Troubleshoot",
     "f_vm_shrink_parallels": "自分で小さくするには：Parallels Desktop → ファイル → ディスク領域を解放。古いスナップショットの削除も有効です",

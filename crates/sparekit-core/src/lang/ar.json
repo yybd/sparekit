@@ -741,6 +741,7 @@
     "f_avd_image": "يقلع من {image}",
     "f_image_x86": "صورة x86: لا تعمل على هذا الـ Mac بمعالج Apple",
     "f_trash_note": "يذهب إلى سلة المهملات: يتحرر عند الإفراغ",
+    "f_held_note": "يحتفظ به sparekit لمدة {days} يومًا ثم يحذفه: يتحرر عندها",
     "f_vm_shrink_colima": "لتقليص حجمه بنفسك: `docker system prune` يحرر مساحة بداخله؛ و`colima delete` يحذف الجهاز الافتراضي وكل ما فيه",
     "f_vm_shrink_docker-desktop": "لتقليص حجمه بنفسك: `docker system prune`، أو Docker Desktop → Troubleshoot",
     "f_vm_shrink_parallels": "لتقليص حجمه بنفسك: Parallels Desktop → File → Free Up Disk Space؛ ويفيد أيضًا حذف اللقطات القديمة",

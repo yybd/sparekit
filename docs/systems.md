@@ -83,9 +83,9 @@ hard parts of its own: who works inside a folder, paths, and the Recycle Bin.
 
 - **One more dependency**: `windows-sys`, on Windows only. `rusqlite` (bundled SQLite) was
   approved and added; the core has four (`serde`, `serde_json`, `libc`, `rusqlite`).
-- **A machine with no trash** (a Linux server): keep everything that would go to the Trash
-  (what the existing rule does), or give sparekit a holding folder of its own that it
-  empties after some days. The second is a new way to delete, and needs its own design.
+- **A machine with no trash**: decided on 2026-12-19, and built. sparekit holds what it
+  removes in a folder of its own and deletes it after `hold_days`
+  ([design.md](design.md#a-machine-with-no-trash)).
 - **Stopping a process on Windows.** There is no way to ask a program without a window to
   end: the only call ends it at once, which sparekit never does. Proposed: `stop` stays off
   on Windows.

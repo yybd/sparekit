@@ -39,6 +39,7 @@ struct File {
     model_idle_days: Option<u64>,
     save_limit_mb: Option<u64>,
     min_build_mb: Option<u64>,
+    hold_days: Option<u64>,
     #[serde(default)]
     keep: Vec<String>,
     #[serde(default)]
@@ -107,6 +108,10 @@ pub fn apply(cfg: &mut Config, home: &Path) {
     }
     if let Some(v) = f.build_stale_days {
         cfg.build_stale_days = v.min(u32::MAX as u64) as u32;
+    }
+    // Never less than a day: what was removed a moment ago can still be asked back.
+    if let Some(v) = f.hold_days {
+        cfg.hold_days = v.clamp(1, u32::MAX as u64) as u32;
     }
     if let Some(v) = f.model_idle_days {
         cfg.model_idle_days = v.min(u32::MAX as u64) as u32;
