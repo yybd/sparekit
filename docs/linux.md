@@ -180,8 +180,8 @@ reasons, log and restore. What is missing, in the order it is being built:
    desktop with real repos and an agent installed: removing a worktree and stopping a
    process, the desktop's trash in its file manager, where Claude Code, Codex and Cursor
    keep their data on Linux, tools' versions and AI models.
-5. **Installing**: a package for a package manager, and how to connect the MCP server to
-   agents on Linux.
+5. **A package manager's own list.** `install.sh` and a `.deb` are on each release; no
+   apt repository, Homebrew formula or update by itself yet.
 6. Texts that explain a rule still say "the Trash" on a machine that has none.
 
 ## What it is built and tried on

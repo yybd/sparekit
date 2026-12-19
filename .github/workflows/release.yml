@@ -1,5 +1,6 @@
 # A version tag builds the Linux programs and attaches them to that version's release.
-# They are linked statically (musl): one file that runs on any distribution.
+# They are linked statically (musl): one file that runs on any distribution. The same two
+# programs also go out as a .deb.
 # Run by hand, it builds the same files and keeps them for a week, without a release; given
 # a tag, it builds that tag and attaches the files to its release (to build one again).
 name: release
@@ -29,8 +30,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: x86_64, os: ubuntu-24.04 }
-          - { arch: aarch64, os: ubuntu-24.04-arm }
+          - { arch: x86_64, deb: amd64, os: ubuntu-24.04 }
+          - { arch: aarch64, deb: arm64, os: ubuntu-24.04-arm }
     env:
       TARGET: ${{ matrix.arch }}-unknown-linux-musl
       NAME: sparekit-linux-${{ matrix.arch }}
@@ -54,13 +55,17 @@ jobs:
           if ldd "$NAME/sparekit" 2>&1 | grep -q '=>'; then echo "not statically linked"; exit 1; fi
           tar -czf "$NAME.tar.gz" "$NAME"
           sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256"
+          # The same two programs as a package, and what it holds, for the log.
+          DEB=$(packaging/deb.sh "$NAME" "${{ matrix.deb }}" .)
+          dpkg-deb --info "$DEB" && dpkg-deb --contents "$DEB"
+          sha256sum "$(basename "$DEB")" > "$(basename "$DEB").sha256"
       - name: Attach to the release
         if: env.TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes || true
-          gh release upload "$TAG" "$NAME.tar.gz" "$NAME.tar.gz.sha256" --clobber
+          gh release upload "$TAG" "$NAME.tar.gz" "$NAME.tar.gz.sha256" sparekit_*.deb sparekit_*.deb.sha256 --clobber
       - name: Keep for a week
         if: env.TAG == ''
         uses: actions/upload-artifact@v4
@@ -69,4 +74,6 @@ jobs:
           path: |
             ${{ env.NAME }}.tar.gz
             ${{ env.NAME }}.tar.gz.sha256
+            sparekit_*.deb
+            sparekit_*.deb.sha256
           retention-days: 7

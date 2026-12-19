@@ -149,16 +149,18 @@ claude mcp add --scope user sparekit -- ~/.cargo/bin/sparekit-mcp
 ### On Linux
 
 The command-line program and the MCP server, as one file each that runs on any
-distribution (x86_64 and arm64; nothing else to install). From a version's
-[release](https://github.com/yybd/sparekit/releases):
+distribution (x86_64 and arm64; nothing else to install). Into `~/.local/bin`, with no
+sudo, checked against its sha256:
 
 ```bash
-curl -LO https://github.com/yybd/sparekit/releases/latest/download/sparekit-linux-$(uname -m).tar.gz
+curl -fsSL https://raw.githubusercontent.com/yybd/sparekit/main/install.sh | sh
 ```
 
-```bash
-tar -xzf sparekit-linux-$(uname -m).tar.gz && sudo install sparekit-linux-$(uname -m)/sparekit* /usr/local/bin/
-```
+It ends by printing the command that connects Claude Code to the MCP server; the page
+(`sparekit serve`) has the same for Codex, Cursor and Antigravity when they are installed.
+On Debian and Ubuntu there is a package instead, on each version's
+[release](https://github.com/yybd/sparekit/releases): `sudo apt install ./sparekit_*.deb`.
+The same page has the two files as a `.tar.gz`, to put where you like.
 
 It does there what it does on macOS, without the desktop app: `scan`, `remove`, `stop`
 and `restore` from a terminal, `serve` for the page in a browser, and `run-policy` for a
