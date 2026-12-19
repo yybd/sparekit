@@ -49,3 +49,23 @@ jobs:
       - run: cargo test --no-fail-fast
       # Shown, and not a reason to fail: a newer clippy asks for more than an older one.
       - run: cargo clippy --all-targets
+
+  # The desktop app is left out of the suite above (it pulls in the desktop's libraries);
+  # here it is only built, so a change can't break it on Linux without anyone seeing.
+  app:
+    name: The app builds on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: app-ubuntu-24.04-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: app-ubuntu-24.04-cargo-
+      - run: cargo build -p sparekit-app

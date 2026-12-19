@@ -1,6 +1,6 @@
 # A version tag builds the Linux programs and attaches them to that version's release.
 # They are linked statically (musl): one file that runs on any distribution. The same two
-# programs also go out as a .deb.
+# programs also go out as a .deb, and the desktop app as a .deb of its own that needs it.
 # Run by hand, it builds the same files and keeps them for a week, without a release; given
 # a tag, it builds that tag and attaches the files to its release (to build one again).
 name: release
@@ -76,4 +76,47 @@ jobs:
             ${{ env.NAME }}.tar.gz.sha256
             sparekit_*.deb
             sparekit_*.deb.sha256
+          retention-days: 7
+
+  # The desktop app: a window, a tray icon and the scans on a timer. It links the desktop's
+  # own libraries, so it is built on the oldest system still served and runs on newer ones.
+  app:
+    name: Linux app ${{ matrix.deb }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { deb: amd64, os: ubuntu-22.04 }
+          - { deb: arm64, os: ubuntu-22.04-arm }
+    env:
+      TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG || github.ref }}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo build --release -p sparekit-app
+      - name: Pack
+        run: |
+          DEB=$(packaging/app-deb.sh target/release/sparekit-app "${{ matrix.deb }}" .)
+          dpkg-deb --info "$DEB" && dpkg-deb --contents "$DEB"
+          sha256sum "$(basename "$DEB")" > "$(basename "$DEB").sha256"
+      - name: Attach to the release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes || true
+          gh release upload "$TAG" sparekit-app_*.deb sparekit-app_*.deb.sha256 --clobber
+      - name: Keep for a week
+        if: env.TAG == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: sparekit-app-linux-${{ matrix.deb }}
+          path: |
+            sparekit-app_*.deb
+            sparekit-app_*.deb.sha256
           retention-days: 7

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=sparekit
+Comment=Frees disk and memory without losing work
+Exec=sparekit-app
+Icon=sparekit
+Terminal=false
+Categories=Development;Utility;
+StartupWMClass=sparekit-app

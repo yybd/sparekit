@@ -712,10 +712,15 @@ mod tests {
             said(&format!("hwa_{tab}"));
         }
         let dir = tempfile::tempdir().unwrap();
-        for r in crate::settings::now(dir.path()).unwrap() {
+        // Every rule, the one only a machine with no trash has included.
+        let order = PAGE.lines().find(|l| l.starts_with("const RULE_ORDER")).unwrap();
+        let all = crate::settings::now_on(dir.path(), Some(dir.path().join("held"))).unwrap();
+        assert!(all.iter().any(|r| r.key == "hold_days"));
+        for r in all {
             said(&format!("rl_{}", r.key));
             said(&format!("y_{}", r.key));
-            assert!(rules.contains(&format!("\"{}\"", r.key)), "{} can't be set on the page", r.key);
+            let named = format!("\"{}\"", r.key);
+            assert!(rules.contains(&named) || order.contains(&named), "{} can't be set on the page", r.key);
         }
         for s in crate::outcome::STAYS {
             said(&format!("stay_{s}"));

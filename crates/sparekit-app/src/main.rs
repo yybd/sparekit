@@ -154,8 +154,14 @@ impl MenuBar {
             .separator()
             .text("quit", &words.app.quit)
             .build()?;
+        // macOS tints a one-colour shape to suit the menu bar. Other systems show the
+        // picture as it is, and a black shape is lost on a dark panel.
+        #[cfg(target_os = "macos")]
+        let icon = tauri::include_image!("icons/menubar.png");
+        #[cfg(not(target_os = "macos"))]
+        let icon = tauri::include_image!("icons/icon.png");
         let tray = TrayIconBuilder::with_id("main")
-            .icon_templated(tauri::include_image!("icons/menubar.png"))
+            .icon_templated(icon)
             .tooltip("sparekit")
             .menu(&menu)
             .on_menu_event(|app, e| match e.id().as_ref() {

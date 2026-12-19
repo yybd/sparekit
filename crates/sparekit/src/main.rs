@@ -274,7 +274,7 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             if !std::io::stdin().is_terminal() {
-                return fail(NO_ONE);
+                return fail("not run from a terminal, so there's no one to ask, and nothing is deleted without an answer.");
             }
             print!("\nDelete all {} of it now? It can't be restored after that. [y/N] ", list.len());
             std::io::stdout().flush().ok();
