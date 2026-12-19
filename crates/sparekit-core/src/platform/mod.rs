@@ -4,8 +4,8 @@
 //!
 //! - `unix`: what macOS and Linux answer the same way.
 //! - `macos`, `macos_files`: the rest, as macOS answers it. All of sparekit runs there.
-//! - `linux`, `procfs`: enough to scan on Linux, and no more: it refuses to change anything
-//!   until it was tried on real machines.
+//! - `linux`, `procfs`: the rest, as Linux answers it. `procfs` reads a given folder shaped
+//!   like `/proc`, so its tests run on every system; `linux` points it at the real one.
 //!
 //! A system with no file here doesn't build, and that is the list of what it needs. A tool
 //! that belongs to someone else (`git`, `xcrun simctl`, `rustup`) is not the system: it is
