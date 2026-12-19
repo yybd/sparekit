@@ -83,6 +83,7 @@ pub struct App {
     pub restore: String,
     pub ask_restore: [String; 2],
     pub restore_note: String,
+    pub restore_note_held: String,
     pub ask_rules: String,
     pub rules_note: String,
     pub rule_looser: String,

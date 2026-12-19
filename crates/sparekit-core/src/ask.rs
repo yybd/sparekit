@@ -307,7 +307,11 @@ fn bring_back(
     tell(json!({"state": "asking"}));
     let q = Question {
         title: w.ask_restore(ok.len()),
-        note: w.app.restore_note.to_string(),
+        // What comes back comes from where this machine puts what it removes.
+        note: match crate::held::bin(cfg) {
+            Some((_, true)) => w.app.restore_note_held.to_string(),
+            _ => w.app.restore_note.to_string(),
+        },
         groups: vec![Group::new("", vec![], rows)],
         danger: false,
         yes: &w.app.restore,
