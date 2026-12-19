@@ -2818,7 +2818,7 @@ dependencies = [
 
 [[package]]
 name = "sparekit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "serde_json",
@@ -2827,7 +2827,7 @@ dependencies = [
 
 [[package]]
 name = "sparekit-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "objc2",
  "objc2-app-kit",
@@ -2842,7 +2842,7 @@ dependencies = [
 
 [[package]]
 name = "sparekit-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "libc",
  "rusqlite",
@@ -2853,7 +2853,7 @@ dependencies = [
 
 [[package]]
 name = "sparekit-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "sparekit-core",

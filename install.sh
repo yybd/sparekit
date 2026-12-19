@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/yybd/sparekit/main/install.sh | sh
 #
 # Into ~/.local/bin, with no sudo. SPAREKIT_BIN names another folder; SPAREKIT_VERSION a
-# version other than the latest (v0.1.0). The file is checked against its sha256 first.
+# version other than the latest, as `v0.1.0`. The file is checked against its sha256 first.
 set -eu
 
 case "$(uname -s)" in
