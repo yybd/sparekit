@@ -794,7 +794,8 @@ What this doesn't stop: on X11 any program of the same user can press a button i
 program's window, so an agent that set out to answer for the person could, as one that
 fakes a terminal can. On Wayland it can't. The owner chose on 2026-12-19 to ask on X11
 all the same, with a way to turn it off: `"dialog_on_x11": false` in the settings shows
-the dialog under Wayland only. KDE's `kdialog` isn't used: it wasn't tried.
+the dialog under Wayland only. KDE's `kdialog` isn't used: in every form it has, Return presses the button
+that does it ([linux.md](linux.md#what-macos-has-and-linux-doesnt-yet)).
 
 ## Restore
 

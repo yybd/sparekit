@@ -128,7 +128,7 @@ default (*seen*).
 | `state_dir` | `~/Library/Application Support/sparekit` | `$XDG_STATE_HOME/sparekit`, else `~/.local/state/sparekit` |
 | `plist` | `plutil` | not asked: no Xcode |
 | `local_snapshots` | `tmutil` | 0. btrfs and Timeshift snapshots hold space the same way: later |
-| `alert` | `osascript` | it refuses, for now: a person answers in the terminal. Later `zenity` or `kdialog`, when there is a screen and one is installed |
+| `alert` | `osascript` | `zenity`, when there is a screen and it is installed; otherwise it refuses, and a person answers in the terminal |
 | `show` | `open` | `xdg-open` |
 
 ## Places
@@ -166,24 +166,30 @@ root it is given, so its tests run on a made-up `/proc` in a temp dir, on any sy
 From the command line and through an agent, Linux is as macOS: the same commands, rules,
 reasons, log and restore. What is missing, in the order it is being built:
 
-1. **The app, on a real desktop.** The page is served on Linux by `sparekit serve`, and
-   was tried in a browser against a real machine: it names the holding folder where there
-   is no trash, `/proc` and systemd where macOS has `lsof` and `launchctl`, and the system
-   by its name. The app is the same code as on macOS (a window on that page, a tray icon,
-   the scans on a timer) and asks through the dialog of 2. The release workflow builds it
-   and packs it as `sparekit-app_*.deb`; *check*: it wasn't run yet, on any desktop. No
-   AppImage.
-2. **Asking under KDE.** An agent's removal through MCP opens a `zenity` dialog where
-   there is a screen ([design.md](design.md#asking-on-linux)); tried on a made-up screen:
-   Return and Escape answer no, only the button removes, no screen refuses. `kdialog` isn't
-   used yet.
-3. **A developer's machine.** The machine it was tried on is a file server. Not seen on a
-   desktop with real repos and an agent installed: removing a worktree and stopping a
-   process, the desktop's trash in its file manager, where Claude Code, Codex and Cursor
-   keep their data on Linux, tools' versions and AI models.
-5. **A package manager's own list.** `install.sh` and a `.deb` are on each release; no
+1. **The app.** The same code as on macOS: a window on the page, a tray icon, the scans
+   on a timer. The release workflow builds it and packs it as `sparekit-app_*.deb`. Tried
+   on Ubuntu 26.04 (GNOME on Wayland), installed with `apt` from that package: the window
+   and the tray icon show, the button opens the dialog of 2, a build folder was removed and
+   a rule was changed, each after its dialog. Once, after the system updated itself and
+   before it was restarted, the window was black until `WEBKIT_DISABLE_DMABUF_RENDERER=1`
+   was set; after the restart it wasn't needed. No AppImage yet: it is built in a later
+   step.
+2. **Asking under KDE.** The dialog is `zenity`
+   ([design.md](design.md#asking-on-linux)). KDE's `kdialog` was tried (22.12, on a made-up
+   screen) and can't be used: in each of its forms (`--yesno`, `--warningyesno`,
+   `--warningcontinuecancel`, `--warningyesnocancel`) Return presses the button that does
+   it, and no option changes that. Turning the buttons round doesn't help: a `kdialog` that
+   fails to start also ends with 1, the code of its other button. On KDE with no `zenity`
+   installed, an agent's removal refuses and the person answers in a terminal.
+3. **A developer's machine.** On the Ubuntu desktop of 1, at a terminal: a worktree was
+   removed (its branch and commit stayed, and it can be restored), a process working in a
+   repo kept that repo's build folder, and a dev server left behind by a closed terminal
+   was found and kept while younger than the rule. Not seen yet: a process stopped, the
+   desktop's trash in its file manager (a new Ubuntu has no trash folder until something
+   is thrown away, so sparekit held what it removed itself), where Claude Code, Codex and
+   Cursor keep their data on Linux, tools' versions and AI models.
+4. **A package manager's own list.** `install.sh` and a `.deb` are on each release; no
    apt repository, Homebrew formula or update by itself yet.
-6. Texts that explain a rule still say "the Trash" on a machine that has none.
 
 ## What it is built and tried on
 
