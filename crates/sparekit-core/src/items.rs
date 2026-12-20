@@ -731,6 +731,8 @@ pub fn fact_en(x: &Fact) -> String {
         "frees_nothing" => "removing it frees nothing: all of it is shared with files that stay (hard links or clones)".into(),
         "frees_little" => format!("removing it frees only {}: the rest is shared with files that stay", a("bytes")),
         "reach_kept" => format!("{} inside it is kept, and removing this would remove it", a("path")),
+        "reach_off" => format!("{} inside it is of {}, which you turned off, and removing this would remove it", a("path"), a("kind")),
+        "kind_off" => format!("you turned off {} in your settings", a("kind")),
         "reach_unknown" => format!("{} inside it couldn't be checked, and removing this would remove it", a("path")),
         "cb_none" => "nothing brings it back".into(),
         "temp_session_open" => format!("its {} session is running", a("agent")),

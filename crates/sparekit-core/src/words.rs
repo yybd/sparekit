@@ -89,6 +89,7 @@ pub struct App {
     pub ask_rules: String,
     pub rules_note: String,
     pub rule_looser: String,
+    pub kind_on: String,
     pub rule_sooner: String,
     pub rules_note_held: String,
     pub change: String,
@@ -180,6 +181,10 @@ impl Words {
 
     pub fn rule(&self, key: &str) -> String {
         self.page(&format!("rl_{key}"), &BTreeMap::new()).unwrap_or_else(|| key.into())
+    }
+
+    pub fn kind(&self, id: &str) -> String {
+        self.page(&format!("kind_{id}"), &BTreeMap::new()).unwrap_or_else(|| id.into())
     }
 
     pub fn unit(&self, unit: &str) -> String {

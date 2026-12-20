@@ -1102,6 +1102,8 @@ function renderRules(r) {
   if ((r.keep || []).length) mine.push(t("y_keep", { paths: r.keep.map(tilde).join(", ") }));
   if ((r.local_files || []).length) mine.push(t("y_local", { names: r.local_files.join(", ") }));
   if ((r.skipped || []).length) mine.push(t("y_skip", { parts: r.skipped.join(", ") }));
+  const off = kindsOff(r);
+  if (off.length) mine.push(t("y_kinds_off", { kinds: off.map(k => t("kind_" + k)).join(", ") }));
   $("yours").replaceChildren(...mine.map(x => el("li", {}, rich(x))));
   $("yoursFile").replaceChildren(...(r.settings_file ? rich(t("y_file", { path: tilde(r.settings_file) })) : []));
 
@@ -1110,6 +1112,9 @@ function renderRules(r) {
   const v = Object.fromEntries(rulesNow(r).map(x => [x.key, x.value]));
   const nums = { recent: v.recent_days, device: v.device_days, tool: v.tool_days, wtb: v.worktree_build_days, stale: v.build_stale_days, model: Math.max(v.model_idle_days || 0, v.tool_days || 0), hours: v.min_process_hours, quiet: v.session_quiet_hours, save: v.save_limit_mb, min: v.min_build_mb };
   const src = { wt: sources, dev: sourcesDev, build: sourcesBuild, ai: sourcesAi, vm: sourcesVm, procs: sourcesProcs };
+  // Each kind's switch, where the page can ask: off is saved at once, on after a yes in a
+  // dialog of the system.
+  const switches = inApp && Array.isArray(data.kinds_off);
   // On a machine with no trash the tables below still say the Trash: say once what it is here.
   const noTrash = data.held_days ? [el("p", { class: "sub" }, t("hw_held_note", { days: data.held_days }))] : [];
   $("how").replaceChildren(...noTrash, ...TABS.map(k => {
@@ -1118,12 +1123,21 @@ function renderRules(r) {
     d.ontoggle = () => d.open ? opened.add("how:" + k) : opened.delete("how:" + k);
     d.append(el("div", {},
       el("div", { class: "tablewrap" }, el("table", {},
-        el("thead", {}, el("tr", {}, ["hwKind", "hwWhen", "hwHow", "hwBack"].map(h => el("th", {}, t(h))))),
-        el("tbody", {}, KINDS_OF[k].map(x => el("tr", {}, el("td", {}, t("kind_" + x)), T[lang]["hw_" + x].map(s => el("td", {}, rich(fill(s, nums))))))))),
+        el("thead", {}, el("tr", {}, [...(switches ? ["hwOn"] : []), "hwKind", "hwWhen", "hwHow", "hwBack"].map(h => el("th", {}, t(h))))),
+        el("tbody", {}, KINDS_OF[k].map(x => el("tr", {}, ...(switches ? [el("td", {}, kindSwitch(x, off))] : []), el("td", {}, t("kind_" + x)), T[lang]["hw_" + x].map(s => el("td", {}, rich(fill(s, nums))))))))),
       el("h3", {}, t("hwAlways")), el("ul", { class: "plain" }, T[lang]["hwa_" + k].map(x => el("li", {}, rich(x)))),
       el("h3", {}, t("looked")), el("ul", { class: "plain" }, src[k](r).map(x => el("li", {}, x)))));
     return d;
   }));
+}
+// The kinds turned off: as the settings say now, or as the scan was made.
+const kindsOff = r => (Array.isArray(data.kinds_off) ? data.kinds_off : r.kinds_off) || [];
+function kindSwitch(x, off) {
+  const i = el("input", { type: "checkbox", "aria-label": t("hwOn") + ": " + t("kind_" + x) });
+  i.checked = !off.includes(x);
+  i.disabled = moving();
+  i.onchange = () => { if (!moving()) askKinds({ [x]: i.checked }); };
+  return i;
 }
 // What is typed and not saved yet. A refresh of the page's data must not wipe it.
 let draft = {}, advDrawn = "", ruleSays = null;
@@ -1196,6 +1210,13 @@ async function askRules(rules) {
   ruleSays = { state: "checking" };
   render();
   const why = await post("/api/rules", { rules });
+  if (why) { ruleSays = { state: "error", why }; render(); }
+  load();
+}
+async function askKinds(kinds) {
+  ruleSays = { state: "checking" };
+  render();
+  const why = await post("/api/rules", { kinds });
   if (why) { ruleSays = { state: "error", why }; render(); }
   load();
 }

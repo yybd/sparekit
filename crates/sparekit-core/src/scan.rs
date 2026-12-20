@@ -84,6 +84,13 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     for it in processes.iter_mut() {
         crate::evidence::settle_item(cfg, it, &open);
     }
+    // A worktree of a kind turned off: the user keeps it.
+    for w in worktrees.iter_mut().filter(|w| cfg.off(&w.kind)) {
+        let f = crate::model::Fact::new("kind_off", &[("kind", w.kind.clone())]);
+        w.holdings.insert(0, f.clone());
+        w.wt_mut().kept_by.push(f);
+        w.removable = false;
+    }
     reach_inside(cfg, &mut worktrees, &mut dev.items, &open);
     // The project each thing belongs to: a checkout that is a worktree counts for its repo.
     let project = |p: &std::path::Path| -> Option<PathBuf> {
@@ -104,6 +111,12 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         crate::evidence::settle_item(cfg, s, &open);
         crate::outcome::mark_item(s);
     }
+    // Only now, once everything is decided, rows of kinds the user turned off are left out:
+    // they still kept what holds them.
+    worktrees.retain(|w| !cfg.off(&w.kind));
+    dev.items.retain(|i| !cfg.off(&i.kind));
+    processes.retain(|i| !cfg.off(&i.kind));
+    sessions.retain(|i| !cfg.off(&i.kind));
     let mut t = Totals {
         count: worktrees.len() + dev.items.len(),
         ..Default::default()
@@ -256,6 +269,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         rules: cfg.rules.clone(),
         keep: cfg.keep.clone(),
         skipped: cfg.skipped.clone(),
+        kinds_off: cfg.skip_kinds.clone(),
         local_files: cfg.local_files.clone(),
         settings_file: cfg.live.then(|| crate::settings::path(&cfg.state_dir)),
         settings_error: cfg.settings_error.clone(),
@@ -439,12 +453,14 @@ fn reach_inside(
         path: PathBuf,
         removable: bool,
         unknown: bool,
+        /// Its kind, when the user turned it off.
+        off: Option<String>,
     }
     let inner: Vec<Inner> = worktrees
         .iter()
         .map(|w| (w, crate::outcome::of_worktree(w)))
         .chain(items.iter().map(|i| (i, crate::outcome::of_item(i))))
-        .filter_map(|(r, o)| Some(Inner { id: r.id.clone(), path: r.path.clone()?, removable: r.removable, unknown: o == "missing" }))
+        .filter_map(|(r, o)| Some(Inner { id: r.id.clone(), path: r.path.clone()?, removable: r.removable, unknown: o == "missing", off: cfg.off(&r.kind).then(|| r.kind.clone()) }))
         .collect();
     let judge = |r: &mut crate::model::Resource, is_item: bool| {
         let Some(outer) = r.path.clone() else { return };
@@ -453,12 +469,20 @@ fn reach_inside(
             return;
         }
         r.reach.get_or_insert_with(Default::default).inside = inside.iter().map(|i| i.id.clone()).collect();
-        if !r.removable {
+        // A kind turned off inside it is said even when something else keeps it: it is why
+        // its rows aren't listed.
+        let off = inside.iter().find(|i| i.off.is_some());
+        if !r.removable && off.is_none() {
             return;
         }
-        let Some(kept) = inside.iter().find(|i| !i.removable) else { return };
-        let code = if kept.unknown { "reach_unknown" } else { "reach_kept" };
-        let f = crate::model::Fact::new(code, &[("path", tilde(&kept.path))]);
+        let f = match off {
+            Some(i) => crate::model::Fact::new("reach_off", &[("path", tilde(&i.path)), ("kind", i.off.clone().unwrap_or_default())]),
+            None => {
+                let Some(kept) = inside.iter().find(|i| !i.removable) else { return };
+                let code = if kept.unknown { "reach_unknown" } else { "reach_kept" };
+                crate::model::Fact::new(code, &[("path", tilde(&kept.path))])
+            }
+        };
         r.holdings.push(f.clone());
         r.removable = false;
         if is_item {

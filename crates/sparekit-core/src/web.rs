@@ -417,6 +417,7 @@ fn handle(
                 "report": report,
                 // The rules as the settings say now; the report has the ones it was made with.
                 "rules": crate::settings::now(state.dir()).ok(),
+                "kinds_off": crate::settings::kinds_off(state.dir()).ok(),
                 "mail": mail(doer.via),
                 // What was removed, what was checked then, and what came back.
                 "history": crate::proof::history(&Config::isolated(state.dir().to_path_buf())).unwrap_or_default(),

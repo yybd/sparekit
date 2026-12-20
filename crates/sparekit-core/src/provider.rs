@@ -162,6 +162,10 @@ pub const ALL: &[&Provider] = &[
     &crate::procs::PROVIDER,
 ];
 
+/// The ids of kinds taken out of the code. A setting that names one stays valid: the kind is
+/// gone, and turning it off was kept.
+pub const RETIRED: &[&str] = &[];
+
 /// What every process is asked before it is stopped.
 pub const STOP: &[&str] = &["proc_use", "proc_recent", "proc_made_by"];
 

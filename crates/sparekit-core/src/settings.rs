@@ -49,6 +49,8 @@ struct File {
     roots: Vec<String>,
     #[serde(default)]
     skip: Vec<String>,
+    #[serde(default)]
+    skip_kinds: Vec<String>,
 }
 
 const MB: u64 = 1024 * 1024;
@@ -85,6 +87,10 @@ pub fn apply(cfg: &mut Config, home: &Path) {
     };
     if let Some(bad) = f.skip.iter().find(|s| !SKIPS.contains(&s.as_str())) {
         cfg.settings_error = Some(format!("{}: \"skip\" has no \"{bad}\" (it takes {})", file.display(), SKIPS.join(", ")));
+    }
+    // A mistyped id would leave on a kind the user meant to turn off.
+    if let Some(bad) = f.skip_kinds.iter().find(|k| !kind_known(k, crate::provider::RETIRED)) {
+        cfg.settings_error = Some(format!("{}: \"skip_kinds\" names \"{bad}\", which is no kind sparekit has", file.display()));
     }
     if let Some(bad) = f.keep.iter().chain(&f.roots).find(|p| !expand(home, p).is_absolute()) {
         cfg.settings_error = Some(format!("{}: \"{bad}\" isn't a full path (start it with / or ~/)", file.display()));
@@ -144,6 +150,7 @@ pub fn apply(cfg: &mut Config, home: &Path) {
         }
     }
     cfg.skipped = f.skip.clone();
+    cfg.skip_kinds = f.skip_kinds.clone();
     cfg.rules = rules(cfg, &f);
 }
 
@@ -214,9 +221,59 @@ pub fn changes(state_dir: &Path, wanted: &[(String, u64)]) -> Result<Vec<Change>
     Ok(out)
 }
 
+/// Whether `skip_kinds` may name `id`: a kind sparekit has, or one taken out of the code.
+fn kind_known(id: &str, retired: &[&str]) -> bool {
+    crate::provider::kind(id).is_some() || retired.contains(&id)
+}
+
+/// The kinds turned off in the file as it is now.
+pub fn kinds_off(state_dir: &Path) -> Result<Vec<String>, String> {
+    let mut cfg = Config::isolated(state_dir.to_path_buf());
+    apply(&mut cfg, &crate::config::home());
+    match cfg.settings_error {
+        Some(e) => Err(e),
+        None => Ok(cfg.skip_kinds),
+    }
+}
+
+/// A kind the user wants turned on or off.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KindChange {
+    pub id: String,
+    pub on: bool,
+}
+
+impl KindChange {
+    /// Turning one on offers more; turning one off keeps more.
+    pub fn looser(&self) -> bool {
+        self.on
+    }
+}
+
+/// What `wanted` would change, against the file as it is now. An id no kind has is an
+/// error; a kind already as wanted is left out.
+pub fn kind_changes(state_dir: &Path, wanted: &[(String, bool)]) -> Result<Vec<KindChange>, String> {
+    let off = kinds_off(state_dir)?;
+    let mut out = Vec::new();
+    for (id, on) in wanted {
+        if crate::provider::kind(id).is_none() {
+            return Err(format!("there is no kind \"{id}\""));
+        }
+        if off.contains(id) == *on {
+            out.push(KindChange { id: id.clone(), on: *on });
+        }
+    }
+    Ok(out)
+}
+
 /// Write the changes into the file, keeping everything else in it. Refuses when a value
 /// isn't what it was when the change was made. A value that is the default leaves the file.
 pub fn save(state_dir: &Path, list: &[Change], via: &str) -> Result<(), String> {
+    save_all(state_dir, list, &[], via)
+}
+
+/// The same, with kinds turned on and off.
+pub fn save_all(state_dir: &Path, list: &[Change], kinds: &[KindChange], via: &str) -> Result<(), String> {
     let have = now(state_dir)?;
     let file = path(state_dir);
     let mut v: serde_json::Map<String, serde_json::Value> = match std::fs::read_to_string(&file) {
@@ -242,10 +299,33 @@ pub fn save(state_dir: &Path, list: &[Change], via: &str) -> Result<(), String> 
             v.insert(c.key.clone(), c.to.into());
         }
     }
+    if !kinds.is_empty() {
+        let mut off: Vec<String> = v.get("skip_kinds").and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or_default();
+        for k in kinds {
+            // Changed in the meantime: refused, as a threshold is.
+            if k.on != off.contains(&k.id) {
+                return Err(format!("{} changed in the meantime: look at it again", k.id));
+            }
+            if k.on {
+                off.retain(|x| x != &k.id);
+            } else {
+                off.push(k.id.clone());
+            }
+        }
+        if off.is_empty() {
+            v.remove("skip_kinds");
+        } else {
+            v.insert("skip_kinds".into(), off.into());
+        }
+    }
     let state = crate::state::State::new(state_dir);
     let moved: Vec<_> = list.iter().map(|c| serde_json::json!({"key": c.key, "from": c.from, "to": c.to})).collect();
+    let mut line = serde_json::json!({"time": crate::util::iso(crate::util::now_secs()), "outcome": "rules-changed", "via": via, "rules": moved});
+    if !kinds.is_empty() {
+        line["kinds"] = kinds.iter().map(|k| serde_json::json!({"kind": k.id, "on": k.on})).collect();
+    }
     // The log first, as with a removal: no change of a rule without its line.
-    state.append_log(&serde_json::json!({"time": crate::util::iso(crate::util::now_secs()), "outcome": "rules-changed", "via": via, "rules": moved}))?;
+    state.append_log(&line)?;
     let text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
     state.write("settings.json", &format!("{text}\n"))
 }
@@ -441,6 +521,22 @@ mod tests {
         std::fs::write(path(t.path()), "{").unwrap();
         assert!(want("recent_days", 12).is_err() && save(t.path(), &stale, "page").is_err());
         assert_eq!(std::fs::read_to_string(path(t.path())).unwrap(), "{");
+    }
+
+    #[test]
+    fn an_id_no_kind_has_stops_every_removal() {
+        let cfg = with(r#"{"skip_kinds": ["ios-backup", "no-such-kind"]}"#);
+        assert!(cfg.settings_error.as_deref().is_some_and(|e| e.contains("no-such-kind")), "{:?}", cfg.settings_error);
+        assert!(cfg.skip_kinds.is_empty(), "a file that can't be read changes nothing");
+        let cfg = with(r#"{"skip_kinds": ["ios-backup"]}"#);
+        assert_eq!((cfg.settings_error, cfg.skip_kinds), (None, vec!["ios-backup".to_string()]));
+    }
+
+    #[test]
+    fn a_retired_id_is_valid() {
+        assert!(kind_known("gone-kind", &["gone-kind"]));
+        assert!(!kind_known("gone-kind", &[]));
+        assert!(kind_known("build-dir", &[]));
     }
 
     #[test]

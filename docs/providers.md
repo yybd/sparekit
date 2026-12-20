@@ -162,9 +162,6 @@ In the settings, the kinds that are off, by their ids:
 { "skip_kinds": ["ios-backup"] }
 ```
 
-**Not built yet:** the settings don't read `skip_kinds` today, and refuse it as a key they
-don't know ([gaps.md](gaps.md)).
-
 - **An id no kind has is an error in the settings**, which stops every removal until it is
   fixed: a mistyped id would otherwise leave on a kind the user meant to turn off. **A
   retired id** (of a kind taken out of the code, kept in the core's list) is not an error:

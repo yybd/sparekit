@@ -101,6 +101,8 @@ impl CheckDecl {
                 "open" | "inside" | "claims" | "worth" => removed,
                 "keep" => removed || a == Action::Stop,
                 "here" => removed || a == Action::Stop,
+                // A kind the user turned off: every kind, the worktree too.
+                "off" => true,
                 // Why a kind is only shown.
                 "report_only" => a == Action::Show,
                 _ => a != Action::Show && a != Action::Worktree,
@@ -190,6 +192,12 @@ fn found(l: Looked) -> Vec<Fact> {
     }
 }
 
+/// A kind the user turned off: the user keeps it, as with "always keep". What reaches it is
+/// kept by `inside`.
+fn off(r: &Resource, f: &Facts) -> Looked {
+    Looked::Found(if f.cfg.off(&r.kind) { vec![Fact::new("kind_off", &[("kind", r.kind.clone())])] } else { vec![] })
+}
+
 /// The core's checks on every resource, asked by the scan in this order once its provider
 /// looked: what each finds is added, and anything found keeps it.
 pub fn ask_every(it: &mut Resource, f: &Facts) {
@@ -213,6 +221,21 @@ pub fn ask_every(it: &mut Resource, f: &Facts) {
 pub fn ask_again(it: &mut Resource, f: &Facts) {
     it.holdings.extend(found(ask(&OPEN, it, f)));
     it.removable &= it.holdings.is_empty();
+}
+
+/// Whether the user turned its kind off, asked as the evidence is settled: at the scan and
+/// again right before acting.
+pub fn ask_off(it: &mut Resource, f: &Facts) {
+    if it.holdings.iter().any(|h| h.code == "kind_off") {
+        return;
+    }
+    let x = found(ask(&OFF, it, f));
+    if !x.is_empty() {
+        for h in x {
+            it.holdings.insert(0, h);
+        }
+        it.removable = false;
+    }
 }
 
 /// Whether the kind can be carried out here, asked as the evidence is settled.
@@ -256,7 +279,7 @@ pub const INSIDE: CheckDecl = CheckDecl {
     id: "inside",
     applies: Applies::Every,
     question: "use",
-    finds: &[("reach_kept", Type::Value), ("reach_unknown", Type::Unknown)],
+    finds: &[("reach_kept", Type::Value), ("reach_unknown", Type::Unknown), ("reach_off", Type::Use)],
     look: Look::Recorded,
 };
 
@@ -512,8 +535,17 @@ pub const TREE_FILES: CheckDecl = CheckDecl {
     look: Look::Worktree,
 };
 
+/// A kind the user turned off, on a resource of it.
+pub const OFF: CheckDecl = CheckDecl {
+    id: "off",
+    applies: Applies::Every,
+    question: "keep",
+    finds: &[("kind_off", Type::Use)],
+    look: Look::Core(off),
+};
+
 /// Every check.
-pub const ALL: &[&CheckDecl] = &[&OPEN, &INSIDE, &KEEP, &CLAIMS, &HERE, &WORTH, &REPORT_ONLY, &RECENT, &TEMP_RECENT, &TREE_BUILD_RECENT, &PROC_RECENT, &PROC_INSIDE, &MODEL_OPEN, &DEVICE_RUNNING, &PROC_USE, &NEEDED, &DEVICE_NEEDED, &MODEL_NEEDED, &WORK, &TEMP_SESSION, &TREE_SESSION, &PROC_MADE_BY, &TREE_CHANGES, &TREE_PROCESSES, &TREE_SESSIONS, &TREE_DESKTOP, &TREE_CHAT, &TREE_RECENT, &TREE_GIT, &TREE_FILES];
+pub const ALL: &[&CheckDecl] = &[&OFF, &OPEN, &INSIDE, &KEEP, &CLAIMS, &HERE, &WORTH, &REPORT_ONLY, &RECENT, &TEMP_RECENT, &TREE_BUILD_RECENT, &PROC_RECENT, &PROC_INSIDE, &MODEL_OPEN, &DEVICE_RUNNING, &PROC_USE, &NEEDED, &DEVICE_NEEDED, &MODEL_NEEDED, &WORK, &TEMP_SESSION, &TREE_SESSION, &PROC_MADE_BY, &TREE_CHANGES, &TREE_PROCESSES, &TREE_SESSIONS, &TREE_DESKTOP, &TREE_CHAT, &TREE_RECENT, &TREE_GIT, &TREE_FILES];
 
 /// Every check that applies to a resource of `kind`, on every resource first.
 pub fn of(kind: &Kind) -> Vec<&'static CheckDecl> {
@@ -615,7 +647,7 @@ mod tests {
         // Every removable kind is asked every one of them but why a kind is only shown.
         let build = crate::provider::kind("build-dir").unwrap();
         let every: Vec<&str> = of(build).iter().filter(|c| c.applies == Applies::Every).map(|c| c.id).collect();
-        assert_eq!(every, ["open", "inside", "keep", "claims", "here", "worth"]);
+        assert_eq!(every, ["off", "open", "inside", "keep", "claims", "here", "worth"]);
     }
 
     /// "Doesn't apply" comes from the check's own rule, never from a missing answer.
@@ -631,7 +663,7 @@ mod tests {
         // No look of the core's answers "doesn't apply" for a resource with a place on disk.
         let ok = Facts { cfg: &c, open: &Ok(vec![]), claims: None };
         let r = item("build-dir", Some("/nowhere/x"));
-        for look in [open as fn(&Resource, &Facts) -> Looked, claims, keep, worth, here] {
+        for look in [open as fn(&Resource, &Facts) -> Looked, claims, keep, worth, here, off] {
             assert_ne!(look(&r, &ok), Looked::NotApplicable);
         }
     }

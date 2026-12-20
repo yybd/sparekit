@@ -162,6 +162,13 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
             results.push(r);
             continue;
         }
+        // Turned off since the scan: the settings say now, not the scan.
+        if let Some(kind) = scan.items.iter().chain(&scan.worktrees).find(|i| i.id == id).map(|i| i.kind.as_str()).filter(|k| cfg.off(k)) {
+            r.reason = Some(format!("{kind} is turned off in your settings"));
+            log(&state, dry_run, &r, via, None);
+            results.push(r);
+            continue;
+        }
         if let Some(old) = scan.items.iter().find(|i| i.id == id) {
             remove_item(&recheck_cfg, &state, dry_run, via, old, want, &mut r);
             results.push(r);

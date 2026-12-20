@@ -19,7 +19,7 @@ pub const STAYS: &[&str] =
 
 fn stays(code: &str) -> &'static str {
     match code {
-        "kept_by_you" => "you",
+        "kept_by_you" | "kind_off" | "reach_off" => "you",
         "booted" | "emulator_running" | "devices_booted" | "procs_in_repo" | "model_open" | "wt_in_use" | "proc_window"
         | "proc_connected" | "proc_busy" | "proc_tty" | "proc_agent_inside" | "proc_self" | "proc_tests" | "proc_parent" | "sim_held"
         | "session_busy" | "session_running" | "temp_session_open" | "temp_in_use" | "files_open" | "claimed" => "use",
@@ -125,7 +125,7 @@ pub fn of_worktree(w: &Worktree) -> &'static str {
     if w.removable {
         return "candidate";
     }
-    let by_you = w.wt().kept_by.iter().any(|f| matches!(f.code.as_str(), "kept_by_you" | "reach_kept"));
+    let by_you = w.wt().kept_by.iter().any(|f| matches!(f.code.as_str(), "kept_by_you" | "reach_kept" | "kind_off" | "reach_off"));
     let finished = !w.wt().release_files.is_empty();
     if w.wt().dirty.is_some_and(|d| d > 0) || !w.wt().in_use.is_empty() || w.wt().held.is_some() || by_you || finished {
         "protected"

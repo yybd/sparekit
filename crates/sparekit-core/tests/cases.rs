@@ -111,9 +111,30 @@ fn a_server_two_sessions_share_is_never_ended() {
 /// Case 4: A kind turned off, inside a resource of another kind: an action that would remove it is
 /// kept; one that doesn't reach it goes by its other checks.
 #[test]
-#[ignore = "stage 4: there is no switch per kind"]
 fn a_kind_that_is_off_inside_another_keeps_what_would_remove_it() {
-    panic!("stage 4 builds `skip_kinds`, which this case needs");
+    let (m, quiet, _) = two_worktrees(&["worktree-build"]);
+    let r = m.scan();
+    let w = r.worktrees.iter().find(|w| w.path.as_deref() == Some(quiet.as_path())).unwrap();
+    assert!(!w.removable && codes(w).contains(&"reach_off"), "{:?}", w.holdings);
+    assert_eq!(w.outcome, "protected");
+}
+
+/// A machine with two quiet worktrees, one holding a build folder, and the kinds in `off`
+/// turned off.
+fn two_worktrees(off: &[&str]) -> (Machine, std::path::PathBuf, std::path::PathBuf) {
+    let mut m = Machine::empty(here());
+    let app = m.repo("app");
+    let quiet = app.join(".claude/worktrees/quiet");
+    let plain = app.join(".claude/worktrees/plain");
+    for (w, b) in [(&quiet, "quiet"), (&plain, "plain")] {
+        fixture::git(&app, &["worktree", "add", "-q", "-b", b, w.to_str().unwrap()]);
+    }
+    m.put("Developer/app/.claude/worktrees/quiet/node_modules/pkg/index.js", 64 * 1024);
+    // Claude Code's records are read, and name no session.
+    fs::create_dir_all(m.home.join(".claude/sessions")).unwrap();
+    m.age();
+    m.cfg.skip_kinds = off.iter().map(|k| k.to_string()).collect();
+    (m, quiet, plain)
 }
 
 /// Case 5: A holder's records can't be read, or changed format: unknown on what they could name,
@@ -253,9 +274,70 @@ fn a_process_whose_open_files_cant_be_read_holds_what_it_could_use() {
 
 /// Case 12: A worktree holds a build folder of a kind that is off: the worktree is kept, and says why.
 #[test]
-#[ignore = "stage 4: there is no switch per kind"]
 fn a_worktree_holding_a_build_folder_of_a_kind_that_is_off_is_kept_and_says_why() {
-    panic!("stage 4 builds `skip_kinds`, which this case needs");
+    let (m, quiet, _) = two_worktrees(&[]);
+    assert!(wt(&m.scan(), &quiet).removable, "offered while every kind is on");
+    let (m, quiet, _) = two_worktrees(&["worktree-build"]);
+    let w = wt(&m.scan(), &quiet);
+    assert!(!w.removable);
+    let why = w.holdings.iter().find(|h| h.code == "reach_off").expect("says why");
+    assert_eq!(why.args["kind"], "worktree-build");
+    assert!(why.args["path"].ends_with("node_modules"), "{why:?}");
+}
+
+fn wt(r: &ScanReport, p: &Path) -> Resource {
+    r.worktrees.iter().find(|w| w.path.as_deref() == Some(p)).cloned().unwrap()
+}
+
+/// A worktree with nothing of the kind that is off is judged as when every kind is on.
+#[test]
+fn an_unrelated_worktree_is_judged_as_before() {
+    let (m, _, plain) = two_worktrees(&[]);
+    let before = wt(&m.scan(), &plain);
+    let (m, _, plain) = two_worktrees(&["worktree-build"]);
+    let after = wt(&m.scan(), &plain);
+    assert!(after.removable, "{:?}", after.holdings);
+    assert_eq!((&before.outcome, codes(&before)), (&after.outcome, codes(&after)));
+}
+
+/// Rows are left out only once everything is decided: the build folder isn't listed, and
+/// still kept the worktree it is in.
+#[test]
+fn rows_are_left_out_only_after_deciding() {
+    let (m, quiet, _) = two_worktrees(&["worktree-build"]);
+    let r = m.scan();
+    assert!(!r.items.iter().any(|i| i.kind == "worktree-build"));
+    assert_eq!(r.kinds_off, ["worktree-build"]);
+    assert!(codes(&wt(&r, &quiet)).contains(&"reach_off"));
+}
+
+/// A kind turned off isn't listed or offered, and isn't removed.
+#[test]
+fn a_kind_that_is_off_is_not_listed_offered_or_acted_on() {
+    let mut m = Machine::full(here());
+    m.age();
+    let it = m.scan().items.into_iter().find(|i| i.kind == "build-dir" && i.removable).expect("an offered build folder");
+    m.cfg.skip_kinds = vec!["build-dir".into()];
+    let r = m.scan();
+    assert!(!r.items.iter().any(|i| i.kind == "build-dir"));
+    assert_eq!(r.kinds_off, ["build-dir"]);
+    assert_eq!(remove(&m.cfg, std::slice::from_ref(&it.id), false, "app").unwrap().results[0].outcome, "refused");
+    assert!(it.path.as_ref().unwrap().exists());
+}
+
+/// A kind turned off after the scan: the settings say now, not the scan.
+#[test]
+fn a_kind_turned_off_after_the_scan_refuses_the_removal() {
+    let mut m = Machine::full(here());
+    m.age();
+    let r = m.scan();
+    let it = r.items.iter().find(|i| i.kind == "build-dir" && i.removable).cloned().expect("an offered build folder");
+    m.cfg.skip_kinds = vec!["build-dir".into()];
+    let dry = remove(&m.cfg, std::slice::from_ref(&it.id), true, "app").unwrap();
+    assert_eq!(dry.results[0].outcome, "refused");
+    assert!(dry.results[0].reason.as_deref().is_some_and(|x| x.contains("turned off")), "{:?}", dry.results[0].reason);
+    assert_eq!(remove(&m.cfg, std::slice::from_ref(&it.id), false, "app").unwrap().results[0].outcome, "refused");
+    assert!(it.path.as_ref().unwrap().exists());
 }
 
 /// Case 13: The system can't carry out the kind's method: a review holding, shown and not offered.

@@ -7,7 +7,7 @@ builds, its steps, and the tests that end it. A stage is done only when its test
 its lines have left [gaps.md](gaps.md); when the last stage is done, gaps.md and this page
 have nothing left to say and go.
 
-**Status:** stages 0 to 3 are built (20.12.2026). The stages after them wait.
+**Status:** stages 0 to 4 are built (20.12.2026). The stages after them wait.
 
 ## What specifies what
 
@@ -426,21 +426,48 @@ holding.
 
 **Tests that end it:**
 
-- [ ] `every_kind_chooses_checks_there_are`, `every_kind_has_its_words`;
-- [ ] `a_kind_that_is_off_is_not_listed_offered_or_acted_on`;
-- [ ] `a_worktree_holding_a_build_folder_of_a_kind_that_is_off_is_kept_and_says_why`, and
+- [x] `every_kind_chooses_checks_there_are`, `every_kind_has_its_words`;
+- [x] `a_kind_that_is_off_is_not_listed_offered_or_acted_on`;
+- [x] `a_worktree_holding_a_build_folder_of_a_kind_that_is_off_is_kept_and_says_why`, and
       `an_unrelated_worktree_is_judged_as_before` (two cases);
-- [ ] `a_kind_turned_off_after_the_scan_refuses_the_removal`;
-- [ ] `an_id_no_kind_has_stops_every_removal`, `a_retired_id_is_valid`;
-- [ ] `turning_a_kind_on_needs_a_yes`, `…_off_is_saved_at_once`, both logged first;
-- [ ] `a_policy_never_acts_on_a_kind_that_is_off`;
-- [ ] `rows_are_left_out_only_after_deciding`: a build folder left out of the list still
+- [x] `a_kind_turned_off_after_the_scan_refuses_the_removal`;
+- [x] `an_id_no_kind_has_stops_every_removal`, `a_retired_id_is_valid`;
+- [x] `turning_a_kind_on_needs_a_yes`, `…_off_is_saved_at_once`, both logged first;
+- [x] `a_policy_never_acts_on_a_kind_that_is_off`;
+- [x] `rows_are_left_out_only_after_deciding`: a build folder left out of the list still
       gave its holding;
-- [ ] the fixture's diff is empty with no kind off, and shows only the off kind's effect
+- [x] the fixture's diff is empty with no kind off, and shows only the off kind's effect
       with one off;
-- [ ] on the page, by hand: a switch turned off hides the kind and names it; turning it on
+- [x] on the page, by hand: a switch turned off hides the kind and names it; turning it on
       opens the system's dialog;
 - [ ] the end-of-stage list.
+
+*Where stage 4 stands:* every named test above passes, and the two cases of a kind that is
+off are un-ignored. *Built as:* every kind is a `Kind` literal in its provider; `loses` and
+`comes_back` name words that were already there, and a contract test holds that each has
+them. The kinds went over in one commit, not one per provider, and `worktree-builds` in a
+second. The check "a kind the user turned off" (`off`) is declared with the other checks on
+every resource and asked as the evidence is settled, so a scan and the check again before
+acting ask it alike; a worktree, which has its own evidence set, gets it from the scan.
+What would remove a resource of a kind that is off is kept by `inside` (`reach_off`), even
+when something else keeps it too, so the reason is said; a reach not known stays
+`reach_unknown`. The build folders of a worktree that would go whole are looked for only
+while their kind is off: with every kind on, no answer changes. Rows of kinds that are off
+are left out last, after reach and the verdicts; the report gives `kinds_off`, an added
+field, so `REPORT_VERSION` stays 7. Acting refuses one by the settings as they are now; a
+policy filters them before it chooses. Turning on and off goes through the rules request
+(`"kinds"`): off is saved at once, on asks the system's dialog with a row for each kind;
+the log line `rules-changed` carries `kinds` and is written before the file. The CLI names
+them at the end of `scan` and in `rules`. A fixture test turns off each kind in turn: only
+its rows go, and what changes elsewhere is a `reach_off`. The fixture's answers didn't
+move. A scan of a real Mac before and after: of 533 resources, none differs (a first run
+differed only in files open at that moment, and a second, the other way round, in none). On
+the page, by hand, in Hebrew, with a state folder of its own: a switch turned off was saved
+and logged, named on the Rules screen, and its kind left the list at the next scan; turning
+it on opened the system's dialog with the kind's row, and nothing changed while it waited.
+The dialog was closed unanswered. The suite passes on macOS and on Linux in a container as
+an ordinary user, but for the known `memory` test that needs 20 processes; clippy gives no
+warning. Not done: CI, a real Linux machine, the page in English.
 
 ---
 

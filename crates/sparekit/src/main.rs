@@ -592,6 +592,7 @@ fn print_rules(cfg: &Config) {
     list("local_files", cfg.local_files.clone());
     list("roots", cfg.roots.iter().map(|p| tilde(p)).collect());
     list("skip", cfg.skipped.clone());
+    list("skip_kinds", cfg.skip_kinds.clone());
     println!("\nChange them in {} (JSON, the names on the left). Only you can: no flag and no agent tool lowers a rule.", tilde(&file));
     println!("Example: {{\"build_stale_days\": 60, \"keep\": [\"~/code/atlas\"], \"local_files\": [\"*.sqlite\"]}}");
 }
@@ -694,6 +695,9 @@ fn print_scan(r: &sparekit_core::ScanReport) {
     }
     if !r.keep.is_empty() {
         println!("rule: you always keep {}", r.keep.iter().map(|p| tilde(p)).collect::<Vec<_>>().join(", "));
+    }
+    if !r.kinds_off.is_empty() {
+        println!("rule: you turned off {} (still checked, so they keep what holds them; not listed)", r.kinds_off.join(", "));
     }
     if t.removable_count > 0 {
         println!("Details: sparekit explain <id>. Remove: sparekit remove <id>… (asks first).");

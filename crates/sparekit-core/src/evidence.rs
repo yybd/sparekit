@@ -271,7 +271,9 @@ pub fn settle_item(cfg: &crate::config::Config, it: &mut crate::model::Resource,
         debug_assert!(it.loses.iter().all(|l| k.loses.contains(&l.code.as_str())), "a {} says it loses {:?}, which its kind doesn't declare", k.id, it.loses);
         debug_assert!(it.comes_back.code.is_empty() || k.comes_back.contains(&it.comes_back.code.as_str()), "a {} comes back by {}, which its kind doesn't declare", k.id, it.comes_back.code);
     }
-    crate::checks::ask_here(it, &crate::checks::Facts { cfg, open, claims: None });
+    let facts = crate::checks::Facts { cfg, open, claims: None };
+    crate::checks::ask_off(it, &facts);
+    crate::checks::ask_here(it, &facts);
     it.evidence = of_item(cfg, it, open);
     if it.removable && !allows(&it.evidence) {
         for c in it.evidence.iter().filter(|c| !c.clear() && c.found.is_empty()) {
@@ -402,14 +404,14 @@ mod tests {
     }
 
     #[test]
-    fn a_kind_only_shown_is_asked_nothing_and_never_goes() {
+    fn a_kind_only_shown_is_asked_only_why_and_whether_it_is_off_and_never_goes() {
         let cfg = crate::config::Config::isolated("/nonexistent".into());
         let mut it = trash_item("cache", Some("/nowhere/cache"));
         (it.method, it.removable) = (crate::model::Method::None, false);
         it.holdings.push(Fact::new("cache_report_only", &[("tool", "npm".into())]));
         judge_item(&cfg, &mut it, &Ok(vec![]));
-        assert_eq!(it.evidence.len(), 1);
-        assert_eq!(it.evidence[0].q, "action");
+        let qs: Vec<&str> = it.evidence.iter().map(|c| c.q.as_str()).collect();
+        assert_eq!(qs, ["action", "keep"]);
         assert!(!it.removable);
     }
 

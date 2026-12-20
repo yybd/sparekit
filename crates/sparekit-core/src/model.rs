@@ -248,6 +248,9 @@ pub struct ScanReport {
     /// Parts of the scan the user's settings turn off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skipped: Vec<String>,
+    /// Kinds the user's settings turn off: found and checked, not listed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kinds_off: Vec<String>,
     /// More names of local files, from the user's settings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub local_files: Vec<String>,

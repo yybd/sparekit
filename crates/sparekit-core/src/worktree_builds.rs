@@ -61,7 +61,9 @@ pub fn found(look: &mut crate::provider::Look) -> crate::provider::Found {
 /// The build folders of every worktree the scan keeps. One that is removable whole takes its
 /// build folders with it, so they aren't listed again.
 pub fn discover(cfg: &Config, worktrees: &[Worktree]) -> Vec<(Resource, PathBuf)> {
-    let kept: Vec<&Worktree> = worktrees.iter().filter(|w| !w.removable).collect();
+    // Turned off, they are found in every worktree: one that would go whole takes them along,
+    // so it is kept too (`scan::reach_inside`).
+    let kept: Vec<&Worktree> = worktrees.iter().filter(|w| !w.removable || cfg.off(KIND)).collect();
     if !cfg.caches || kept.is_empty() {
         return vec![];
     }

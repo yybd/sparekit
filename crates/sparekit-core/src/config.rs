@@ -107,6 +107,8 @@ pub struct Config {
     pub roots: Vec<PathBuf>,
     /// From the settings: the parts of the scan that are off.
     pub skipped: Vec<String>,
+    /// From the settings: the kinds the user turned off, by their ids.
+    pub skip_kinds: Vec<String>,
     /// Every threshold as it stands, with its default.
     pub rules: Vec<crate::settings::Rule>,
     /// Why the settings couldn't be read. While set, nothing is removed.
@@ -246,6 +248,7 @@ impl Config {
             local_files: vec![],
             roots: vec![],
             skipped: vec![],
+            skip_kinds: vec![],
             rules: vec![],
             settings_error: None,
             only_looks: crate::platform::can_change().err(),
@@ -308,6 +311,7 @@ impl Config {
             local_files: vec![],
             roots: vec![],
             skipped: vec![],
+            skip_kinds: vec![],
             rules: vec![],
             settings_error: None,
             only_looks: None,
@@ -337,6 +341,12 @@ impl Config {
 
     /// Whether things of `kind` only show on this system: removing or stopping them wasn't
     /// tried here yet.
+    /// Whether the user turned `kind` off: still found and checked, never listed, offered or
+    /// acted on.
+    pub fn off(&self, kind: &str) -> bool {
+        self.skip_kinds.iter().any(|k| k == kind)
+    }
+
     pub fn closed(&self, kind: &str) -> bool {
         !self.only_kinds.is_empty() && !self.only_kinds.iter().any(|k| k == kind)
     }

@@ -75,19 +75,28 @@ impl Request {
 #[derive(Debug, PartialEq)]
 pub struct RulesRequest {
     pub rules: Vec<(String, u64)>,
+    /// Kinds to turn on (true) or off (false).
+    pub kinds: Vec<(String, bool)>,
     /// The language of the page the request came from.
     pub words: &'static Words,
     pub via: &'static str,
 }
 
 impl RulesRequest {
-    /// `{"rules": {"recent_days": 14}, "lang": "he"}`.
+    /// `{"rules": {"recent_days": 14}, "kinds": {"ios-backup": false}, "lang": "he"}`.
     pub fn parse(body: &str, via: &'static str) -> Option<Self> {
         let v: Value = serde_json::from_str(body).ok()?;
-        let rules: Vec<(String, u64)> =
-            v.get("rules")?.as_object()?.iter().map(|(k, n)| Some((k.clone(), n.as_u64()?))).collect::<Option<_>>()?;
-        (!rules.is_empty() && rules.len() <= 20)
-            .then(|| RulesRequest { rules, words: words::for_locale(v.get("lang").and_then(Value::as_str)), via })
+        let rules: Vec<(String, u64)> = match v.get("rules") {
+            Some(r) => r.as_object()?.iter().map(|(k, n)| Some((k.clone(), n.as_u64()?))).collect::<Option<_>>()?,
+            None => vec![],
+        };
+        let kinds: Vec<(String, bool)> = match v.get("kinds") {
+            Some(r) => r.as_object()?.iter().map(|(k, b)| Some((k.clone(), b.as_bool()?))).collect::<Option<_>>()?,
+            None => vec![],
+        };
+        let n = rules.len() + kinds.len();
+        (n > 0 && rules.len() <= 20 && kinds.len() <= 64)
+            .then(|| RulesRequest { rules, kinds, words: words::for_locale(v.get("lang").and_then(Value::as_str)), via })
     }
 }
 
@@ -101,7 +110,8 @@ pub fn change_rules(
 ) -> Result<Value, String> {
     let w = req.words;
     let list = crate::settings::changes(&cfg.state_dir, &req.rules)?;
-    if list.iter().any(|c| c.looser) {
+    let kinds = crate::settings::kind_changes(&cfg.state_dir, &req.kinds)?;
+    if list.iter().any(|c| c.looser) || kinds.iter().any(|k| k.looser()) {
         tell(json!({"verb": "rules", "state": "asking"}));
         let row = |c: &crate::settings::Change| {
             let moved = w.app.from_to.replace("{a}", &c.from.to_string()).replace("{b}", &c.to.to_string()).replace("{unit}", &w.unit(&c.unit));
@@ -114,8 +124,17 @@ pub fn change_rules(
         let q = Question {
             title: w.app.ask_rules.to_string(),
             // What is asked about: more offered, or what is held deleted sooner.
-            note: if list.iter().filter(|c| c.looser).all(|c| c.key == "hold_days") { w.app.rules_note_held.to_string() } else { w.app.rules_note.to_string() },
-            groups: vec![Group { rows: list.iter().map(row).collect(), ..Default::default() }],
+            note: if !kinds.iter().any(|k| k.on) && list.iter().filter(|c| c.looser).all(|c| c.key == "hold_days") { w.app.rules_note_held.to_string() } else { w.app.rules_note.to_string() },
+            groups: vec![Group {
+                rows: list
+                    .iter()
+                    .map(row)
+                    // Turning a kind on offers more; turning one off is shown with it, as it is
+                    // saved with it.
+                    .chain(kinds.iter().filter(|k| k.on).map(|k| Row { name: w.kind(&k.id), size: None, lines: vec![Line::new(w.app.kind_on.clone())] }))
+                    .collect(),
+                ..Default::default()
+            }],
             danger: false,
             yes: &w.app.change,
             no: &w.app.cancel,
@@ -125,10 +144,10 @@ pub fn change_rules(
             return Ok(json!({"verb": "rules", "state": "declined"}));
         }
     }
-    if !list.is_empty() {
-        crate::settings::save(&cfg.state_dir, &list, req.via)?;
+    if !list.is_empty() || !kinds.is_empty() {
+        crate::settings::save_all(&cfg.state_dir, &list, &kinds, req.via)?;
     }
-    let keys: Vec<&str> = list.iter().map(|c| c.key.as_str()).collect();
+    let keys: Vec<&str> = list.iter().map(|c| c.key.as_str()).chain(kinds.iter().map(|k| k.id.as_str())).collect();
     Ok(json!({"verb": "rules", "state": "done", "done": keys}))
 }
 
@@ -729,6 +748,43 @@ pub(crate) mod tests {
                 assert!(w.page.contains_key(&format!("y_unit_{}", r.unit)), "{} {}", w.lang, r.unit);
             }
         }
+    }
+
+    fn kinds_req(body: &str) -> RulesRequest {
+        RulesRequest::parse(body, "page").unwrap()
+    }
+
+    fn kind_log(dir: &std::path::Path) -> String {
+        std::fs::read_to_string(dir.join("log.jsonl")).unwrap_or_default()
+    }
+
+    #[test]
+    fn turning_a_kind_off_is_saved_at_once_and_logged_first() {
+        let t = tempfile::tempdir().unwrap();
+        let cfg = Config::isolated(t.path().to_path_buf());
+        let done = change_rules(&cfg, &kinds_req(r#"{"kinds":{"ios-backup":false}}"#), |_| panic!("asked"), |_| {}).unwrap();
+        assert_eq!(done["state"], "done");
+        assert_eq!(crate::settings::kinds_off(t.path()).unwrap(), ["ios-backup"]);
+        assert!(kind_log(t.path()).contains(r#""kind":"ios-backup","on":false"#), "{}", kind_log(t.path()));
+        // An id no kind has is refused, and saves nothing; a value that isn't yes or no isn't a request.
+        assert!(change_rules(&cfg, &kinds_req(r#"{"kinds":{"no-such-kind":false}}"#), |_| true, |_| {}).is_err());
+        assert_eq!(RulesRequest::parse(r#"{"kinds":{"ios-backup":"off"}}"#, "page"), None);
+    }
+
+    #[test]
+    fn turning_a_kind_on_needs_a_yes_and_is_logged_first() {
+        let t = tempfile::tempdir().unwrap();
+        let cfg = Config::isolated(t.path().to_path_buf());
+        change_rules(&cfg, &kinds_req(r#"{"kinds":{"ios-backup":false}}"#), |_| panic!("asked"), |_| {}).unwrap();
+        let on = kinds_req(r#"{"kinds":{"ios-backup":true},"lang":"he"}"#);
+        let mut asked = None;
+        assert_eq!(change_rules(&cfg, &on, |q| { asked = Some(q); false }, |_| {}).unwrap()["state"], "declined");
+        assert!(asked.unwrap().details().contains(&words::for_locale(Some("he")).kind("ios-backup")));
+        assert_eq!(crate::settings::kinds_off(t.path()).unwrap(), ["ios-backup"], "a no changes nothing");
+        assert!(!kind_log(t.path()).contains(r#""on":true"#));
+        change_rules(&cfg, &on, |_| true, |_| {}).unwrap();
+        assert!(crate::settings::kinds_off(t.path()).unwrap().is_empty());
+        assert!(kind_log(t.path()).contains(r#""kind":"ios-backup","on":true"#), "{}", kind_log(t.path()));
     }
 
     #[test]

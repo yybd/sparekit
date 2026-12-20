@@ -756,6 +756,29 @@ fn a_policy_scans_only_what_skip_allows() {
     assert_eq!(sparekit_core::policy::run(&fx.cfg, &p, me, true).unwrap().removed.len(), 1);
 }
 
+/// A kind the user turned off is never acted on by a policy that names it.
+#[test]
+fn a_policy_never_acts_on_a_kind_that_is_off() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let mut fx = fx();
+    let a = fx.repo("a");
+    fx.age_repo(&a);
+    let me = fs::metadata(&fx.base).unwrap().uid();
+    let p = fx.base.join("state/policy.json");
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    let until = sparekit_core::util::iso(sparekit_core::util::now_secs() + 30 * 86_400);
+    fs::write(&p, format!(
+        r#"{{"v":1,"kinds":["build-dir"],"roots":["{}"],"older_than_days":14,"max_per_run_gb":5,"until":"{}"}}"#,
+        fx.root.display(), &until[..10])).unwrap();
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
+    fx.cfg.skip_kinds = vec!["build-dir".into()];
+    let run = sparekit_core::policy::run(&fx.cfg, &p, me, false).unwrap();
+    assert!(run.removed.is_empty() && run.refused.is_empty(), "{run:?}");
+    assert!(a.join("node_modules").exists());
+    fx.cfg.skip_kinds.clear();
+    assert_eq!(sparekit_core::policy::run(&fx.cfg, &p, me, true).unwrap().removed.len(), 1);
+}
+
 /// A machine with no trash: what is removed waits in sparekit's own folder, comes back
 /// from there, and is deleted only after the days it is held for.
 #[test]

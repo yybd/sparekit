@@ -157,3 +157,29 @@ fn the_linux_layout_answers_the_same() {
     };
     assert_eq!(by_name(Layout::Mac), by_name(Layout::Linux));
 }
+
+/// With one kind turned off, the answers differ only by it: its rows are gone, and what would
+/// have removed one of them is kept, saying so. Each kind in turn.
+#[test]
+fn a_kind_turned_off_changes_only_its_own_rows_and_what_holds_them() {
+    let m = Machine::full(Layout::Linux);
+    let all = m.answers(&m.scan());
+    let rows = |v: &serde_json::Value| v.as_array().unwrap().clone();
+    for kind in kinds_of(&m) {
+        let mut m = Machine::full(Layout::Linux);
+        m.cfg.skip_kinds = vec![kind.clone()];
+        let off = m.answers(&m.scan());
+        for row in rows(&off) {
+            assert_ne!(row["kind"], kind.as_str(), "{kind} is listed while it is off");
+            let before = rows(&all).into_iter().find(|b| b["kind"] == row["kind"] && b["where"] == row["where"] && b["name"] == row["name"]);
+            let Some(before) = before else { panic!("{kind} off: a new row {row}") };
+            if before != row {
+                let h = row["holdings"].as_array().unwrap();
+                assert!(h.iter().any(|c| c == "reach_off"), "{kind} off changed {before} into {row}");
+                assert_eq!(row["answer"], "protected", "{row}");
+            }
+        }
+        let gone = rows(&all).iter().filter(|r| r["kind"] == kind.as_str()).count();
+        assert_eq!(rows(&all).len() - gone, rows(&off).len(), "{kind} off left out other rows");
+    }
+}

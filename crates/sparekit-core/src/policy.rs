@@ -164,7 +164,8 @@ pub fn run(cfg: &Config, path: &Path, owner: u32, dry_run: bool) -> Result<Run, 
     let via = format!("policy:{}", p.hash);
     let mut out = Run { policy: p.clone(), dry_run, removed: vec![], over_cap: vec![], unmeasured: vec![], refused: vec![], freed_bytes: 0 };
     let mut taken: u64 = 0;
-    for it in chosen(&p, report.items.iter(), now) {
+    // A kind turned off isn't listed; and were it, a policy never acts on one.
+    for it in chosen(&p, report.items.iter().filter(|i| !look.off(&i.kind)), now) {
         let size = match fits(it.frees_bytes.or(it.size_bytes), taken, p.max_bytes) {
             Fits::Yes(size) => size,
             Fits::Unmeasured => {

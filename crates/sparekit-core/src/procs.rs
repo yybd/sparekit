@@ -1002,6 +1002,8 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
             _ if !seen.insert(id.clone()) => Some("listed twice".into()),
             _ if scan.shared_id(&id) => Some("more than one thing in the last scan has this id: scan again".into()),
             None => Some("not a process from the last scan".into()),
+            // Turned off since the scan: the settings say now, not the scan.
+            Some(o) if cfg.off(&o.kind) => Some(format!("{} is turned off in your settings", o.kind)),
             // An agent could otherwise end another agent's session, or its own.
             Some(_) if session.is_some() && !matches!(via, "app" | "page") => {
                 Some("only a person can stop a session, in the sparekit app or on its page".into())
