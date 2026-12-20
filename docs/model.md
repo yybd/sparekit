@@ -10,7 +10,7 @@ needed, and then with the owner's word.
 
 **Status:** set by the owner on 2026-12-20 as the definition to build on. This page says
 only what the model is; where the code doesn't match it yet is in [gaps.md](gaps.md), which
-empties as the code follows. The safety rules in
+empties as the code follows, in the stages of [plan.md](plan.md). The safety rules in
 [design.md](design.md#safety-rules--every-module-keeps-them) stand above it: nothing here
 weakens one.
 

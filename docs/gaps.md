@@ -4,7 +4,8 @@
 
 [model.md](model.md) says what sparekit is to be; the other pages describe it that way.
 This page is the one list of where the code differs today. A line leaves when the code
-follows; when the page is empty it goes.
+follows; when the page is empty it goes. The order the lines are closed in is
+[plan.md](plan.md).
 
 ## In the code
 

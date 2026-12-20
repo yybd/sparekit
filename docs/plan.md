@@ -1,0 +1,494 @@
+# The plan: building the model
+
+How the code is brought to [model.md](model.md), in stages. Each stage has a goal, what it
+builds, its steps, and the tests that end it. A stage is done only when its tests pass and
+its lines have left [gaps.md](gaps.md); when the last stage is done, gaps.md and this page
+have nothing left to say and go.
+
+**Status:** a plan, waiting for the owner's word to start. Nothing in it is built.
+
+## What specifies what
+
+One home for each fact. The plan adds no definition of its own:
+
+| What | Where |
+|---|---|
+| The seven concepts, the five rules, the cases | [model.md](model.md) |
+| Every format, field by field: kind, provider, check, holder, claim, `skip_kinds`, platform | [providers.md](providers.md) |
+| How each module is added, taken out, kept, tested and documented | [adding.md](adding.md) |
+| The safety rules, each kind's and each holder's behaviour, the ways in | [design.md](design.md) |
+| Where each thing lives in the code | [architecture.md](architecture.md) |
+| What a policy may do | [policy.md](policy.md) |
+| Each system | [systems.md](systems.md), [linux.md](linux.md), [windows.md](windows.md) |
+| Where the code differs today | [gaps.md](gaps.md) |
+| The core's inner interfaces, which no page above gives | [below](#the-cores-inner-interfaces) |
+
+## Rules of the build
+
+They hold in every stage.
+
+1. **Safety first, form after.** Stages 1 and 2 close the holes; stages 3 to 5 change the
+   code's form and may not change what is offered; stages 6 to 8 add.
+2. **No stage offers more without the owner's word.** Every stage ends with the fixture
+   comparison (stage 0): the candidates before and after. A resource offered after and
+   not before is named in the commit, and needs the owner's word
+   ([model.md](model.md#8-rules), rule 4). A resource kept after and offered before is
+   named too, with the holding that keeps it.
+3. **A test first.** Each change starts with a test that fails for the reason the change
+   exists, and ends with it passing.
+4. **Tests work only in temp dirs they made.** On this machine sparekit is tried with
+   `scan` and `--dry-run` only, never `remove`.
+5. **The suite stays green between commits.** One logical change is one commit; a stage
+   is several.
+6. **Words in ten languages** for every new holding, kind and source, in the same commit.
+7. **A change to a safety rule of [design.md](design.md#safety-rules--every-module-keeps-them)
+   is not in this plan.** If a stage seems to need one, it stops and asks.
+8. **The docs move with the code:** the stage's lines leave gaps.md, a "not yet so in the
+   code" note leaves the page it is on, and a module written in the model's form takes its
+   documentation into its code ([adding.md](adding.md#documenting-a-module)).
+
+## The end of every stage
+
+The same list closes each one, after the stage's own tests:
+
+- [ ] `cargo test --workspace` passes on macOS, and CI passes on Linux x86_64 and arm64.
+- [ ] `cargo clippy --workspace` gives no new warning.
+- [ ] The fixture comparison: nothing offered that wasn't, unless named and approved.
+- [ ] `sparekit scan` on a real Mac and a real Linux machine, read by hand against the scan
+      before the stage: every difference is one the stage meant.
+- [ ] `sparekit remove --dry-run` of one resource of each action, on the same machines.
+- [ ] The page opens, lists and explains, in English and in Hebrew.
+- [ ] The stage's lines are gone from gaps.md, and the docs say what the code does.
+
+## The core's inner interfaces
+
+What the stages build inside the core, where no other page gives a format. Illustrations,
+as in the model; the names may change when written.
+
+```rust
+/// What one look at the machine gave, shared by every check in a scan. Each part is
+/// either read or not: a part not read is "couldn't look" for every check that needs it.
+struct Facts {
+    open_files: Result<OpenFiles, Why>,   // OpenFiles also names processes read in part
+    processes:  Result<Vec<Process>, Why>,
+    states:     Vec<(HolderId, Read<Vec<State>>)>,   // what each holder read
+    claims:     Read<Vec<Claim>>,
+    settings:   &Settings,                // keep, skip_kinds, the thresholds
+}
+
+/// What an action on a resource would reach: itself, what is inside it, what a stop ends.
+struct Reach {
+    resources: Vec<ResourceId>,           // nested resources, kinds that are off included
+    processes: Vec<Proc>,                 // pid, start time, role (Own / Asked / Unknown)
+    known: bool,                          // false: a source inside couldn't be read
+}
+
+/// What a person, or a policy, said yes to. Matched again right before acting.
+struct Approval {
+    resource: ResourceId,
+    fingerprint: String,
+    method: Method,
+    reach: Reach,                         // all of it: another identity needs a new yes
+    by: By,                               // Person, or Policy { hash }
+}
+
+/// The platform's answer for one method on this system.
+enum Can { Yes, No { why: &'static str } }      // platform::can(Method)
+
+/// The core's one order (model.md, section 7).
+fn scan(look) -> Report {
+    // 1. every provider finds, kinds that are off included
+    // 2. reach of each resource's action
+    // 3. every check that applies is asked: Looked
+    // 4. decide: candidate only when all looked and none found
+    // 5. leave out of the list: kinds that are off, rows inside a row that goes
+}
+```
+
+## The stages
+
+| # | Stage | Kind of change | Needs the owner's word |
+|---|---|---|---|
+| 0 | The ground: the cases as tests, the fixture comparison | tests only | no |
+| 1 | What wasn't looked at holds | keeps more | no |
+| 2 | Identity, reach and approval | keeps more; stops ask for more | no |
+| 3 | Checks as one thing | form only | no |
+| 4 | Kinds: one format, the switch, the core's order | form, and a new setting | no: turning a kind on is a person's yes, at run time |
+| 5 | Holders: one format, no holdings of their own | form only | for any holder rule that would offer more |
+| 6 | The platform, per method | form; `review` in place of `missing` | no |
+| 7 | Documentation in the code | comments and one test | no |
+| 8 | Windows | a new system | at each step of its opening |
+
+Stages 0 to 2 are in order. Stages 3, 4 and 5 are in order too: kinds list checks, and
+holders feed a check. Stage 6 needs 3. Stage 7 needs 3 to 6. Stage 8 needs 6.
+
+---
+
+### Stage 0 — The ground
+
+**Goal:** every later stage can show what it changed and that it broke nothing.
+
+**Builds:**
+
+- **The cases as tests** (`tests/cases.rs`): one test for each of the fifteen cases of
+  [model.md](model.md#13-cases-the-model-must-hold), by its name. A case the code doesn't
+  hold yet is written now and marked `#[ignore = "stage N"]`, with the stage that will hold
+  it. Nothing is left as prose.
+- **The fixture comparison:** the made-up machine of `tests/providers.rs` grows until it
+  has a resource of every kind, kept and offered, and a session with processes under it. A
+  test writes the answer of every resource (id, kind, answer, holdings) and compares it
+  with a file in the repo (`tests/fixture/answers.json`). A stage that changes an answer
+  changes the file in the same commit, so the diff of that file is the stage's effect.
+- **A second layout of the made-up machine**, as Linux lays it out (S6 of
+  [systems.md](systems.md#the-shared-steps)), from the platform's places.
+
+**Steps:** 1. grow the fixture; 2. write the comparison and its first file; 3. write the
+fifteen cases; 4. the Linux layout.
+
+**Ends when:**
+
+- [ ] fifteen tests are in `tests/cases.rs`; those that pass today pass, the rest are
+      ignored with their stage;
+- [ ] `the_fixture_answers_what_it_answered` passes, and fails when one answer is edited
+      by hand;
+- [ ] every kind of `provider::ALL` has a resource in the fixture (a test counts them);
+- [ ] the end-of-stage list.
+
+---
+
+### Stage 1 — What wasn't looked at holds
+
+**Goal:** rule 3. No missing answer, partial answer or unknown size ever lets something go.
+Every change here keeps more.
+
+**Closes in gaps.md:** a check not answered counts as looked at; a partial read of open
+files on Linux; the policy's cap and unknown size; `agent-temp` among a policy's kinds; a
+policy run ignoring `skip`; Claude Code's records read from one folder; two value holdings
+giving `review`; a stop's one log line.
+
+**Steps:**
+
+1. **A check starts as not looked at** (`evidence.rs`): `of_item` starts every question as
+   not asked, only an answer makes it `read`, and `Check::clear` no longer takes `off` as
+   clear. A provider that doesn't answer a question it declared leaves the resource
+   `missing`.
+2. **A partial look at open files is no look** (`platform/procfs.rs`, `evidence.rs`):
+   `open_files` returns, beside the list, the processes it read in part (a working folder
+   read, the `fd` folder or `maps` not). The check "a file open in it" answers "couldn't
+   look" for every resource with a place on the disk while there is one, and the scan
+   names the process. *To measure on a real Linux machine in this stage:* how often it
+   happens. If it keeps everything on ordinary machines, the owner decides whether the
+   holding may be narrowed to the folders such a process could reach.
+3. **macOS the same** (`platform/macos.rs`): an `lsof` that ends early, or reports a
+   process it couldn't read, is a partial answer too.
+4. **Policy** (`policy.rs`): a resource of unknown size is left, not counted as nothing;
+   `agent-temp` leaves `KINDS`; a run scans what `skip` allows and no more.
+5. **Claude Code's records** (`holders/claude.rs`, `config.rs`): read from
+   `CLAUDE_CONFIG_DIR` when it is set; not found while a `claude` process runs is
+   `Unreadable { how: "elsewhere" }`.
+6. **Value is `protected`** (`outcome.rs`): `release_files` and `build_local_files`.
+7. **A stop writes the log before** (`procs.rs`): the intent line, synced, then the stop,
+   then the result; a stop whose first line can't be written isn't made.
+
+**Tests that end it:**
+
+- [ ] `a_check_that_was_not_answered_is_unknown`: a provider's question left unanswered
+      gives `missing`, not `candidate`;
+- [ ] `a_check_turned_off_is_unknown`;
+- [ ] `a_process_read_in_part_keeps_every_folder` on a made-up `/proc` whose `fd` can't be
+      listed, and `…_and_offers_again_when_it_reads`;
+- [ ] `a_policy_leaves_a_resource_of_unknown_size`, `a_policy_refuses_agent_temp`,
+      `a_policy_scans_only_what_skip_allows`;
+- [ ] `claude_records_not_found_while_it_runs_are_unread`,
+      `claude_records_follow_the_config_dir`;
+- [ ] `a_finished_package_is_protected`;
+- [ ] `a_stop_cut_off_leaves_its_first_line`;
+- [ ] the cases "something needed can't be read", "working folder read but open files
+      not" and "a removal cut off part way" are un-ignored and pass;
+- [ ] the fixture's diff shows only resources that moved toward keeping;
+- [ ] the end-of-stage list.
+
+---
+
+### Stage 2 — Identity, reach and approval
+
+**Goal:** rule 5. An action goes only when it is known what it reaches, all of it passed
+its checks, and the approval covers all of it.
+
+**Closes in gaps.md:** an item's fingerprint is its last use; a stop's approval names the
+session only; the three-minute rule; the case of two sessions sharing a server.
+
+**Steps:**
+
+1. **The fingerprint tells the thing itself** (`items.rs`, each provider): a folder's
+   fingerprint holds its device and inode from `platform::meta`, beside what it holds
+   today. A folder made again at the same path no longer matches. `REPORT_VERSION` goes
+   up: an older scan isn't read.
+2. **`Reach`** (new, in the core): for each resource, what its action reaches. For a
+   folder: the resources found under it. For a session: every process the stop would end.
+   `known: false` when a source inside couldn't be read, which is an `unknown` holding.
+3. **`Own`, `Asked`, `Unknown`** (`procs.rs`, `holders/claude.rs`): `WITH_IT` and the
+   three-minute rule go. A process under a session is `Own` only when its holder tells it
+   positively (an MCP server by name, its own `git`); `Asked` holds the session (use);
+   any other is `Unknown`, an `unknown` holding.
+4. **A shared process** (`procs.rs`): a process that another session's tree also uses is
+   never ended by a stop; when that can't be told, no stop is offered.
+5. **The approval covers the reach** (`procs.rs` `token_of`, `remove.rs`, `ask.rs`): the
+   token is made of the resource, its fingerprint, its method and every process of the
+   reach by pid, start time and role. Right before acting the reach is gathered again and
+   compared: a process added, gone or replaced refuses and asks again; a process that
+   became busy keeps the session. The dialog lists what will end.
+
+**Tests that end it:**
+
+- [ ] `a_folder_made_again_at_the_same_path_is_another_resource` (the first case);
+- [ ] `a_replaced_process_needs_a_new_approval`, with the same number of processes (the
+      second case);
+- [ ] `a_process_started_with_the_session_is_not_its_own_by_that`: a child at +60 seconds
+      that the holder can't tell keeps the session;
+- [ ] `an_mcp_server_by_name_is_its_own`, `a_shell_command_is_asked`;
+- [ ] `a_server_two_sessions_share_is_never_ended` and
+      `…_no_stop_is_offered_when_it_cant_be_told` (the third case);
+- [ ] `a_folder_and_one_inside_it_are_counted_once_and_acted_on_once` (the sixth case);
+- [ ] `the_dialog_names_every_process_the_stop_ends`;
+- [ ] on a real Mac, by hand: a quiet session of the Claude app is listed with the
+      processes its stop would end; `--dry-run` only;
+- [ ] the fixture's diff shows sessions that moved toward keeping, and no resource offered
+      that wasn't;
+- [ ] the end-of-stage list.
+
+---
+
+### Stage 3 — Checks as one thing
+
+**Goal:** a check is one declaration with one implementation
+([providers.md](providers.md#a-check)). No answer changes.
+
+**Closes in gaps.md:** checks are not one thing yet.
+
+**Builds:** `CheckDecl` (`id`, `applies`, `finds`, `look`), `Looked` (`NotApplicable`,
+`CouldntLook`, `Found`), the list `checks::ALL`, and `Facts`.
+
+**Steps:**
+
+1. **The types and the list**, with the core asking `checks::ALL` beside the old way, and
+   a debug build that stops when the two disagree on any resource.
+2. **The checks on every resource move first**, one a commit, out of `ENGINE_ASKS` and
+   `evidence.rs`: a file open in it; "always keep"; programs' records and claims; whether
+   it can be done here; whether it frees enough.
+3. **The shared chosen checks are written once**: recent use (today in `caches.rs`,
+   `tools.rs`, `versions.rs`, `ai.rs`, `agent_temp.rs`, `items.rs`), a process inside.
+   Each provider's copy goes when its kinds choose the shared one.
+4. **The checks only one kind needs** stay with their provider, as `CheckDecl`s the core
+   asks like any other: uncommitted changes, a finished package, a file no build makes,
+   locked, the newest of its platform, a project that names the version.
+5. **The old way goes**: `ENGINE_ASKS`, `ENGINE_ANSWERS`, a provider's `answers`. The
+   evidence a resource carries is built from the declarations.
+6. **Names** (`model.rs`, the report): "blockers" and "facts" become holdings;
+   `model::Check` becomes the check's answer. `REPORT_VERSION` goes up.
+
+**Tests that end it:**
+
+- [ ] for each check, beside it: it finds its holding, finds none where there is none,
+      and a failure is `CouldntLook`;
+- [ ] `every_check_declares_what_it_finds`: a holding a `look` returns and `finds` doesn't
+      list stops a test build;
+- [ ] `every_holding_has_its_words_in_ten_languages`;
+- [ ] `a_check_on_every_resource_cant_be_refused`: no kind's declaration can leave one out;
+- [ ] `not_applicable_comes_only_from_the_checks_own_rule`;
+- [ ] **the fixture's diff is empty**: this stage changes no answer;
+- [ ] the scan of a real Mac, before and after, differs only in names;
+- [ ] the end-of-stage list.
+
+---
+
+### Stage 4 — Kinds: one format, the switch, the core's order
+
+**Goal:** a kind is a line in its provider with its action, its checks and its words
+([providers.md](providers.md#a-kind)); the user turns it on and off; hiding never drops a
+holding.
+
+**Closes in gaps.md:** there is no switch per kind; there is no list of retired ids;
+`worktree-builds` is a provider of its own; the cases of a kind that is off.
+
+**Steps:**
+
+1. **`Kind { id, name, action, checks, loses, comes_back }`** in place of `to_trash(…)`,
+   `show(…)`, `vendor(…)` and the lists of question ids; each provider moves in its own
+   commit. `loses` and `comes_back` say what can't come back
+   ([adding.md](adding.md#documenting-a-module)).
+2. **The core's order** (`scan.rs`): find everything, reach, ask, decide, and only then
+   leave rows out. The build folders of a worktree that goes whole are dropped at the last
+   step, not before the checks.
+3. **`skip_kinds`** (`settings.rs`): read and checked; an id no kind has is an error that
+   stops every removal; an id in `RETIRED` is valid. `RETIRED` starts empty.
+4. **The sixth check on every resource**: a kind the user turned off. It finds a holding
+   of type use on a resource of that kind and on any resource whose reach holds one; a
+   reach not known is `unknown`.
+5. **Acting refuses** a resource of a kind turned off since the scan (`remove.rs`,
+   `procs.rs`), and a policy never acts on one (`policy.rs`).
+6. **Turning on and off**: off is saved at once; on is saved only after a yes in a dialog
+   of the system; both are a line in the log first (`rules-changed`).
+7. **The report and the page**: the kinds that are off are named; each kind's row on the
+   Rules screen has its switch. Words in ten languages.
+8. **`worktree-builds` joins the worktrees provider**: one source, git. Its kind keeps its
+   id.
+
+**Tests that end it:**
+
+- [ ] `every_kind_chooses_checks_there_are`, `every_kind_has_its_words`;
+- [ ] `a_kind_that_is_off_is_not_listed_offered_or_acted_on`;
+- [ ] `a_worktree_holding_a_build_folder_of_a_kind_that_is_off_is_kept_and_says_why`, and
+      `an_unrelated_worktree_is_judged_as_before` (two cases);
+- [ ] `a_kind_turned_off_after_the_scan_refuses_the_removal`;
+- [ ] `an_id_no_kind_has_stops_every_removal`, `a_retired_id_is_valid`;
+- [ ] `turning_a_kind_on_needs_a_yes`, `…_off_is_saved_at_once`, both logged first;
+- [ ] `a_policy_never_acts_on_a_kind_that_is_off`;
+- [ ] `rows_are_left_out_only_after_deciding`: a build folder left out of the list still
+      gave its holding;
+- [ ] the fixture's diff is empty with no kind off, and shows only the off kind's effect
+      with one off;
+- [ ] on the page, by hand: a switch turned off hides the kind and names it; turning it on
+      opens the system's dialog;
+- [ ] the end-of-stage list.
+
+---
+
+### Stage 5 — Holders: one format, no holdings of their own
+
+**Goal:** a holder says what is and never what may go
+([providers.md](providers.md#a-holder)). One check reads every holder's states.
+
+**Closes in gaps.md:** holders find holdings themselves; agents with no records have no
+holder; the names that clash.
+
+**Steps:**
+
+1. **`Holder { id, name, programs, packages, apps, is, makes, records, child }`**,
+   `Records`, `Read` (`Absent`, `Unreadable`, `Read`) and `State`, with each holder in its
+   own file and its own commit: Claude Code, the Claude app, Codex, Antigravity, Cursor.
+2. **A session's holdings leave the processes provider** (`procs.rs`): the holder reads a
+   session into a state; the check on programs' records says what it holds. The worktrees
+   provider no longer tells a Claude Code worktree by its path (`discover.rs`): `makes`
+   does.
+3. **The worktree kind stops asking Claude's records as questions of its own**: the check
+   on every resource already does, for every program.
+4. **Programs with no records get holders** (`holders/others.rs`): Gemini CLI, Aider,
+   opencode, Amp, Copilot CLI.
+5. **Taking a holder out is tested**: a test removes each holder in turn from the list and
+   compares the fixture; what becomes offered is written in the test, so the cost of
+   removing one is known beforehand.
+6. **Names**: the report's `holders` field (every process in a folder) becomes `users`;
+   `memory::Holder` becomes a program's share; `held` becomes `own_trash`.
+   `REPORT_VERSION` goes up.
+
+**Tests that end it:**
+
+- [ ] for every holder with records: read, broken, absent, elsewhere, and a version it
+      doesn't know;
+- [ ] `no_holder_finds_a_holding`: nothing in `holders/` names a holding's code (a test
+      reads the folder);
+- [ ] `one_check_reads_every_holders_states`;
+- [ ] `a_new_holder_adds_no_words`;
+- [ ] `taking_a_holder_out_offers_exactly_these`, for each;
+- [ ] `a_holders_records_that_changed_format_are_unknown_and_the_rest_stays_offered` (the
+      fifth case);
+- [ ] **the fixture's diff is empty**;
+- [ ] the scan of a real Mac with Claude Code, the Claude app, Codex and Cursor open, read
+      by hand against the scan before;
+- [ ] the end-of-stage list.
+
+---
+
+### Stage 6 — The platform, per method
+
+**Goal:** the platform gives facts and says for each method whether it can carry it out;
+the same cases pass on every system ([model.md](model.md#7-core)).
+
+**Closes in gaps.md:** the platform doesn't answer per method; "can't be done here" is
+`missing`; the case of a method the system can't carry out.
+
+**Steps:**
+
+1. **`platform::can(Method) -> Can`** on every system, in place of asking `can_change`,
+   `ONLY_KINDS` and the trash folder apart. `can_change` and `ONLY_KINDS` stay as the
+   system's gates and feed it.
+2. **The check "can it be done here"** reads `can`: a method the system can't carry out
+   is a `review` holding (`not_here`, `no_trash` leave `missing`).
+3. **Bringing back is a method too**: `restore` asks `can` before it starts.
+4. **Words by system** (S5): the page says "Trash", "Recycle Bin" or sparekit's own trash,
+   and doesn't name kinds the system has no source for.
+5. **The shared cases run on every system**: `tests/cases.rs` runs on the macOS layout and
+   on the Linux layout of the made-up machine, and in CI on both systems.
+
+**Tests that end it:**
+
+- [ ] `every_method_has_an_answer_on_every_system` (the compiler, and a test over
+      `Method`'s variants);
+- [ ] `a_method_the_system_cant_carry_out_is_review_and_shown`;
+- [ ] `a_kind_with_no_source_here_is_not_shown`, `a_kind_not_opened_here_is_shown_under_review`;
+- [ ] `restore_refuses_a_taken_path`, and `…_where_the_system_cant_bring_back`;
+- [ ] fourteen of the fifteen cases pass on both layouts and both systems in CI; the one
+      still ignored is the goal's ([after the plan](#after-the-plan));
+- [ ] `checks/linux`: the hand checks on a real Linux desktop and a server with no trash;
+- [ ] the end-of-stage list.
+
+---
+
+### Stage 7 — Documentation in the code
+
+**Goal:** every module documents itself in the one form, and a test holds it
+([adding.md](adding.md#documenting-a-module)).
+
+**Closes in gaps.md:** no test holds the documentation form.
+
+**Steps:**
+
+1. **The comments**: every provider, check, holder and platform file, and every kind's
+   line, under its headings, ending with `Tested by` and the tests' names.
+2. **The test** (`contract.rs`): reads the source; a module without a heading fails, and
+   so does a `Tested by` that names a test that doesn't exist.
+3. **design.md shrinks**: each provider's and holder's section keeps one line and what
+   belongs to no single module; the rest is now in the code.
+4. **gaps.md keeps only what Windows and the goal still lack**; this page keeps stage 8.
+   Both go when those are done.
+
+**Tests that end it:**
+
+- [ ] `every_module_is_documented_in_its_form`;
+- [ ] `every_test_a_module_names_exists`;
+- [ ] removing a heading from one module, by hand, fails the first; renaming a test fails
+      the second;
+- [ ] the link check over `docs/` and `docs/he/` is clean;
+- [ ] the end-of-stage list.
+
+---
+
+### Stage 8 — Windows
+
+**Goal:** sparekit on Windows, opened in the order every system opens in
+([systems.md](systems.md#opening-a-system-step-by-step), [windows.md](windows.md)). Each
+step ends on a real machine and needs the owner's word to open the next.
+
+| Step | What | Ends when |
+|---|---|---|
+| 8.1 | `platform/windows.rs` answers every fact; paths to one form (`one_form`, `inside`) | the suite compiles and passes on GitHub's Windows runner; the path tests pass |
+| 8.2 | Who works inside a folder | its tests pass, each way of finding failing alone included; a real scan is read by hand against the system's own tools; only `scan` ships |
+| 8.3 | The Recycle Bin: moving to it and bringing back | `can(Trash)` is yes; a build folder goes and comes back on a real machine; the fifteen cases pass on the Windows layout |
+| 8.4 | Kinds that come back by themselves | each kind opened in `ONLY_KINDS` with the owner's word, after its hand check |
+| 8.5 | Android, WSL disks, then worktrees | the same, worktrees last |
+| 8.6 | Stopping a process | only once there is a way to ask one to end; until then `can(Terminate)` is no, and the case passes as a refusal |
+| 8.7 | The app and its installer | a signed installer; the dialog checked by hand |
+
+**Tests that end it:** the end-of-stage list on Windows too, and CI on three systems.
+
+## After the plan
+
+Not stages of this plan; each is an open question of [design.md](design.md#open-questions)
+and needs a decision first:
+
+- starting from what the machine needs, and offering nothing more once it is reached (the
+  case "the first action reached what the person needed" stays ignored until then);
+- what frees space now apart from what frees it later;
+- a stop's result after the machine settles;
+- the scan's own cost, measured on a fixed set of projects.
