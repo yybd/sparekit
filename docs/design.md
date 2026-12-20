@@ -1,5 +1,7 @@
 # Design
 
+*English · [עברית](he/design.md)*
+
 What sparekit is, by the model in [model.md](model.md): the rules every part keeps, each
 provider and its kinds, the checks that apply to every resource, the holders, the core, and
 the ways in. The seven words (resource, kind, provider, check, holding, holder, core) are

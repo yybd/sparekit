@@ -1,5 +1,7 @@
 # Where the code doesn't match the model yet
 
+*English · [עברית](he/gaps.md)*
+
 [model.md](model.md) says what sparekit is to be; the other pages describe it that way.
 This page is the one list of where the code differs today. A line leaves when the code
 follows; when the page is empty it goes.

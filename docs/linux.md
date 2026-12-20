@@ -1,5 +1,7 @@
 # Linux
 
+*English · [עברית](he/linux.md)*
+
 What is the same on every system, and the order a system is opened in, are in
 [systems.md](systems.md). This page is how Linux answers.
 

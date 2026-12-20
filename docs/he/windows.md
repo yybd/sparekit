@@ -1,134 +1,158 @@
-# מה Windows צריכה
+# Windows
 
 > תרגום לעיון. המקור הוא [windows.md](../windows.md) באנגלית; אם יש הבדל, המקור קובע.
 
-התוכנית והסדר שלה, והשלבים המשותפים עם Linux, נמצאים ב-[systems.md](systems.md).
-זו הטבלה של Windows. **שום דבר כאן לא נבנה**; שורות שמסומנות *check* הן הנחות שיש לאמת
-קודם על מכונת Windows, ו-*seen* פירושו שנבדק בעין על מכונה וירטואלית Windows 11 ARM64.
+מה זהה בכל מערכת, ובאיזה סדר מערכת נפתחת, נמצא ב-[systems.md](systems.md). הדף הזה אומר
+איך Windows אמורה לענות. **שום דבר כאן לא בנוי**; *נראה* פירושו שהדבר נבדק בעין על מכונה
+וירטואלית Windows 11 ARM64.
 
-הלוגיקה של git, כללי הסיווג, הדף, פרוטוקול ה-MCP, קובץ הסריקה והלוג עוברים כמו שהם.
-מה שלא עובר הוא כל מה ששואל את מערכת ההפעלה משהו.
+`cargo check -p sparekit-core --target aarch64-pc-windows-msvc` נכשל על התשובות של
+הפלטפורמה שיש ל-macOS ואין ל-Windows, ורק עליהן. התשובות הראשונות שצריך לכתוב הן מי עובד
+בתוך תיקייה והצורה האחת של נתיב: עד ששתיהן עוברות את הבדיקות שלהן ב-Windows, `can_change`
+סוגר את המערכת ורק `scan` יוצא
+([systems.md](systems.md#פתיחת-מערכת-שלב-אחרי-שלב)).
 
-## זו שמכריעה את הבטיחות: מי עובד בתוך תיקייה
+## מי עובד בתוך תיקייה
 
-ב-macOS, `lsof -d cwd` מציג את תיקיית העבודה של כל תהליך, וכשהוא לא יכול לרוץ, שום דבר
-לא ניתן להסרה. ל-Windows אין פקודה כזו ואין API מתועד לתיקיית העבודה של תהליך אחר.
+התשובה הזו מכריעה את הבטיחות. שתי בדיקות נשענות עליה ([model.md](model.md#4-בדיקה)): "קובץ
+פתוח בו", שחלה על כל משאב, ו"תהליך רץ מתוכו", שהסוגים בוחרים בה. היא חשובה יותר מאשר
+ב-macOS: Windows מסרבת למחוק קובץ פתוח, ולכן `git worktree remove` על תיקייה שבשימוש יכול
+להיעצר באמצע, כשחלק ממנה כבר נמחק.
+
+ל-Windows אין פקודה כמו `lsof`, ואין קריאה מתועדת שנותנת את תיקיית העבודה של תהליך אחר.
 
 | אפשרות | טוב | רע |
 |---|---|---|
-| לקרוא אותה מהזיכרון של כל תהליך (`NtQueryInformationProcess`, ואז `ReadProcessMemory`) | אותה תשובה כמו `lsof`, עם שם התהליך | מבנה לא מתועד; לא יכול לקרוא תהליכים מורמים (elevated) |
-| לשאול את Windows על התיקייה: לפתוח או לשנות את שמה בצורה שנכשלת כל עוד מישהו מחזיק משהו בתוכה | תופס כל מחזיק, גם מורמים, וגם קבצים פתוחים | אומר *שהיא* מוחזקת, לא על ידי מי; בדיקה בשינוי שם נוגעת בתיקייה של המשתמש |
-| Restart Manager (`RmGetList`) | מתועד; נוקב בשמות התהליכים | עובד על קבצים, לא על תיקיות או תיקיות עבודה |
+| לקרוא אותה מהזיכרון של כל תהליך (`NtQueryInformationProcess`, ואז `ReadProcessMemory`) | אותה תשובה כמו של `lsof`, עם השם של התהליך | מבנה לא מתועד; אי אפשר לקרוא תהליכים עם הרשאות מוגבהות |
+| לשאול את Windows על התיקייה: לפתוח אותה או לשנות את שמה בדרך שנכשלת כל עוד למישהו יש משהו בתוכה | תופסת כל תהליך, גם עם הרשאות מוגבהות, וגם קבצים פתוחים | אומרת *ש*משהו שם, לא מה; ניסיון של שינוי שם נוגע בתיקייה של המשתמש |
+| Restart Manager (`RmGetList`) | מתועד; נוקב בתהליכים | עובד על קבצים, לא על תיקיות או תיקיות עבודה |
 
-הצעה: הראשונה לסריקה (היא נוקבת בשם התהליך), השנייה כבדיקה החוזרת ממש לפני ההסרה.
-תהליך שאי אפשר לקרוא חייב להיות מדווח, והכלל נשאר: אם הבדיקה לא יכולה לרוץ, שום דבר
-לא ניתן להסרה.
+ההצעה: הראשונה לסריקה, כי היא נוקבת בתהליך; השנייה כשהליבה שואלת כל בדיקה שוב רגע לפני
+ההסרה. תהליך שאי אפשר לקרוא מדווח כלא נקרא. כשהדרך שבשימוש באותו רגע לא יכולה לרוץ,
+הבדיקה לא הצליחה להסתכל, בין שהשנייה יכולה ובין שלא: לכל משאב שיש לו מקום בדיסק יש החזקה
+מסוג לא ידוע, ושום דבר לא מוסר. בדיקה של סריקה בלבד מכסה כישלון של כל דרך לבדה.
 
-זה חשוב יותר מאשר ב-macOS: Windows מסרבת למחוק קובץ פתוח, ולכן `git worktree remove`
-על תיקייה שבשימוש יכול לעצור באמצע, כשחלק ממנה כבר נמחק.
+## עצירת תהליך
 
-## קריאות מערכת ופקודות בליבה
+אין דרך לבקש מתוכנה בלי חלון להסתיים: הקריאה היחידה מסיימת אותה מיד, ו-sparekit אף פעם לא
+עושה את זה (מתהליך מבקשים להסתיים, אף פעם לא הורגים אותו). ההצעה, לבעלים: לפלטפורמה אין
+דרך לבצע עצירה ב-Windows (ל-`ask_to_end` אין תשובה). הבדיקה של האם אפשר לבצע כאן את
+הפעולה מוצאת אז החזקה מסוג "לבדיקה" על כל משאב מהסוגים `proc-*`: הם מופיעים שם ברשימה ולא
+מוצעים.
 
-| היום | איפה | ב-Windows |
-|---|---|---|
-| `MetadataExt::blocks()` × 512, גודל מוקצה | `size.rs` | `GetCompressedFileSizeW`, או `FileStandardInfo.AllocationSize` מ-handle פתוח. איטי יותר: פתיחה אחת לכל קובץ |
-| `dev()`, `ino()`, `nlink()`: כרך אחד, hard links פעם אחת | `size.rs` | `GetFileInformationByHandle`: המספר הסידורי של הכרך, אינדקס הקובץ, מספר הקישורים |
-| לא עוקבים אחרי קישורים סימבוליים | `size.rs`, `saved.rs`, `discover.rs` | אותו דבר, וגם **junctions**: pnpm משתמש בהם ב-`node_modules`. אף פעם לא נכנסים לשום דבר עם reparse point (*check* מה `is_symlink` של Rust אומר על junctions; גם placeholders של OneDrive הם reparse points) |
-| `std::os::unix::fs::symlink`, העתקת קישור | `saved.rs` | `symlink_file` / `symlink_dir`, שצריכים Developer Mode או הרשאות מנהל. אם אי אפשר להעתיק קישור, ה-worktree נשמר, לפי הכלל הקיים |
-| `statfs`, מקום פנוי | `util.rs` | `GetDiskFreeSpaceExW` |
-| `kill(pid, 0)`, האם הוא חי | `util.rs` | `OpenProcess` ו-`GetExitCodeProcess`; "access denied" פירושו חי |
-| `ps -axww`, שורות פקודה מלאות (אמולטורים שרצים) | `util.rs` | WMI `Win32_Process.CommandLine`, או אותה קריאת זיכרון כמו למעלה |
-| `lsof` | `hosts.rs` | ראו למעלה |
-| `sqlite3`, ה-threads של Codex | `hosts.rs` | נענה לכל מערכת: SQLite מקושר פנימה (`sqlite.rs`) |
-| `plutil`, הפרויקט של DerivedData | `caches.rs` | לא נחוץ: אין Xcode |
-| `xcrun simctl` | `items.rs`, `config.rs` | לא נחוץ: כבר כבוי מחוץ ל-macOS. הדף צריך לומר "לא במערכת הזו", לא "לא הצלחתי לקרוא" |
-| העברה אל `~/.Trash` עם `rename` | `items.rs`, `restore.rs` | סל המיחזור, דרך `IFileOperation` עם `FOFX_RECYCLEONDELETE`. הוא **מוחק לצמיתות** מה שגדול מדי בשביל הסל, או כשהסל כבוי, אלא אם אומרים לו להיכשל: חייבים לומר לו להיכשל. החזרה צריכה את הזהות של הפריט בסל, ולכן הלוג צריך לשמור אותה ולא נתיב |
-| `File::try_lock`, הנעילה | `state.rs` | עובד כמו שהוא |
-| `rename` מעל `last-scan.json` | `state.rs` | עובד, אבל נכשל כל עוד תהליך אחר מחזיק את הקובץ פתוח: לנסות שוב |
-| `LC_ALL=C git …` | `git.rs` | עובד עם Git for Windows. כל תהליך בן צריך `CREATE_NO_WINDOW`, אחרת האפליקציה מהבהבת חלון קונסול בכל קריאה |
+## התשובות
 
-## נתיבים
-
-| היום | ב-Windows |
+| שאלה | ב-Windows |
 |---|---|
-| `HOME` | `USERPROFILE`. בלעדיו `home()` הוא `/`: זה חייב להפוך לשגיאה, לא לברירת מחדל |
-| מצב ב-`~/Library/Application Support/sparekit` | `%LOCALAPPDATA%\sparekit` |
-| Claude desktop, `~/Library/Application Support/Claude` | `%APPDATA%\Claude` (*check*: התקנה בסגנון Store שומרת אותו תחת `%LOCALAPPDATA%\Packages\…`) |
-| `~/.claude/sessions`, `~/.codex`, `~/.cursor/worktrees` | אותו דבר תחת `%USERPROFILE%` (*check*) |
-| Android SDK, `~/Library/Android/sdk` | `%LOCALAPPDATA%\Android\Sdk`; אמולטורים ב-`%USERPROFILE%\.android\avd` כמו היום |
-| `~/Library/Caches/…` לכל כלי חבילות | npm `%LOCALAPPDATA%\npm-cache`, pip `%LOCALAPPDATA%\pip\Cache`, uv `%LOCALAPPDATA%\uv\cache`, Yarn `%LOCALAPPDATA%\Yarn\Cache`, pnpm `%LOCALAPPDATA%\pnpm\store`; Go, Gradle ו-Cargo תחת `%USERPROFILE%`; NuGet (`%USERPROFILE%\.nuget\packages`) חדש; Homebrew ו-CocoaPods יורדים (*check* כל אחד) |
-| מכונות וירטואליות: Colima, Lima, Docker, OrbStack, Podman | דיסקים של WSL 2 (`ext4.vhdx`, אחד לכל הפצה), ביניהם של Docker Desktop ושל Podman. מוצג בלבד, כמו היום |
-| תיקיות ברירת המחדל `~/Developer`, `~/Projects`, `~/code`, `~/src` | להוסיף את `%USERPROFILE%\source\repos`, ברירת המחדל של Visual Studio |
-| `"/.claude/worktrees/"` שמחפשים כטקסט | `discover.rs`: להשוות רכיבי נתיב, לא טקסט |
-| השוואת נתיבים עם `starts_with` | `canonicalize` נותן `\\?\C:\…`, git מדפיס `C:/…`, ואותיות גדולות וקטנות לא משנות. כל נתיב צריך להיות מובא לצורה אחת לפני שמשווים אותו. **התאמה שהוחמצה כאן פירושה ש-worktree שבשימוש נראה פנוי**, ולכן זה צריך בדיקות משלו |
-| מגבלת 260 התווים | `node_modules` עובר אותה. להשתמש בנתיבי `\\?\`, וב-`core.longpaths` עבור git |
-
-## הממשקים
-
-| היום | איפה | ב-Windows |
-|---|---|---|
-| דיאלוג `osascript`, כשהלקוח לא יכול לשאול | `sparekit-mcp` | `TaskDialogIndirect`, עם Cancel ככפתור ברירת המחדל וסגירה שפירושה לא. היום הוא מסרב שם, וזה נכון עד שזה קיים |
-| `open <url>` | `sparekit` | `ShellExecuteW` |
-| הרחבת `~/` | `sparekit-mcp` | `USERPROFILE`, וגם `~\` |
-| פריט בשורת התפריטים עם סך הכול ככותרת | האפליקציה | אזור ההודעות מציג אייקון בלבד: סך הכול נכנס ל-tooltip ולתפריט |
-| חבילת אפליקציה עם השרתים בפנים | האפליקציה | המתקין של Tauri (NSIS) עם שני קובצי ה-`.exe`. סוכנים מחזיקים את `sparekit-mcp.exe` רץ, ואי אפשר להחליף `.exe` שרץ, ולכן עדכון צריך להתמודד עם זה |
-| Developer ID ו-notarization | האפליקציה | תעודת חתימת קוד, אחרת SmartScreen מזהיר |
-| טקסטים שאומרים Trash, Finder, Xcode | `page.html`, `items.rs` | ניסוח לפי מערכת, משדה בסריקה |
-
-## בדיקות
-
-הבדיקות משתמשות ב-`sleep`, `touch`, `/bin/sh` ובהרשאות קבצים של Unix כדי לבנות את המקרים
-שלהן. כל אחד צריך צורת Windows, וחבילת הבדיקות צריכה לרוץ על מכונת Windows: בריפו
-הציבורי הזה, ה-runners של Windows ב-GitHub חינמיים.
-
-## מה הקומפיילר מציג
-
-`cargo check -p sparekit-core --target aarch64-pc-windows-msvc` נכשל על אלה, ורק על
-אלה: התשובות שיש ל-`platform` עבור macOS ואין עבור Windows.
-
-| תשובה | ב-Windows |
-|---|---|
-| `meta` | `GetFileInformationByHandle`: המספר הסידורי של הכרך, אינדקס הקובץ, מספר הקישורים; בייטים מוקצים מ-`GetCompressedFileSizeW`. `owner` ו-`others_write` הופכים לשאלה אחת, "האם זה קובץ של המנהלים, שאף אחד אחר לא רשאי לכתוב בו", שנענית מהבעלים ומרשימת הגישה |
-| `list_in_full` | `FindFirstFileExW` עם `FindExInfoBasic` נותן שמות, גדלים וזמנים במעבר אחד; אינדקס הקובץ והקישורים עדיין צריכים handle לכל אחד, ולכן: אין בהתחלה |
-| `private_bytes` | אין: NTFS לא משתף בלוקים בין קבצים. clones של ReFS (Dev Drive) כן משתפים (*check*) |
+| `meta` | `GetFileInformationByHandle`: המספר הסידורי של ה-volume, אינדקס הקובץ, מספר הקישורים; הבייטים שהוקצו מ-`GetCompressedFileSizeW`, או `FileStandardInfo.AllocationSize` מ-handle פתוח. איטי יותר: פתיחה אחת לכל קובץ. `owner` ו-`others_write` נהיים שאלה אחת, "האם זה קובץ של המנהלים, שאף אחד אחר לא רשאי לכתוב אליו", שנענית מהבעלים ומרשימת הגישה |
+| `list_in_full` | אין בהתחלה. `FindFirstFileExW` עם `FindExInfoBasic` נותן שמות, גדלים וזמנים במעבר אחד, אבל אינדקס הקובץ והקישורים עדיין צריכים handle לכל אחד |
+| `private_bytes` | NTFS לא חולק בלוקים בין קבצים: הבייטים שהוקצו. clones של ReFS (Dev Drive) כן חולקים (*לבדוק*) |
 | `disk_bytes` | `GetDiskFreeSpaceExW` |
-| `processes`, `open_files` | ראו "מי עובד בתוך תיקייה" למעלה; הרשימה עצמה מ-`CreateToolhelp32Snapshot` |
+| `processes` | הרשימה מ-`CreateToolhelp32Snapshot`; שורות פקודה מלאות מ-WMI `Win32_Process.CommandLine` או מקריאת הזיכרון שלמעלה |
+| `open_files` | [למעלה](#מי-עובד-בתוך-תיקייה) |
 | `sockets` | `GetExtendedTcpTable` |
 | `services` | תהליך שמנהל השירותים הפעיל: `EnumServicesStatusExW` נותן את ה-pids שלהם |
 | `pid_alive` | `OpenProcess` ו-`GetExitCodeProcess`; "access denied" פירושו חי |
-| `ask_to_end` | אין: ראו את ההחלטה ב-[systems.md](systems.md) |
-| `memory(pid)` | `GetProcessMemoryInfo`: working set, ו-private bytes פחות אותו |
+| `ask_to_end` | אין: [למעלה](#עצירת-תהליך) |
+| `memory(pid)` | `GetProcessMemoryInfo`: מה שהוא תופס ב-RAM (ה-working set), והבייטים הפרטיים שלו פחות זה |
 | `memory_now` | `GlobalMemoryStatusEx` ו-`GetPerformanceInfo` |
 | `uid`, `ADMIN` | ה-SID של המשתמש, ושל קבוצת Administrators |
 | `computer` | `MachineGuid` ב-registry |
 | `os_version` | `RtlGetVersion` |
-| `symlink` | `symlink_file` / `symlink_dir`; Developer Mode כבוי כברירת מחדל (*seen*), ואז זה נכשל: ה-worktree נשמר |
-| `private`, `only_mine` | אין מה לעשות כשתיקיית המצב נמצאת תחת `%LOCALAPPDATA%`, שרק המשתמש קורא (*check*) |
-| `path_of` | כתובת `file:///C:/…`, ב-UTF-8 |
+| `symlink` | `symlink_file` / `symlink_dir`, שצריכים Developer Mode או הרשאות מנהל. Developer Mode כבוי כברירת מחדל (*נראה*); אז אי אפשר להעתיק החוצה קישור שב-worktree, וה-worktree נשמר |
+| `private`, `only_mine` | אין מה לעשות כשתיקיית המצב נמצאת מתחת ל-`%LOCALAPPDATA%`, שרק המשתמש קורא (*לבדוק*) |
+| `path_of` | כתובת `file:///C:/…`, כ-UTF-8 |
+| `one_form`, `inside` | [נתיבים](#נתיבים) |
 | `state_dir` | `%LOCALAPPDATA%\sparekit` |
-| `plist`, `local_snapshots` | לא נשאלים |
-| `alert`, `show` | `TaskDialogIndirect`; `explorer` |
+| `temp` | התיקייה הזמנית של המשתמש (*לבדוק*) |
+| `alert`, `has_alert` | `TaskDialogIndirect`, עם Cancel ככפתור ברירת המחדל, וסגירה שלו פירושה "לא". עד שהוא קיים, הסרה שהלקוח לא יכול לשאול עליה מסרבת, וזה נכון |
+| `show`, `open` | `explorer`; `ShellExecuteW` |
+| `copy` | להחליט |
+| `plist`, `local_snapshots` | אין |
 
-## מה נראה על מכונת הבדיקה
+**מעבר לתשובות של הפלטפורמה**, קוד שרץ בכל מקום צריך ב-Windows:
 
-- נתיבים ארוכים כבויים (`LongPathsEnabled` הוא 0): נתיבי `\\?\` נחוצים מההתחלה.
-- אין כלי build של C++: היעד של Rust ל-Windows צריך את Build Tools של Visual Studio
-  כדי לקשר. בדיקה שהקוד מתקמפל עובדת מ-Mac, עם היעד מוסף; הרצת הבדיקות לא.
+- **לעולם לא נכנסים לתוך reparse points**: קישורים סימבוליים כמו היום, וגם junctions (pnpm
+  משתמש בהם ב-`node_modules`), וה-placeholders של OneDrive. *לבדוק* מה `is_symlink` של
+  Rust אומר על junction.
+- **כל תהליך בן מקבל `CREATE_NO_WINDOW`**, אחרת האפליקציה מהבהבת חלון קונסול בכל קריאה
+  ל-`git`. `LC_ALL=C git …` עובד עם Git for Windows.
+- **החלפה של `last-scan.json` ב-`rename`** נכשלת כל עוד תהליך אחר מחזיק אותו פתוח: לנסות
+  שוב. הנעילה (`File::try_lock`) עובדת כמו שהיא.
+- **הרחבה של `~`** בשרת ה-MCP: `USERPROFILE`, וגם `~\` לצד `~/`.
+
+## נתיבים
+
+- **צורה אחת לפני כל השוואה.** `canonicalize` נותן `\\?\C:\…`, git מדפיס `C:/…`, ואותיות
+  גדולות וקטנות לא נחשבות. `one_form` ו-`inside` מביאים כל נתיב לצורה אחת. **התאמה
+  שהוחמצה פירושה שתיקייה שבשימוש נראית פנויה**, ולכן הם מקבלים בדיקות משלהם ב-Windows.
+- **מגבלת 260 התווים**: `node_modules` עובר אותה. נתיבי `\\?\` מההתחלה, ו-`core.longpaths`
+  ל-git. נתיבים ארוכים כבויים במכונת הבדיקה (`LongPathsEnabled` הוא 0, *נראה*).
+- **תיקיית הבית** היא `USERPROFILE`. בלעדיו, `home()` חייב להיות שגיאה, לא `/`.
+- **נתיב נסרק לפי התיקיות שלו, אף פעם לא כטקסט**: `.claude/worktrees` הוא שני רכיבים, לא
+  מחרוזת עם לוכסנים.
+
+## מקומות
+
+| מה | ב-Windows |
+|---|---|
+| הפח | סל המיחזור: [למטה](#סל-המיחזור) |
+| המטמונים של כלי חבילות | npm `%LOCALAPPDATA%\npm-cache`, pip `%LOCALAPPDATA%\pip\Cache`, uv `%LOCALAPPDATA%\uv\cache`, Yarn `%LOCALAPPDATA%\Yarn\Cache`, pnpm `%LOCALAPPDATA%\pnpm\store`; Go, Gradle ו-Cargo מתחת ל-`%USERPROFILE%`; NuGet `%USERPROFILE%\.nuget\packages`, חדש כאן (*לבדוק* כל אחד) |
+| Android SDK | `%LOCALAPPDATA%\Android\Sdk`; אמולטורים ב-`%USERPROFILE%\.android\avd` |
+| מכונות וירטואליות (מוצג בלבד) | דיסקים של WSL 2, `ext4.vhdx`, אחד לכל הפצה; של Docker Desktop ושל Podman ביניהם |
+| איפה אנשים שומרים את העבודה שלהם | כמו ב-macOS, ו-`%USERPROFILE%\source\repos`, ברירת המחדל של Visual Studio |
+| Homebrew, CocoaPods, Xcode, סימולטורים | אין |
+
+**הרשומות של מחזיקים.** של Claude Code ב-`%USERPROFILE%\.claude` (*נראה*); של Codex ושל
+Cursor מתחת ל-`%USERPROFILE%` כמו ב-macOS (*לבדוק*). אפליקציית Claude שומרת את הנתונים
+שלה ב-`%APPDATA%\Claude` (*לבדוק*: התקנה בסגנון Store שומרת אותם מתחת
+ל-`%LOCALAPPDATA%\Packages\…`).
+
+## סל המיחזור
+
+ב-Windows הפלטפורמה מבצעת העברה לפח דרך סל המיחזור ([model.md](model.md#7-ליבה)). משאב
+הולך לסל דרך `IFileOperation` עם `FOFX_RECYCLEONDELETE`.
+
+- **חייבים לומר לו להיכשל.** אחרת הוא מוחק לתמיד את מה שגדול מדי לסל, או את הכול כשהסל
+  כבוי.
+- **החזרה צריכה את הזהות של הפריט בסל**, ולכן היומן שומר אותה, לא רק נתיב.
+
+## האפליקציה
+
+| ב-macOS | ב-Windows |
+|---|---|
+| פריט בשורת התפריטים שהכותרת שלו היא הסך הכול | אזור ההתראות מציג רק אייקון: הסך הכול נכנס ל-tooltip ולתפריט שלו |
+| חבילת אפליקציה עם השרתים בתוכה | ה-installer של Tauri (NSIS) עם שני קובצי ה-`.exe`. סוכנים משאירים את `sparekit-mcp.exe` רץ, ואי אפשר להחליף `.exe` שרץ, ולכן עדכון צריך לטפל בזה |
+| Developer ID ו-notarization | תעודה לחתימת קוד, אחרת SmartScreen מזהיר |
+| טקסטים שאומרים Trash, Finder, Xcode | מילים לפי מערכת ([systems.md](systems.md#השלבים-המשותפים), S5) |
+
+## נראה במכונת הבדיקה
+
+- אין כלי build של C++: ה-target של Rust ל-Windows צריך את ה-Build Tools של Visual Studio
+  כדי לקשר. לבדוק שהקוד מתקמפל אפשר מ-Mac אחרי שמוסיפים את ה-target; להריץ את הבדיקות אי
+  אפשר.
 - `winget` קיים; `sqlite3` ו-Git לא.
-- התיקייה של Claude Code היא `%USERPROFILE%\.claude`, כמו ב-macOS.
 
-## סדר
+## הסדר
 
-שלב 1 של הגרסה הראשונה של הדף הזה, מודול `platform` אחד, בוצע. השאר:
+1. נתיבים לצורה אחת: `one_form` ו-`inside`, עם בדיקות ב-Windows.
+2. מי עובד בתוך תיקייה, עם בדיקות. עד שזה עובר, רק `scan` יוצא.
+3. שאר התשובות שלמעלה.
+4. סל המיחזור, העברה אליו והחזרה.
+5. סוגים שחוזרים מעצמם: תיקיות build, ואחר כך מטמונים.
+6. Android ודיסקים של WSL, ואחר כך ה-worktrees של סוכנים, אחרונים בין הסוגים.
+7. עצירת תהליכים, כשתהיה דרך לבקש מתהליך להסתיים. עד אז הפלטפורמה אומרת שהיא לא יכולה,
+   ועצירה מסורבת: במקרים המשותפים הסירוב הזה הוא התשובה הנכונה.
+8. ה-installer של האפליקציה והאייקון שלה באזור ההתראות.
 
-1. השלבים המשותפים S1 עד S3 ב-[systems.md](systems.md): בוצעו ב-macOS.
-2. נתיבים לצורה אחת: `one_form` ו-`inside` עבור Windows, עם בדיקות על Windows.
-3. מי עובד בתוך תיקייה, עם בדיקות. **עד שזה עובר, `remove` מסרב ב-Windows**
-   ורק `scan` משוחרר.
-4. התשובות בטבלה למעלה.
-5. קודם worktrees של סוכנים, אחר כך תיקיות build וסל המיחזור, אחר כך Android, caches
-   ודיסקים של WSL.
-6. המתקין של האפליקציה והאייקון שלה באזור ההודעות.
+זה הולך לפי הסדר שבו כל מערכת נפתחת ([systems.md](systems.md)). הבדיקות שבהן דרך אחת
+למצוא מי עובד בתיקייה נכשלת והשנייה רצה מתוכננות יחד עם שלב 2.
 
-WSL היא שאלה נפרדת: סוכנים שרצים בתוכה שומרים את ה-worktrees שלהם בדיסק של Linux, שבו
-רץ ה-build של הליבה ל-Linux ([linux.md](linux.md)).
+**WSL היא מערכת בפני עצמה.** סוכנים שרצים בתוכה שומרים את ה-worktrees שלהם בדיסק ה-Linux
+שלה, ושם רץ ה-build של Linux ([linux.md](linux.md)).
+
+## בדיקות
+
+חבילת הבדיקות בונה את המקרים שלה עם `sleep`, `touch`, `/bin/sh` והרשאות קבצים של Unix. כל
+אחד מהם צריך צורה ל-Windows, והחבילה רצה על ה-runners של Windows ב-GitHub, שלא עולים כלום
+ב-repo הציבורי הזה ([systems.md](systems.md#בדיקות)).

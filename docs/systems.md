@@ -1,5 +1,7 @@
 # Other systems: the plan
 
+*English · [עברית](he/systems.md)*
+
 All of sparekit runs on macOS. Linux scans, removes and stops every kind, and brings back
 what its method lets come back, from the command line, through an agent and in the app. Windows has nothing built. This page is
 what is the same on every system, what differs, and the order a system is opened in.
