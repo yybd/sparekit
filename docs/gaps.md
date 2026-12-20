@@ -14,20 +14,13 @@ follows; when the page is empty it goes. The order the lines are closed in is
   at by the core. A worktree's checks are looked at by its own evidence set
   (`evidence::of`). Recent use is written once, but several kinds' "recent" checks keep
   codes of their own (a scratch folder's, a worktree build folder's, a process's).
-- **Holders find holdings themselves.** A session's holdings are written in the processes
-  provider (`procs.rs`), for Claude Code alone; the worktrees provider tells a Claude Code
-  worktree by `.claude/worktrees` (`discover.rs`), and the worktree kind asks Claude's
-  records as questions of its own.
-- **Agents with no records have no holder**: their names are in `holders.rs` as programs.
 - **"Can't be done here"** (`not_here`, `no_trash`) is kept as `missing`, not `review`;
   "frees too little" and "another disk" already give `review`.
 - **The platform doesn't answer per method.** It has `can_change` (every action or none)
   and `ONLY_KINDS` (a whole kind), and whether there is a trash folder; it doesn't say
   whether it can stop a process or bring something back.
 - **No test holds the documentation form**, and the modules' comments don't follow it yet.
-- **Names that clash with the model:** the type `Fact` for a holding, which notes share;
-  the report's `holders` field, which lists every process in a folder; `memory::Holder` for
-  a program's share of memory; `held` for sparekit's own trash.
+- **A name that clashes with the model:** the type `Fact` for a holding, which notes share.
 - **Which device a Simulator.app window shows isn't read**: an open Simulator.app holds
   every booted simulator, the fallback stage 2 allows.
 - **A server a session shares over a Unix socket isn't seen**: only TCP connections tell
@@ -43,8 +36,7 @@ Where an interface doesn't yet do what [interface.md](interface.md) says.
   done here is shown as couldn't check.
 - **What can't come back isn't a part of its own**: a kind says what it loses and how it
   comes back.
-- **The report's names are the old ones**: `blockers` and `facts` for holdings, `holders`
-  for who works in a folder; a holding doesn't carry its type, and a resource doesn't say
+- **The report's names are the old ones**: `blockers` and `facts` for holdings; a holding doesn't carry its type, and a resource doesn't say
   whether it frees disk or memory.
 - **The page says "Trash" on every system** (S5 of [systems.md](systems.md#the-shared-steps)).
 - **The states of a screen and the three interfaces saying the same** are not held by a
@@ -66,7 +58,7 @@ today. Each is a test in `crates/sparekit-core/tests/cases.rs`, ignored until it
 | A process under a session is replaced, with the same number of processes | yes: the approval names every process the stop ends |
 | Two sessions share one MCP server | yes over TCP: a server under a session that another program is connected to keeps it; a share over a Unix socket isn't seen |
 | A kind is off, inside a resource of another kind | yes: what would remove it is kept, and says why (`reach_off`) |
-| A holder's records can't be read, or changed format | yes for Claude Code and the Claude app |
+| A holder's records can't be read, or changed format | yes for every holder with records |
 | A folder and one inside it chosen together, or two resources sharing data | yes for a folder and one inside it: what is inside an offered resource isn't offered apart; two resources sharing data not checked |
 | A removal cut off part way | yes: a removal and a stop each write their first line, synced, before they act |
 | The first action reached what the person needed | no: there is no goal yet ([design.md](design.md)) |

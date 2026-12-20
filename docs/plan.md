@@ -7,7 +7,7 @@ builds, its steps, and the tests that end it. A stage is done only when its test
 its lines have left [gaps.md](gaps.md); when the last stage is done, gaps.md and this page
 have nothing left to say and go.
 
-**Status:** stages 0 to 4 are built (20.12.2026). The stages after them wait.
+**Status:** stages 0 to 5 are built (20.12.2026). The stages after them wait.
 
 ## What specifies what
 
@@ -501,19 +501,46 @@ holder; the names that clash.
 
 **Tests that end it:**
 
-- [ ] for every holder with records: read, broken, absent, elsewhere, and a version it
+- [x] for every holder with records: read, broken, absent, elsewhere, and a version it
       doesn't know;
-- [ ] `no_holder_finds_a_holding`: nothing in `holders/` names a holding's code (a test
+- [x] `no_holder_finds_a_holding`: nothing in `holders/` names a holding's code (a test
       reads the folder);
-- [ ] `one_check_reads_every_holders_states`;
-- [ ] `a_new_holder_adds_no_words`;
-- [ ] `taking_a_holder_out_offers_exactly_these`, for each;
-- [ ] `a_holders_records_that_changed_format_are_unknown_and_the_rest_stays_offered` (the
+- [x] `one_check_reads_every_holders_states`;
+- [x] `a_new_holder_adds_no_words`;
+- [x] `taking_a_holder_out_offers_exactly_these`, for each;
+- [x] `a_holders_records_that_changed_format_are_unknown_and_the_rest_stays_offered` (the
       fifth case);
-- [ ] **the fixture's diff is empty**;
-- [ ] the scan of a real Mac with Claude Code, the Claude app, Codex and Cursor open, read
+- [x] **the fixture's diff is empty**;
+- [x] the scan of a real Mac with Claude Code, the Claude app, Codex and Cursor open, read
       by hand against the scan before;
 - [ ] the end-of-stage list.
+
+*Where stage 5 stands:* every named test above passes. *Built as:* a holder is one
+`Holder` literal in its own file, with `makes` (the worktrees, scratch folders and data it
+makes) and `records` (where each list is and how it is read into `Read`); a session, a
+lease, a conversation and an app's open session are `State`s, and `Unreadable` carries
+what was read before it broke. The five holders went over in one commit, not one each.
+The core reads every holder's records (`hosts.rs`) and says what was looked at, and one
+check, `records.rs`, says what the states hold: on a worktree, on a session and on an
+agent's temp folder. It isn't asked of every resource: with records unread, a build folder
+would be kept for a fact about worktrees. A session's children are told by its own
+holder's rules, which is stricter for a holder that isn't Claude Code (before, it got
+Claude's). The words of those checks take the holder's name (`{agent}`); the codes keep
+their names (`unread_desktop`, `tree_held_desktop`, `tree_proc_claude`), and the Claude
+app's launcher is still told in `classify.rs`. Codex and Antigravity have no version or
+"elsewhere" to read. Taking a holder out: a test leaves out each in turn
+(`holders::every`) on the made-up machine with a lease of the Claude app and an open Codex
+conversation; out, the app offers its leased worktree, Codex its conversation's, and the
+rest offer nothing. Names: the report's `holders` is `users`, memory's `Holder` is
+`ProgramShare` (served as `programs`), the module `held` is `own_trash`, with
+`own_trash_dir` and `own_trash_days`; the folder on disk, the log's events and the `held`
+command keep theirs. `REPORT_VERSION` is 8. The fixture's answers didn't move. A scan of a
+real Mac with Claude Code, the Claude app, Codex and Cursor open, before and after: of 534
+resources, one session differed, and it differed the other way when the two ran in the
+other order: a session working at that moment. On the page, by hand, in English and in
+Hebrew: each holder's records asked by name, every one read. The suite passes on macOS and
+on Linux in a container as an ordinary user, but for the known `memory` test; clippy gives
+no warning. Not done: CI, a real Linux machine.
 
 ---
 
