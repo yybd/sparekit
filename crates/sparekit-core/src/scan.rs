@@ -74,26 +74,9 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     // The user's own "always keep" covers every kind of item that has a place on disk, and
     // so does a claim from a tool sparekit doesn't know.
     let open = if cfg.check_processes { crate::hosts::open_files() } else { Ok(vec![]) };
+    let facts = crate::checks::Facts { cfg, open: &open, claims: Some(&ctx.claims) };
     for it in dev.items.iter_mut() {
-        crate::evidence::ask_use(it, &open);
-        if let Some(f) = ctx.claims.on_item(it) {
-            it.blockers.insert(0, f);
-            it.removable = false;
-        }
-        if let Some(k) = crate::settings::kept_item(cfg, it) {
-            it.blockers.insert(0, crate::model::Fact::new("kept_by_you", &[("path", tilde(k))]));
-            it.removable = false;
-        }
-        // Measured, and all or nearly all of it is shared with files that stay: removing it
-        // costs a rebuild or an install and gives back next to nothing.
-        if let (true, Some(frees), Some(size)) = (it.removable, it.frees_bytes, it.size_bytes) {
-            if frees == 0 && size > 0 {
-                it.blockers.push(crate::model::Fact::new("frees_nothing", &[]));
-            } else if frees < size / 20 && frees < cfg.min_build_bytes {
-                it.blockers.push(crate::model::Fact::new("frees_little", &[("bytes", crate::util::human(frees))]));
-            }
-            it.removable = it.blockers.is_empty();
-        }
+        crate::checks::ask_every(it, &facts);
         crate::evidence::settle_item(cfg, it, &open);
     }
     dev.items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.name.cmp(&b.name)));
@@ -476,7 +459,7 @@ fn reach_inside(
         let Some(kept) = inside.iter().find(|i| !i.removable) else { return };
         let code = if kept.unknown { "reach_unknown" } else { "reach_kept" };
         let f = crate::model::Fact::new(code, &[("path", tilde(&kept.path))]);
-        r.blockers.push(f.clone());
+        r.holdings.push(f.clone());
         r.removable = false;
         if is_item {
             crate::evidence::settle_item(cfg, r, open);
@@ -497,17 +480,17 @@ mod reach_tests {
     use super::*;
     use crate::model::{Fact, Method};
 
-    fn item(path: &str, blockers: &[&str]) -> Resource {
+    fn item(path: &str, holdings: &[&str]) -> Resource {
         let mut it = Resource {
             id: path.into(),
             kind: "build-dir".into(),
             path: Some(path.into()),
             method: Method::Trash,
-            blockers: blockers.iter().map(|c| Fact::new(c, &[])).collect(),
-            removable: blockers.is_empty(),
+            holdings: holdings.iter().map(|c| Fact::new(c, &[])).collect(),
+            removable: holdings.is_empty(),
             ..Default::default()
         };
-        it.looked_at(&["recent", "work"]);
+        it.looked_at(&["proc_inside", "recent", "work"]);
         it
     }
 
@@ -521,15 +504,15 @@ mod reach_tests {
             crate::evidence::settle_item(&cfg, it, &open);
         }
         reach_inside(&cfg, &mut [], &mut items, &open);
-        assert!(!items[0].removable && items[0].blockers.iter().any(|b| b.code == "reach_kept"), "{:?}", items[0].blockers);
+        assert!(!items[0].removable && items[0].holdings.iter().any(|b| b.code == "reach_kept"), "{:?}", items[0].holdings);
         assert_eq!(items[0].reach.as_ref().unwrap().inside, ["/w/a/b"]);
-        assert!(items[2].removable, "what is inside is offered too: {:?}", items[2].blockers);
+        assert!(items[2].removable, "what is inside is offered too: {:?}", items[2].holdings);
         // One inside that couldn't be checked leaves it unknown.
         let mut items = vec![item("/w/a", &[]), item("/w/a/b", &["open_unknown"])];
         for it in items.iter_mut() {
             crate::evidence::settle_item(&cfg, it, &open);
         }
         reach_inside(&cfg, &mut [], &mut items, &open);
-        assert_eq!(crate::outcome::of_item(&items[0]), "missing", "{:?}", items[0].blockers);
+        assert_eq!(crate::outcome::of_item(&items[0]), "missing", "{:?}", items[0].holdings);
     }
 }

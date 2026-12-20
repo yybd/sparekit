@@ -297,7 +297,7 @@ fn a_local_file_in_a_build_folder_is_copied_out_and_comes_back() {
     let r = f.scan();
     let w = r.worktrees.iter().find(|w| w.dir() == wt).unwrap();
     assert_eq!(w.wt().ignored_other, vec!["build/.env".to_string()]);
-    assert!(w.removable && w.wt().keeps_copy, "{:?}", w.blockers);
+    assert!(w.removable && w.wt().keeps_copy, "{:?}", w.holdings);
 
     let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
@@ -356,8 +356,8 @@ fn a_build_folder_that_cannot_be_read_keeps_the_worktree() {
     let r = f.scan();
     let w = r.worktrees.iter().find(|w| w.dir() == wt).unwrap().clone();
     fs::set_permissions(wt.join("build/shut"), fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(!w.removable, "{:?} {:?} {:?}", w.blockers, w.wt().ignored_other, w.errors);
-    assert!(w.why().iter().any(|b| b.contains("couldn't read all of")), "{:?}", w.blockers);
+    assert!(!w.removable, "{:?} {:?} {:?}", w.holdings, w.wt().ignored_other, w.errors);
+    assert!(w.why().iter().any(|b| b.contains("couldn't read all of")), "{:?}", w.holdings);
 }
 
 // Finding 2: a record of sessions that is there and can't be read keeps every worktree.
@@ -374,7 +374,7 @@ fn an_unknown_registry_version_keeps_the_worktree_however_old() {
     let r = f.scan();
     let w = r.worktrees.iter().find(|w| w.dir() == wt).unwrap();
     assert!(!w.removable);
-    assert!(w.why().iter().any(|b| b.contains("format sparekit doesn't read")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("format sparekit doesn't read")), "{:?}", w.holdings);
     let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "refused");
     assert!(wt.exists());
@@ -384,7 +384,7 @@ fn an_unknown_registry_version_keeps_the_worktree_however_old() {
     assert!(!f.scan().worktrees[0].removable);
     fs::remove_file(desktop.join("git-worktrees.json")).unwrap();
     let r = f.scan();
-    assert!(r.worktrees[0].removable, "{:?}", r.worktrees[0].blockers);
+    assert!(r.worktrees[0].removable, "{:?}", r.worktrees[0].holdings);
 }
 
 // A build folder with a tracked file in it: git then lists its ignored files one by one.
@@ -403,7 +403,7 @@ fn a_local_file_ignored_on_its_own_in_a_build_folder_is_copied_out() {
     fs::write(wt.join("build/.env"), "TOKEN=x\n").unwrap();
     let r = f.scan();
     let w = r.worktrees.iter().find(|w| w.dir() == wt).unwrap();
-    assert_eq!(w.wt().ignored_other, vec!["build/.env".to_string()], "{:?}", w.blockers);
+    assert_eq!(w.wt().ignored_other, vec!["build/.env".to_string()], "{:?}", w.holdings);
     let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
     let saved = rep.results[0].saved.clone().expect("a copy");
@@ -417,7 +417,7 @@ fn a_package_ignored_on_its_own_in_a_build_folder_keeps_the_worktree() {
     let r = f.scan();
     let w = r.worktrees.iter().find(|w| w.dir() == wt).unwrap();
     assert!(!w.removable, "a rebuild doesn't bring back that package");
-    assert!(w.why().iter().any(|b| b.contains("release.pkg")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("release.pkg")), "{:?}", w.holdings);
 }
 
 #[test]
@@ -444,7 +444,7 @@ fn a_registry_that_is_there_and_cannot_be_opened_keeps_the_worktree() {
     fs::set_permissions(&reg, fs::Permissions::from_mode(0o644)).unwrap();
     let w = r.worktrees.iter().find(|w| w.dir() == wt).unwrap();
     assert_ne!(r.scope.desktop.state, "absent");
-    assert!(!w.removable, "{:?}", w.blockers);
+    assert!(!w.removable, "{:?}", w.holdings);
 }
 
 // The user's own rules.
@@ -459,7 +459,7 @@ fn a_path_the_user_always_keeps_is_never_offered() {
     let w = r.worktrees.iter().find(|w| w.dir() == wt).unwrap();
     assert!(!w.removable);
     assert_eq!(w.wt().kept_by[0].code, "kept_by_you");
-    assert!(w.why().iter().any(|b| b.contains("your settings always keep")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("your settings always keep")), "{:?}", w.holdings);
     assert_eq!(r.keep, vec![f.repo.clone()]);
     let rep = remove(&f.cfg, &[id], false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "refused");
@@ -514,10 +514,10 @@ fn a_model_read_three_weeks_ago_is_kept_by_its_own_longer_rule() {
         let r = scan(cfg, std::slice::from_ref(&root)).unwrap();
         r.items.iter().find(|i| i.kind == "ai-model").cloned().unwrap_or_else(|| panic!("{:?} {:?}", r.items, r.scope))
     };
-    assert!(model(&cfg).removable, "seven days alone would offer it: {:?}", model(&cfg).blockers);
+    assert!(model(&cfg).removable, "seven days alone would offer it: {:?}", model(&cfg).holdings);
     cfg.model_idle_days = 30;
     let m = model(&cfg);
     assert!(!m.removable);
-    assert_eq!(m.blockers[0].code, "model_recent");
-    assert_eq!(m.blockers[0].args["limit"], "30");
+    assert_eq!(m.holdings[0].code, "model_recent");
+    assert_eq!(m.holdings[0].args["limit"], "30");
 }

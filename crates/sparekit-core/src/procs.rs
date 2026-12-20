@@ -272,7 +272,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
         let back = Back { saved: conversation_saved(cfg, sid), in_app: open.contains(sid) };
         let me = std::process::id() as i32;
         let shared = tcp.as_ref().map(|t| shown_names(shared_with(t, &all, &procs).into_iter())).map_err(Clone::clone);
-        let (mut blockers, quiet_secs) = keeps(agent, record, p, &all, back, now_secs(), cfg.session_quiet_hours, me, shared);
+        let (mut holdings, quiet_secs) = keeps(agent, record, p, &all, back, now_secs(), cfg.session_quiet_hours, me, shared);
         let role = roles(p, &all);
         let reached = all
             .iter()
@@ -284,9 +284,9 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
             })
             .collect();
         if let Some(k) = cwd.as_deref().and_then(|c| crate::settings::kept(cfg, c)) {
-            blockers.push(Fact::new("kept_by_you", &[("path", crate::util::tilde(k))]));
+            holdings.push(Fact::new("kept_by_you", &[("path", crate::util::tilde(k))]));
         }
-        blockers.extend(cwd.as_deref().and_then(|c| claims.on(c)));
+        holdings.extend(cwd.as_deref().and_then(|c| claims.on(c)));
         let quiet = quiet_secs.map(|q| match q / 3600 {
             h if h < 48 => Fact::new("session_quiet", &[("hours", h.to_string())]),
             h => Fact::new("session_quiet_days", &[("days", (h / 24).to_string())]),
@@ -299,14 +299,14 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
             key: p.pid.to_string(),
             mem_bytes: Some(mem.ram),
             swap_bytes: Some(mem.swapped),
-            removable: blockers.is_empty(),
-            blockers,
+            removable: holdings.is_empty(),
+            holdings,
             facts: quiet.into_iter().chain(cwd.iter().map(|c| Fact::new("proc_cwd", &[("path", c.to_string_lossy().into_owned())]))).collect(),
             loses: vec![Fact::new("session_loses", &[])],
             comes_back: Fact::new("cb_session", &[]),
             method: crate::model::Method::Terminate,
             fingerprint: format!("{}|{}", p.pid, p.start),
-            looked: ["use", "recent", "made_by"].map(String::from).to_vec(),
+            looked: crate::provider::STOP.iter().map(|s| s.to_string()).collect(),
             reach: Some(crate::model::Reach { processes: reached, inside: vec![] }),
             session: Some(crate::model::SessionParts {
                 agent: agent.into(),
@@ -526,12 +526,6 @@ fn keeps(
     (no, Some(quiet))
 }
 
-/// The facts this provider answers each question with. It says no other: a test build stops on one.
-pub const ANSWERS: &[(&str, &[&str])] = &[
-    ("use", &["proc_agent_inside", "proc_busy", "proc_connected", "proc_net_unknown", "proc_self", "proc_tests", "proc_tty", "proc_window", "session_busy", "sim_held", "session_role_unknown", "session_running", "session_share_unknown", "session_shared"]),
-    ("recent", &["proc_age_unknown", "proc_young", "session_recent", "sim_use_unknown", "sim_used_recent"]),
-    ("made_by", &["proc_launchd_unknown", "proc_parent", "proc_server_yours", "session_elsewhere", "session_no_record", "session_unsaved"]),
-];
 
 /// What this provider's facts say, in English: `{name}` is the fact's value of that name.
 pub const WORDS: &[(&str, &str)] = &[
@@ -587,7 +581,6 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
         crate::provider::stop("proc-session", "agent session"),
     ],
     words: WORDS,
-    answers: ANSWERS,
     needs: &[],
     on: |cfg| cfg.processes,
     discover: |look| {
@@ -649,7 +642,7 @@ fn judge(s: &Snapshot, min_hours: u64) -> Vec<Resource> {
             fingerprint: format!("{}|{}", p.pid, p.start),
             ..Default::default()
         };
-        let mut no = |b: Fact| it.blockers.push(b);
+        let mut no = |b: Fact| it.holdings.push(b);
         if all.iter().any(|x| x.pid == s.me) {
             no(f("proc_self"));
         }
@@ -718,7 +711,7 @@ fn judge(s: &Snapshot, min_hours: u64) -> Vec<Resource> {
             }
         }
         it.facts.push(Fact::new("proc_count", &[("pid", p.pid.to_string()), ("n", all.len().to_string())]));
-        it.looked_at(&["use", "recent", "made_by"]);
+        it.looked_at(&["proc_use", "proc_recent", "proc_made_by"]);
         describe(&mut it);
         it.last_used = Some(now_secs().saturating_sub(p.elapsed));
         out.push(it);
@@ -748,7 +741,7 @@ fn describe(it: &mut Resource) {
     let device = matches!(it.kind.as_str(), "proc-emulator" | "proc-simulator");
     it.loses.push(f(if device { "proc_device_state" } else { "proc_state" }));
     it.comes_back = f(if device { "cb_proc_device" } else { "cb_proc" });
-    it.removable = it.blockers.is_empty();
+    it.removable = it.holdings.is_empty();
 }
 
 /// Whether a process's arguments name `pid` as a whole number.
@@ -817,20 +810,20 @@ fn simulators(list: &Value, procs: &[P], now: u64, min_hours: u64, me: i32) -> V
             ..Default::default()
         };
         match booted {
-            None => it.blockers.push(f("proc_age_unknown")),
+            None => it.holdings.push(f("proc_age_unknown")),
             Some(b) => {
                 let h = now.saturating_sub(b) / 3600;
                 if h < min_hours {
-                    it.blockers.push(Fact::new("proc_young", &[("hours", h.to_string()), ("limit", min_hours.to_string())]));
+                    it.holdings.push(Fact::new("proc_young", &[("hours", h.to_string()), ("limit", min_hours.to_string())]));
                 }
             }
         }
         match used {
-            None => it.blockers.push(f("sim_use_unknown")),
+            None => it.holdings.push(f("sim_use_unknown")),
             Some(t) => {
                 let h = now.saturating_sub(t) / 3600;
                 if h < min_hours {
-                    it.blockers.push(Fact::new("sim_used_recent", &[("hours", h.to_string()), ("limit", min_hours.to_string())]));
+                    it.holdings.push(Fact::new("sim_used_recent", &[("hours", h.to_string()), ("limit", min_hours.to_string())]));
                 }
             }
         }
@@ -847,18 +840,18 @@ fn simulators(list: &Value, procs: &[P], now: u64, min_hours: u64, me: i32) -> V
                 names = named.iter().take(3).map(|p| program(p).to_string()).collect();
             }
             names.dedup();
-            it.blockers.push(Fact::new("sim_held", &[("names", names.join(", "))]));
+            it.holdings.push(Fact::new("sim_held", &[("names", names.join(", "))]));
         }
         // Its window: which device a window shows isn't read, so an open Simulator.app holds
         // every one.
         if window {
-            it.blockers.push(f("proc_window"));
+            it.holdings.push(f("proc_window"));
         }
         let cpu: f64 = mine.iter().map(|p| p.cpu).sum();
         if cpu >= SIMULATOR_BUSY {
-            it.blockers.push(Fact::new("proc_busy", &[("cpu", format!("{cpu:.0}"))]));
+            it.holdings.push(Fact::new("proc_busy", &[("cpu", format!("{cpu:.0}"))]));
         }
-        it.looked_at(&["use", "recent"]);
+        it.looked_at(&["proc_use", "proc_recent"]);
         describe(&mut it);
         let pids = mine.iter().map(|p| p.pid).collect();
         out.push((it, pids));
@@ -1003,7 +996,7 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
             swap_bytes: old.and_then(|i| i.swap_bytes),
             token: None,
         };
-        let why = |i: &Resource| i.blockers.iter().map(fact_en).collect::<Vec<_>>().join("; ");
+        let why = |i: &Resource| i.holdings.iter().map(fact_en).collect::<Vec<_>>().join("; ");
         let mut op: Option<String> = None;
         r.reason = match old {
             _ if !seen.insert(id.clone()) => Some("listed twice".into()),
@@ -1018,7 +1011,7 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
                 None => Some("changed since the scan: it isn't running any more".into()),
                 Some(n) if n.fingerprint != o.fingerprint => Some("changed since the scan".into()),
                 Some(n) if !n.removable => {
-                    r.because = n.blockers.clone();
+                    r.because = n.holdings.clone();
                     Some(format!("not idle now: {}", why(&n)))
                 }
                 Some(n) if worked(o, &n, now_secs().saturating_sub(scan.scanned_at)) => Some("it has been working since the scan".into()),
@@ -1150,7 +1143,7 @@ pub fn describe_en(it: &Resource, full: bool) -> String {
     }
     if full && !it.removable {
         s += "\nKept running, because:";
-        for b in &it.blockers {
+        for b in &it.holdings {
             s += &format!("\n- {}", fact_en(b));
         }
     }
@@ -1186,7 +1179,7 @@ mod tests {
         v[0].clone()
     }
     fn codes(i: &Resource) -> Vec<&str> {
-        i.blockers.iter().map(|b| b.code.as_str()).collect()
+        i.holdings.iter().map(|b| b.code.as_str()).collect()
     }
     fn npm() -> Vec<P> {
         vec![p(10, 1, "npm run dev", "run dev"), p(11, 10, "/opt/node", "/x/node_modules/.bin/vite --key hunter2")]
@@ -1196,7 +1189,7 @@ mod tests {
     fn an_idle_server_whose_starter_ended_can_be_stopped() {
         let i = one(&snap(npm()));
         assert_eq!((i.kind.as_str(), i.name.as_str()), ("proc-dev", "npm run dev"));
-        assert!(i.removable, "{:?}", i.blockers);
+        assert!(i.removable, "{:?}", i.holdings);
         assert!(!serde_json::to_string(&i).unwrap().contains("hunter2"));
     }
 
@@ -1228,7 +1221,7 @@ mod tests {
             (11, "*:5173".into(), false),
         ]);
         let i = one(&s);
-        assert!(i.removable, "{:?}", i.blockers);
+        assert!(i.removable, "{:?}", i.holdings);
         assert!(i.facts.iter().any(|f| f.code == "proc_ports" && f.args["ports"] == "5173"));
     }
 
@@ -1278,7 +1271,7 @@ mod tests {
         let e = p(30, 1, "/sdk/qemu-system-aarch64-headless", "-avd Pixel -no-window");
         let mut s = snap(vec![e, p(40, 1, "/sdk/platform-tools/adb", "fork-server"), p(50, 1, "/opt/appium", "")]);
         s.tcp = Ok(vec![(30, "[::1]:5555->[::1]:600".into(), true), (40, "[::1]:600->[::1]:5555".into(), true)]);
-        assert!(one(&s).removable, "{:?}", one(&s).blockers);
+        assert!(one(&s).removable, "{:?}", one(&s).holdings);
         s.tcp.as_mut().unwrap().extend([(30, "[::1]:8554->[::1]:700".into(), true), (50, "[::1]:700->[::1]:8554".into(), true)]);
         assert_eq!(codes(&one(&s)), ["proc_connected"]);
         s.tcp = Ok(vec![]);
@@ -1329,7 +1322,7 @@ mod tests {
             {"udid": "C", "name": "No date", "state": "Booted", "dataPath": d.path().join("A")}]}});
         let r = simulators(&v, &[], now, 24, 99_999);
         assert_eq!(r.len(), 2);
-        assert!(r[0].0.removable, "{:?}", r[0].0.blockers);
+        assert!(r[0].0.removable, "{:?}", r[0].0.holdings);
         assert_eq!(codes(&r[1].0), ["proc_age_unknown"]);
         // The process tells the time when simctl doesn't.
         let root = p(4, 1, "launchd_sim", "/x/Devices/C/data/launchd_bootstrap.plist");
@@ -1426,7 +1419,7 @@ mod tests {
         let now = parse_iso("2026-01-10T00:00:00Z").unwrap();
         let root = p(4, 1, "launchd_sim", "/x/Devices/A/data/launchd_bootstrap.plist");
         let r = simulators(&json!({"devices": {"rt": [device(d.path(), "A", 48, now)]}}), std::slice::from_ref(&root), now, 24, 99_999);
-        assert!(r[0].0.removable, "{:?}", r[0].0.blockers);
+        assert!(r[0].0.removable, "{:?}", r[0].0.holdings);
         // Working: its processes use the processor.
         let busy = P { cpu: 5.0, ..p(5, 4, "/x/backboardd", "") };
         assert_eq!(sims(vec![device(d.path(), "A", 48, now)], &[root, busy], now), [vec!["proc_busy".to_string()]]);

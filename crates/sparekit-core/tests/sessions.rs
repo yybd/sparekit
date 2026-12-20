@@ -71,8 +71,8 @@ impl Fx {
     }
     fn why(&self) -> Vec<String> {
         let s = self.look();
-        assert_eq!(s.removable, s.blockers.is_empty());
-        s.blockers.into_iter().map(|b| b.code).collect()
+        assert_eq!(s.removable, s.holdings.is_empty());
+        s.holdings.into_iter().map(|b| b.code).collect()
     }
     /// This very `sleep`, by its folder of this test: never another program with its pid.
     fn runs(&self) -> bool {
@@ -85,7 +85,7 @@ impl Fx {
 fn only_a_quiet_session_that_can_come_back_is_offered() {
     let mut fx = Fx::new();
     let s = fx.look();
-    assert!(s.removable, "{:?}", s.blockers);
+    assert!(s.removable, "{:?}", s.holdings);
     assert_eq!((s.kind.as_str(), s.ses().quiet_secs.unwrap() / 3600), ("proc-session", 72));
 
     fx.record("busy", 72, "claude-desktop");

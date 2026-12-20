@@ -60,9 +60,9 @@ pub fn mark_item(i: &mut Resource) {
         return;
     }
     // The reason given comes first, so every surface that shows one shows that one.
-    i.blockers.sort_by_key(|b| STAYS.iter().position(|s| *s == stays(&b.code)));
-    i.stays = first(&i.blockers.iter().map(|b| stays(&b.code)).collect::<Vec<_>>());
-    i.ready_in_days = ready(&i.blockers);
+    i.holdings.sort_by_key(|b| STAYS.iter().position(|s| *s == stays(&b.code)));
+    i.stays = first(&i.holdings.iter().map(|b| stays(&b.code)).collect::<Vec<_>>());
+    i.ready_in_days = ready(&i.holdings);
 }
 
 /// The same for a worktree; `recent_days` is the limit its last touch is held to.
@@ -94,24 +94,11 @@ pub fn mark_worktree(w: &mut Worktree, recent_days: u32) {
         all.push("yours"); // Locked, or commits that may be on no branch.
     }
     w.stays = first(&all);
-    if w.blockers.len() == 1 {
+    if w.holdings.len() == 1 {
         let held = w.wt().held.as_ref().filter(|h| h.by == "recent");
         w.ready_in_days = held.and_then(|h| h.days).map(|d| recent_days.saturating_sub(d as u32).max(1));
     }
 }
-
-const PROTECTED: &[&str] = &[
-    "booted", "emulator_running", "devices_booted", "procs_in_repo", "model_open", "wt_in_use", "proc_window",
-    "proc_connected", "proc_busy", "proc_tty", "proc_agent_inside", "proc_self", "proc_tests", "proc_parent", "recent", "model_recent",
-    "repo_recent", "installed_recent", "wt_recent", "wt_session_recent", "proc_young", "used_by_avds",
-    "devices_with_apps", "newest_support", "version_used", "version_default", "version_newest", "playwright_used", "rust_default",
-    "kept_by_you", "claimed", "wt_changes_stay", "wt_session_stays", "temp_session_open", "temp_session_idle", "temp_in_use", "files_open",
-    // Work that exists nowhere else: a built package, a file the build folder alone keeps.
-    "release_files", "build_local_files",
-    // Something kept inside it that its removal would take with it.
-    "reach_kept",
-    "sim_held", "sim_used_recent",
-];
 
 pub(crate) fn missing(code: &str) -> bool {
     code.contains("unknown") || code.contains("unclear") || code.starts_with("unread_")
@@ -122,10 +109,12 @@ pub fn of_item(i: &Resource) -> &'static str {
     if i.removable {
         return "candidate";
     }
-    let codes: Vec<&str> = i.blockers.iter().map(|b| b.code.as_str()).collect();
-    if codes.iter().any(|c| PROTECTED.contains(c)) {
+    // As the check that found each declares it; the core's own "couldn't look" by its name.
+    let types: Vec<Option<crate::checks::Type>> = i.holdings.iter().map(|b| crate::checks::type_of(&i.kind, &b.code)).collect();
+    use crate::checks::Type;
+    if types.iter().any(|t| matches!(t, Some(Type::Use | Type::Value))) {
         "protected"
-    } else if codes.iter().any(|c| missing(c)) {
+    } else if types.iter().zip(&i.holdings).any(|(t, b)| *t == Some(Type::Unknown) || (t.is_none() && missing(&b.code))) {
         "missing"
     } else {
         "review"
@@ -153,7 +142,7 @@ mod tests {
     use crate::model::Hold;
 
     fn item(codes: &[&str]) -> Resource {
-        Resource { blockers: codes.iter().map(|c| Fact::new(c, &[])).collect(), ..Default::default() }
+        Resource { kind: "build-dir".into(), holdings: codes.iter().map(|c| Fact::new(c, &[])).collect(), ..Default::default() }
     }
 
     /// A built package or a file kept only in the build folder is work: kept, not a question.
@@ -175,7 +164,8 @@ mod tests {
 
     #[test]
     fn everything_that_protects_has_its_own_line() {
-        for c in PROTECTED.iter().filter(|c| !["wt_changes_stay", "wt_session_stays"].contains(c)) {
+        let protects = crate::checks::ALL.iter().flat_map(|c| c.finds.iter()).filter(|(_, t)| matches!(t, crate::checks::Type::Use | crate::checks::Type::Value));
+        for (c, _) in protects.filter(|(c, _)| !["wt_changes_stay", "wt_session_stays"].contains(c)) {
             assert!(!["yours", "unchecked"].contains(&stays(c)), "{c}");
         }
         for c in ["open_unknown", "age_unknown", "ndk_unclear", "unread_chat"] {
@@ -187,7 +177,7 @@ mod tests {
     fn the_day_it_can_go_is_said_only_when_nothing_else_keeps_it() {
         let recent = |d: &str, l: &str| Fact::new("repo_recent", &[("days", d.into()), ("limit", l.into())]);
         let mark = |b: Vec<Fact>| {
-            let mut i = Resource { blockers: b, ..Default::default() };
+            let mut i = Resource { holdings: b, ..Default::default() };
             mark_item(&mut i);
             (i.stays.unwrap(), i.ready_in_days)
         };
@@ -200,11 +190,11 @@ mod tests {
             held: Some(Hold { by: "recent".into(), detail: String::new(), session: None, days: Some(2) }),
             ..Default::default()
         });
-        w.blockers = vec![Fact::new("tree_held_recent", &[])];
+        w.holdings = vec![Fact::new("tree_held_recent", &[])];
         mark_worktree(&mut w, 7);
         assert_eq!((w.stays.as_deref(), w.ready_in_days), (Some("recent"), Some(5)));
         w.wt_mut().dirty = Some(1);
-        w.blockers.push(Fact::new("tree_dirty", &[]));
+        w.holdings.push(Fact::new("tree_dirty", &[]));
         mark_worktree(&mut w, 7);
         assert_eq!((w.stays.as_deref(), w.ready_in_days), (Some("uncommitted"), None));
     }

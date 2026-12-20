@@ -27,7 +27,7 @@ fn get<'a>(m: &Machine, r: &'a ScanReport, kind: &str, rel: &str) -> &'a Resourc
 }
 
 fn codes(i: &Resource) -> Vec<&str> {
-    i.blockers.iter().map(|b| b.code.as_str()).collect()
+    i.holdings.iter().map(|b| b.code.as_str()).collect()
 }
 
 fn old(p: &Path) {
@@ -100,12 +100,12 @@ fn a_server_two_sessions_share_is_never_ended() {
         .expect("the server listens");
     // Alone, nothing outside uses its server. (Just started, it may still count as busy.)
     let alone = the_session(&m.scan(), pid);
-    assert!(!alone.blockers.iter().any(|b| b.code.starts_with("session_share")), "{:?}", alone.blockers);
+    assert!(!alone.holdings.iter().any(|b| b.code.starts_with("session_share")), "{:?}", alone.holdings);
     // Another program, as another session's would be, connects to it.
     m.start(Path::new("/usr/bin/perl"), &[cli.to_str().unwrap(), port.trim()]);
     std::thread::sleep(Duration::from_millis(400));
     let s = the_session(&m.scan(), pid);
-    assert!(!s.removable && s.blockers.iter().any(|b| b.code == "session_shared"), "{:?}", s.blockers);
+    assert!(!s.removable && s.holdings.iter().any(|b| b.code == "session_shared"), "{:?}", s.holdings);
 }
 
 /// Case 4: A kind turned off, inside a resource of another kind: an action that would remove it is
@@ -129,7 +129,7 @@ fn a_holders_records_that_changed_format_are_unknown_and_the_rest_stays_offered(
     assert_eq!(r.scope.chat("codex").unwrap().state, "unreadable");
     let done = get(&m, &r, "worktree", "Developer/app/.claude/worktrees/done");
     assert!(!done.removable, "a worktree a Codex thread may work in stays");
-    assert!(done.why().iter().any(|b| b.contains("Codex")), "{:?}", done.blockers);
+    assert!(done.why().iter().any(|b| b.contains("Codex")), "{:?}", done.holdings);
     assert_eq!(get(&m, &r, "build-dir", BUILD).outcome, "candidate", "what no record names stays offered");
 }
 
@@ -153,7 +153,7 @@ fn a_folder_and_one_inside_it_are_counted_once_and_acted_on_once() {
         }
     }
     let outer = get(&m, &r, "worktree", done).clone();
-    assert!(outer.removable, "{:?}", outer.blockers);
+    assert!(outer.removable, "{:?}", outer.holdings);
     let rep = remove(&m.cfg, &[outer.id.clone(), outer.id.clone()], false, "test").unwrap();
     assert_eq!(rep.results.iter().filter(|x| x.outcome == "removed").count(), 1, "{:?}", rep.results);
     assert!(!m.home.join(done).join("node_modules").exists(), "what was inside went with it");
@@ -227,8 +227,8 @@ fn what_cant_be_read_is_an_unknown_holding() {
     let r = m.scan();
     fs::set_permissions(&shut, fs::Permissions::from_mode(0o755)).unwrap();
     let it = get(&m, &r, "build-dir", BUILD);
-    assert!(!it.removable, "{:?}", it.blockers);
-    assert_eq!(it.outcome, "missing", "{:?}", it.blockers);
+    assert!(!it.removable, "{:?}", it.holdings);
+    assert_eq!(it.outcome, "missing", "{:?}", it.holdings);
 }
 
 /// Case 11: A process's working folder is read but its open files can't be: an unknown holding on
@@ -269,7 +269,7 @@ fn a_method_the_system_cant_carry_out_is_review_and_shown() {
     let r = m.scan();
     let it = get(&m, &r, "build-dir", BUILD);
     assert!(!it.removable);
-    assert_eq!(it.outcome, "review", "{:?}", it.blockers);
+    assert_eq!(it.outcome, "review", "{:?}", it.holdings);
 }
 
 /// Case 14: A process under a session whose role can't be told keeps the stop.
@@ -280,7 +280,7 @@ fn a_process_whose_role_cant_be_told_keeps_the_stop() {
     let pid = m.session_running("sleep 90 & sleep 90; :");
     std::thread::sleep(Duration::from_millis(300));
     let s = the_session(&m.scan(), pid);
-    assert!(!s.removable, "offered with a process no one can tell: {:?}", s.blockers);
+    assert!(!s.removable, "offered with a process no one can tell: {:?}", s.holdings);
 }
 
 /// Case 15: Bringing back to a path something now holds is refused, and nothing is overwritten.

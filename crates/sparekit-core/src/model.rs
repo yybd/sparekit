@@ -195,7 +195,7 @@ pub struct Totals {
 }
 
 /// Raised whenever a reader of an older report would get a newer one wrong.
-pub const REPORT_VERSION: u32 = 6;
+pub const REPORT_VERSION: u32 = 7;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ScanReport {
@@ -315,9 +315,10 @@ pub struct Scope {
     pub claims: ClaimScope,
 }
 
-/// One question of a worktree's evidence set.
+/// The answer to one question of a resource's evidence set: how far the checks under it
+/// were looked into, and the holdings they found.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Check {
+pub struct Answer {
     /// changes, processes, sessions, desktop, chat, claims, keep, recent, git, files, other.
     pub q: String,
     /// The agent, for a question that is one agent's.
@@ -332,7 +333,7 @@ pub struct Check {
     pub found: Vec<Fact>,
 }
 
-impl Check {
+impl Answer {
     /// Read, or nothing to read, and nothing found. A check turned off wasn't looked at.
     pub fn clear(&self) -> bool {
         matches!(self.state.as_str(), "read" | "absent") && self.found.is_empty()
@@ -361,7 +362,7 @@ impl Resource {
 
     /// Why it is kept, in English.
     pub fn why(&self) -> Vec<String> {
-        self.blockers.iter().map(crate::items::fact_en).collect()
+        self.holdings.iter().map(crate::items::fact_en).collect()
     }
 }
 
@@ -395,7 +396,7 @@ pub struct Resource {
     /// Every question its kind's action asks before it may go, each with its source's state
     /// and what it found. It may go only when all were read and found nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub evidence: Vec<Check>,
+    pub evidence: Vec<Answer>,
     /// For build output: everyone who works in its checkout or has it on record, by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holders: Vec<Holder>,
@@ -445,7 +446,7 @@ pub struct Resource {
     pub last_used: Option<u64>,
     pub removable: bool,
     /// Why it's kept. Empty when it is removable.
-    pub blockers: Vec<Fact>,
+    pub holdings: Vec<Fact>,
     /// What removing it loses.
     pub loses: Vec<Fact>,
     /// How it comes back.

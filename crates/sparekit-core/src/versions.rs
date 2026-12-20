@@ -96,7 +96,7 @@ fn shown(kind: &str, p: &Path, name: String, why: &str) -> Resource {
     let mut it = item(kind, p, name);
     it.method = crate::model::Method::None;
     it.last_used = crate::util::newest_mtime([p]);
-    it.blockers.push(f(why));
+    it.holdings.push(f(why));
     it.loses.push(f("downloaded_only"));
     it.comes_back = f("cb_none");
     it
@@ -203,9 +203,9 @@ fn gradles(ctx: &Ctx, dir: &Path, asks: &Asks) -> Vec<Resource> {
         .map(|(n, p)| {
             let mut it = item("gradle-dist", p, n.replacen("gradle-", "Gradle ", 1));
             if let Some(b) = used(asks.gradle.iter().filter(|(g, _)| g == n).map(|x| x.1.clone())) {
-                it.blockers.push(b);
+                it.holdings.push(b);
             } else if Some(v(n)) == top {
-                it.blockers.push(f("version_newest"));
+                it.holdings.push(f("version_newest"));
             }
             done(ctx, it, p, f("cb_gradle_dist"))
         })
@@ -226,12 +226,12 @@ fn sdk(ctx: &Ctx, dir: &Path, part: &str, asks: &Asks) -> Vec<Resource> {
             let by = asks.api.iter().filter(|(a, _)| Some(*a) == api).map(|x| x.1.clone());
             let named = asks.build_tools.iter().filter(|(b, _)| part == "build-tools" && b == n).map(|x| x.1.clone());
             if let Some(b) = used(by.chain(named)) {
-                it.blockers.push(b);
+                it.holdings.push(b);
             } else if Some(n) == top.as_ref() {
-                it.blockers.push(f("version_newest"));
+                it.holdings.push(f("version_newest"));
             } else if api.is_none_or(|a| a == 0) || !unclear.is_empty() {
                 let names: Vec<_> = unclear.iter().cloned().collect();
-                it.blockers.push(Fact::new("sdk_unclear", &[("names", names.join(", "))]));
+                it.holdings.push(Fact::new("sdk_unclear", &[("names", names.join(", "))]));
             }
             done(ctx, it, p, Fact::new("cb_sdk_part", &[("part", format!("{part};{n}"))]))
         })
@@ -267,13 +267,13 @@ fn nodes(ctx: &Ctx, tool: &str, dir: &Path, asks: &Asks) -> Vec<Resource> {
         .map(|(n, p)| {
             let mut it = item("node-version", p, format!("Node {} ({tool})", n.trim_start_matches('v')));
             if default.as_deref().is_some_and(|d| number(d) && names(d, n)) {
-                it.blockers.push(Fact::new("version_default", &[("tool", tool.to_string())]));
+                it.holdings.push(Fact::new("version_default", &[("tool", tool.to_string())]));
             } else if let Some(b) = used(asks.node.iter().filter(|(a, _)| names(a, n)).map(|x| x.1.clone())) {
-                it.blockers.push(b);
+                it.holdings.push(b);
             } else if Some(n) == top.as_ref() {
-                it.blockers.push(f("version_newest"));
+                it.holdings.push(f("version_newest"));
             } else if unclear {
-                it.blockers.push(Fact::new("version_unclear", &[("tool", tool.to_string())]));
+                it.holdings.push(Fact::new("version_unclear", &[("tool", tool.to_string())]));
             }
             let globals: Vec<String> = ["lib/node_modules", "installation/lib/node_modules"]
                 .iter()
@@ -282,7 +282,7 @@ fn nodes(ctx: &Ctx, tool: &str, dir: &Path, asks: &Asks) -> Vec<Resource> {
                 .filter(|x| !x.starts_with('.') && !["npm", "corepack"].contains(&x.as_str()))
                 .collect();
             if !globals.is_empty() {
-                it.blockers.push(Fact::new("version_globals", &[("names", globals.join(", "))]));
+                it.holdings.push(Fact::new("version_globals", &[("names", globals.join(", "))]));
             }
             done(ctx, it, p, Fact::new("cb_node", &[("tool", tool.to_string()), ("version", n.trim_start_matches('v').to_string())]))
         })
@@ -307,11 +307,11 @@ fn claudes(ctx: &Ctx, dir: &Path) -> Vec<Resource> {
         .map(|(n, p)| {
             let mut it = item("claude-version", p, format!("Claude Code {n}"));
             match &current {
-                None => it.blockers.push(Fact::new("version_unclear", &[("tool", "Claude Code".into())])),
+                None => it.holdings.push(Fact::new("version_unclear", &[("tool", "Claude Code".into())])),
                 Some(c) if crate::util::inside(c, &crate::util::canon(p)) => {
-                    it.blockers.push(Fact::new("version_default", &[("tool", "Claude Code".into())]))
+                    it.holdings.push(Fact::new("version_default", &[("tool", "Claude Code".into())]))
                 }
-                _ if Some(n) == top.as_ref() => it.blockers.push(f("version_newest")),
+                _ if Some(n) == top.as_ref() => it.holdings.push(f("version_newest")),
                 _ => {}
             }
             done(ctx, it, p, Fact::new("cb_claude", &[("version", n.clone())]))

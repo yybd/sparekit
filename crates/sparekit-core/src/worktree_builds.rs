@@ -27,14 +27,6 @@ fn f(code: &str) -> Fact {
     Fact::new(code, &[])
 }
 
-/// The facts this provider answers each question with. It says no other: a test build stops on one.
-pub const ANSWERS: &[(&str, &[&str])] = &[
-    ("recent", &["age_unknown", "recent", "wt_activity_unknown", "wt_recent", "wt_session_recent"]),
-    ("work", &["build_local_files", "build_unread_unknown", "nested_repo", "not_ignored", "release_files", "release_files_unknown", "tracked_files", "wt_changes_stay", "wt_locked", "wt_session_stays"]),
-    ("use", &["wt_in_use", "wt_in_use_unknown"]),
-    // The worktree's lists of sessions that couldn't be read: one of them may work here.
-    ("made_by", &["unread_chat", "unread_desktop", "unread_sessions", "wt_session_unread"]),
-];
 
 /// What this provider's facts say, in English: `{name}` is the fact's value of that name.
 pub const WORDS: &[(&str, &str)] = &[
@@ -49,9 +41,8 @@ pub const WORDS: &[(&str, &str)] = &[
 /// each worktree, and nothing of how: who holds it, since when, and what wasn't read.
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "worktree-builds",
-    kinds: &[crate::provider::trash(KIND, "build folder of a worktree", &["use", "made_by", "recent", "work"])],
+    kinds: &[crate::provider::trash(KIND, "build folder of a worktree", &["proc_inside", "tree_session", "tree_build_recent", "work"])],
     words: WORDS,
-    answers: ANSWERS,
     needs: &["worktrees"],
     on: |cfg| cfg.caches,
     discover: |look| {
@@ -187,25 +178,25 @@ fn build_item(cfg: &Config, w: &Worktree, dir: &Path, shared: &[Fact], touched: 
     let last = touched.max(last_used(dir, USED_DEPTH));
     it.last_used = last;
     it.fingerprint = format!("{last:?}");
-    it.blockers = shared.to_vec();
+    it.holdings = shared.to_vec();
 
     let limit = cfg.worktree_build_days;
     let session = w.wt().held.as_ref().filter(|h| h.session.is_some());
     let session_days = session.and_then(|h| h.days);
     if let Some(d) = session_days.filter(|d| *d < limit as u64 && *d <= last.map_or(u64::MAX, |t| days(now, t))) {
         let title = session.and_then(|h| h.session.clone()).unwrap_or_default();
-        it.blockers.push(Fact::new(
+        it.holdings.push(Fact::new(
             "wt_session_recent",
             &[("session", title), ("days", d.to_string()), ("limit", limit.to_string())],
         ));
     } else if let Some(b) = recent(now, last, limit, "wt_recent") {
-        it.blockers.push(b);
+        it.holdings.push(b);
     }
     // The worktree's own: who works in it and whose session made it, in `shared`.
-    it.looked_at(&["use", "made_by", "recent"]);
+    it.looked_at(&["proc_inside", "tree_session", "tree_build_recent"]);
     build_output_checks(w.dir(), &rel, &mut it);
     // The slow check last, and only when it could change the answer.
-    if it.blockers.is_empty() {
+    if it.holdings.is_empty() {
         contents(cfg, w.dir(), &rel, &mut it);
         it.looked_at(&["work"]);
     }
@@ -228,20 +219,20 @@ fn build_item(cfg: &Config, w: &Worktree, dir: &Path, shared: &[Fact], touched: 
 /// `.env` or a key, a finished package. It reads the whole folder, so it comes last.
 pub(crate) fn contents(cfg: &Config, root: &Path, rel: &str, it: &mut Resource) {
     match package_copies(&root.join(rel)) {
-        Err(NotCopies::Repo) => it.blockers.push(f("nested_repo")),
-        Err(NotCopies::Unread) => it.blockers.push(f("build_unread_unknown")),
+        Err(NotCopies::Repo) => it.holdings.push(f("nested_repo")),
+        Err(NotCopies::Unread) => it.holdings.push(f("build_unread_unknown")),
         Ok(0) => {}
         Ok(n) => it.facts.push(Fact::new("package_copies", &[("n", n.to_string())])),
     }
     match crate::local_files::find(root, rel, &cfg.local_files) {
-        None => it.blockers.push(f("build_unread_unknown")),
+        None => it.holdings.push(f("build_unread_unknown")),
         Some(v) if v.is_empty() => {}
-        Some(v) => it.blockers.push(Fact::new(
+        Some(v) => it.holdings.push(Fact::new(
             "build_local_files",
             &[("n", v.len().to_string()), ("names", crate::release_files::shown(&v))],
         )),
     }
-    it.blockers.extend(crate::release_files::blocker(&root.join(rel)));
+    it.holdings.extend(crate::release_files::blocker(&root.join(rel)));
 }
 
 fn modified(m: &fs::Metadata) -> Option<u64> {

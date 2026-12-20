@@ -11,18 +11,18 @@
 //! the worktree (`held` names only the one that worked last).
 
 use crate::classify::Ctx;
-use crate::model::{Check, Fact, Hold, Worktree};
+use crate::model::{Answer, Fact, Hold, Worktree};
 
 /// Every question asked of a worktree, in the order they are shown. `chat` is asked once for
 /// each agent whose list of conversations sparekit reads.
-pub const QUESTIONS: &[&str] = &["changes", "processes", "sessions", "desktop", "chat", "claims", "keep", "recent", "git", "files"];
+pub const QUESTIONS: &[&str] = &["changes", "processes", "sessions", "desktop", "chat", "claims", "keep", "recent", "git", "files", "action"];
 
 /// The question a reason answers, and the agent it is about, if it is one agent's.
 pub fn question(f: &Fact) -> (&'static str, String) {
     let c = f.code.as_str();
     let agent = || f.args.get("agent").cloned().unwrap_or_default();
-    // As the worktree provider declares it, or the core for its own questions.
-    match crate::provider::answers("worktree", c) {
+    // As the check that found it declares.
+    match crate::checks::finder("worktree", c).map(|k| k.question) {
         Some("chat") => ("chat", agent()),
         Some(q) => (q, String::new()),
         None => {
@@ -47,11 +47,11 @@ pub fn hold_fact(h: &Hold, quiet_days: u64) -> Fact {
 /// The set for `w`, as it stands once every reason is in. `holds` are all the sessions that
 /// name it. `looked_at_files`: whether what removing it would delete was read, which happens
 /// only when nothing else keeps it.
-pub fn of(ctx: &Ctx, w: &Worktree, holds: &[Hold], quiet_days: u64, looked_at_files: bool) -> Vec<Check> {
+pub fn of(ctx: &Ctx, w: &Worktree, holds: &[Hold], quiet_days: u64, looked_at_files: bool) -> Vec<Answer> {
     let cfg = ctx.cfg;
     let h = &ctx.hosts;
-    let has = |code: &str| w.blockers.iter().any(|b| b.code == code);
-    let check = |q: &str, who: &str, state: &str| Check { q: q.into(), who: who.into(), state: state.into(), found: vec![] };
+    let has = |code: &str| w.holdings.iter().any(|b| b.code == code);
+    let check = |q: &str, who: &str, state: &str| Answer { q: q.into(), who: who.into(), state: state.into(), found: vec![] };
     let mut out = vec![
         check("changes", "", if w.wt().dirty.is_none() { "unread" } else { "read" }),
         check("processes", "", if !cfg.check_processes { "off" } else if w.wt().in_use_unknown { "unread" } else { "read" }),
@@ -95,20 +95,20 @@ pub fn of(ctx: &Ctx, w: &Worktree, holds: &[Hold], quiet_days: u64, looked_at_fi
     let files_unread = ["wt_ignored_unlisted", "wt_build_unreadable", "tree_release_unknown"].iter().any(|c| has(c));
     out.push(check("files", "", if files_unread { "unread" } else if looked_at_files { "read" } else { "skipped" }));
 
-    let put = |f: Fact, out: &mut Vec<Check>| {
+    let put = |f: Fact, out: &mut Vec<Answer>| {
         let (q, who) = question(&f);
         match out.iter_mut().find(|c| c.q == q && (q != "chat" || c.who == who)) {
             // One conversation in two folders of the worktree is still one conversation.
             Some(c) if c.found.contains(&f) => {}
             Some(c) => c.found.push(f),
-            None => out.push(Check { q: q.into(), who, state: "read".into(), found: vec![f] }),
+            None => out.push(Answer { q: q.into(), who, state: "read".into(), found: vec![f] }),
         }
     };
     // Every session that holds it, not only the one `held` names.
     for hold in holds {
         put(hold_fact(hold, quiet_days), &mut out);
     }
-    for b in &w.blockers {
+    for b in &w.holdings {
         // The holds are in already, all of them.
         let held = b.code.starts_with("tree_held_") || b.code.starts_with("tree_quiet_");
         if !held || b.code == "tree_held_recent" {
@@ -120,7 +120,7 @@ pub fn of(ctx: &Ctx, w: &Worktree, holds: &[Hold], quiet_days: u64, looked_at_fi
 }
 
 /// One question and its answer, in English.
-pub fn en(c: &Check) -> String {
+pub fn en(c: &Answer) -> String {
     let q = match c.q.as_str() {
         "changes" => "uncommitted changes".to_string(),
         "processes" => "programs working in it".into(),
@@ -155,8 +155,8 @@ pub fn en(c: &Check) -> String {
 }
 
 /// Whether the set lets the worktree go: every question read, and nothing found.
-pub fn allows(set: &[Check]) -> bool {
-    !set.is_empty() && set.iter().all(Check::clear)
+pub fn allows(set: &[Answer]) -> bool {
+    !set.is_empty() && set.iter().all(Answer::clear)
 }
 
 /// A worktree whose set doesn't allow it stays, whatever else was concluded: the question
@@ -165,7 +165,7 @@ pub fn apply(w: &mut Worktree) {
     if w.removable && !allows(&w.evidence) {
         for c in w.evidence.iter().filter(|c| !c.clear()) {
             let q = if c.who.is_empty() { c.q.clone() } else { format!("{} ({})", c.q, c.who) };
-            w.blockers.push(Fact::new("evidence_unread", &[("q", q)]));
+            w.holdings.push(Fact::new("evidence_unread", &[("q", q)]));
         }
         w.removable = false;
     }
@@ -177,88 +177,87 @@ pub fn apply(w: &mut Worktree) {
 /// only shown is only shown; `other` a reason no question owns, which keeps it like any.
 pub const ITEM_QUESTIONS: &[&str] = &["action", "use", "made_by", "recent", "needed", "work", "keep", "claims", "worth", "other"];
 
-/// The question a fact about an item answers, as the item's provider and the engine declare.
-/// A fact nobody declared is a question of its own, `other`, and keeps the item like any.
+/// The question a fact about an item answers, as the check that found it declares. A fact
+/// no check declared is a question of its own, `other`, and keeps the item like any.
 pub fn item_question(kind: &str, f: &Fact) -> String {
     if f.code == "evidence_unread" {
         return f.args.get("q").cloned().unwrap_or_else(|| "other".into());
     }
-    match crate::provider::answers(kind, &f.code) {
-        Some(q) => q.into(),
+    match crate::checks::finder(kind, &f.code) {
+        Some(c) => c.question.into(),
         None => {
-            debug_assert!(false, "a {kind} has the fact {}, which its provider doesn't declare", f.code);
+            debug_assert!(false, "a {kind} has the fact {}, which no check of it declares", f.code);
             "other".into()
         }
     }
 }
 
-/// The engine's own question for an item that has a place on disk: does a program have a
-/// file open in it now. Asked of every item its kind lets go, after the provider's look.
-pub fn ask_use(it: &mut crate::model::Resource, open: &Result<Vec<crate::hosts::CwdProc>, String>) {
-    let removing = crate::provider::kind(&it.kind).is_some_and(|k| k.action != crate::provider::Action::Show);
-    let Some(p) = it.path.clone().filter(|_| removing && it.method != crate::model::Method::None) else { return };
-    if it.blockers.iter().any(|b| item_question(&it.kind, b) == "use") {
-        return;
+/// How far a check was looked into, for the evidence set: `read`, `unread` or `off`.
+fn state(c: &crate::checks::CheckDecl, cfg: &crate::config::Config, it: &crate::model::Resource, open: &Result<Vec<crate::hosts::CwdProc>, String>) -> &'static str {
+    use crate::checks::Look;
+    let looked = || it.looked.iter().any(|l| l == c.id);
+    match (c.id, c.look) {
+        ("open", _) if !cfg.check_processes => "off",
+        ("open", _) if open.is_err() => "unread",
+        // Nothing to be open in: unanswered.
+        ("open", _) if it.path.is_none() => "unread",
+        ("worth", _) if !cfg.measure_size && !looked() => "off",
+        // What the core looks at, and what the scan gathers across resources.
+        (_, Look::Core(_)) | ("inside" | "report_only", _) => "read",
+        _ if looked() => "read",
+        _ => "unread",
     }
-    match open {
-        Ok(list) => {
-            if let Some(x) = crate::hosts::using(list, &p) {
-                it.blockers.push(Fact::new("files_open", &[("command", x.command.clone()), ("pid", x.pid.to_string())]));
-            }
-        }
-        Err(_) if it.blockers.is_empty() => it.blockers.push(Fact::new("open_unknown", &[])),
-        Err(_) => {}
-    }
-    it.removable &= it.blockers.is_empty();
 }
 
-/// The evidence set of an item: every question its kind's action and its provider ask,
-/// with where the answer came from and what it found.
-pub fn of_item(cfg: &crate::config::Config, it: &crate::model::Resource, open: &Result<Vec<crate::hosts::CwdProc>, String>) -> Vec<Check> {
+/// The evidence set of an item: every check that applies to it, by the question each is
+/// shown under, with how far it was looked into and what it found.
+pub fn of_item(cfg: &crate::config::Config, it: &crate::model::Resource, open: &Result<Vec<crate::hosts::CwdProc>, String>) -> Vec<Answer> {
     let Some(kind) = crate::provider::kind(&it.kind) else {
-        return vec![Check { q: "action".into(), state: "unread".into(), ..Default::default() }];
+        return vec![Answer { q: "action".into(), state: "unread".into(), ..Default::default() }];
     };
-    // The engine's own questions it answers below; the provider's are unknown until it says
-    // it looked into them.
-    let engine: Vec<&str> = kind.action.engine_asks().iter().copied().filter(|q| *q != "use" || it.path.is_some()).collect();
-    let mut out: Vec<Check> = kind
-        .questions()
-        .into_iter()
-        .map(|q| {
-            let looked = engine.contains(&q) || it.looked.iter().any(|l| l == q);
-            Check { q: q.into(), state: if looked { "read" } else { "unread" }.into(), ..Default::default() }
-        })
-        .collect();
-    for c in out.iter_mut() {
-        match c.q.as_str() {
-            // The engine looks in the folder; without one, only the provider can answer.
-            "use" if it.path.is_some() => {
-                c.state = if !cfg.check_processes { "off" } else if open.is_err() { "unread" } else { "read" }.into();
+    let mut checks = crate::checks::of(kind);
+    // Something with no place on disk has its use answered by its kind's own check, if it
+    // chose one.
+    if it.path.is_none() && checks.iter().any(|c| c.id != "open" && c.question == "use" && c.applies == crate::checks::Applies::Chosen) {
+        checks.retain(|c| c.id != "open");
+    }
+    // A question is the core's when every check under it is: it is never "skipped".
+    let core = |q: &str| checks.iter().filter(|c| c.question == q).all(|c| state(c, cfg, it, open) != "unread" || matches!(c.look, crate::checks::Look::Core(_)));
+    let mut out: Vec<Answer> = Vec::new();
+    for c in &checks {
+        let s = state(c, cfg, it, open);
+        match out.iter_mut().find(|x| x.q == c.question) {
+            Some(x) => {
+                // The least looked-into of its checks is the question's.
+                let rank = |s: &str| ["read", "off", "unread"].iter().position(|r| *r == s).unwrap_or(2);
+                if rank(s) > rank(&x.state) {
+                    x.state = s.into();
+                }
             }
-            "use" if !kind.asks.contains(&"use") => c.state = "unread".into(),
-            "worth" if !cfg.measure_size && !it.looked.iter().any(|l| l == "worth") => c.state = "off".into(),
-            _ => {}
+            None => out.push(Answer { q: c.question.into(), state: s.into(), ..Default::default() }),
         }
     }
-    for f in &it.blockers {
+    let engine: Vec<String> = out.iter().filter(|c| c.state != "unread" && core(&c.q)).map(|c| c.q.clone()).collect();
+    let is_engine = |q: &str| engine.iter().any(|e| e == q);
+    for f in &it.holdings {
         let q = item_question(&it.kind, f);
         let i = match out.iter().position(|c| c.q == q) {
             Some(i) => i,
             None => {
-                out.push(Check { q: q.clone(), state: "read".into(), ..Default::default() });
+                out.push(Answer { q: q.clone(), state: "read".into(), ..Default::default() });
                 out.len() - 1
             }
         };
         let c = &mut out[i];
         // Something found is an answer, unless what it says is that it couldn't look.
-        c.state = if crate::outcome::missing(&f.code) { "unread" } else if c.state == "unread" && !engine.contains(&c.q.as_str()) { "read" } else { c.state.as_str() }.into();
+        c.state = if crate::outcome::missing(&f.code) { "unread" } else if c.state == "unread" && !is_engine(&c.q) { "read" } else { c.state.as_str() }.into();
         if !c.found.contains(f) {
             c.found.push(f.clone());
         }
     }
     // A question not looked into because something else already keeps it.
     if out.iter().any(|c| !c.found.is_empty()) {
-        for c in out.iter_mut().filter(|c| c.state == "unread" && c.found.is_empty() && !engine.contains(&c.q.as_str())) {
+        for c in out.iter_mut().filter(|c| c.state == "unread" && c.found.is_empty() && !is_engine(&c.q)) {
             c.state = "skipped".into();
         }
     }
@@ -268,15 +267,11 @@ pub fn of_item(cfg: &crate::config::Config, it: &crate::model::Resource, open: &
 
 /// The set, and what it allows: an item stays when any question wasn't read or found something.
 pub fn settle_item(cfg: &crate::config::Config, it: &mut crate::model::Resource, open: &Result<Vec<crate::hosts::CwdProc>, String>) {
-    // A kind that wasn't tried on this system yet is shown, and stays.
-    if cfg.closed(&it.kind) && it.method != crate::model::Method::None && !it.blockers.iter().any(|f| f.code == "not_here") {
-        it.blockers.push(Fact::new("not_here", &[]));
-        it.removable = false;
-    }
+    crate::checks::ask_here(it, &crate::checks::Facts { cfg, open, claims: None });
     it.evidence = of_item(cfg, it, open);
     if it.removable && !allows(&it.evidence) {
         for c in it.evidence.iter().filter(|c| !c.clear() && c.found.is_empty()) {
-            it.blockers.push(Fact::new("evidence_unread", &[("q", c.q.clone())]));
+            it.holdings.push(Fact::new("evidence_unread", &[("q", c.q.clone())]));
         }
         it.removable = false;
         it.evidence = of_item(cfg, it, open);
@@ -292,7 +287,7 @@ pub fn settle_item(cfg: &crate::config::Config, it: &mut crate::model::Resource,
 }
 
 /// A question of an item in English: as a worktree's, but "recent" is use, not work.
-pub fn item_en(c: &Check) -> String {
+pub fn item_en(c: &Answer) -> String {
     let s = en(c);
     match s.strip_prefix("recent work in it: ") {
         Some(rest) if c.q == "recent" => format!("recent use: {rest}"),
@@ -302,7 +297,7 @@ pub fn item_en(c: &Check) -> String {
 
 /// Both, for one item looked at again before it is removed.
 pub fn judge_item(cfg: &crate::config::Config, it: &mut crate::model::Resource, open: &Result<Vec<crate::hosts::CwdProc>, String>) {
-    ask_use(it, open);
+    crate::checks::ask_again(it, &crate::checks::Facts { cfg, open, claims: None });
     settle_item(cfg, it, open);
 }
 
@@ -349,12 +344,12 @@ mod tests {
     fn a_check_that_was_not_answered_is_unknown() {
         let cfg = crate::config::Config::isolated("/nonexistent".into());
         let mut it = trash_item("build-dir", Some("/nowhere/target"));
-        it.looked_at(&["recent"]);
+        it.looked_at(&["proc_inside", "recent"]);
         judge_item(&cfg, &mut it, &Ok(vec![]));
         assert!(!it.removable);
         let work = it.evidence.iter().find(|c| c.q == "work").unwrap();
         assert_eq!(work.state, "unread");
-        assert_eq!(crate::outcome::of_item(&it), "missing", "{:?}", it.blockers);
+        assert_eq!(crate::outcome::of_item(&it), "missing", "{:?}", it.holdings);
     }
 
     /// A check the settings turn off wasn't looked at either.
@@ -363,29 +358,29 @@ mod tests {
         let mut cfg = crate::config::Config::isolated("/nonexistent".into());
         cfg.check_processes = false;
         let mut it = trash_item("build-dir", Some("/nowhere/target"));
-        it.looked_at(&["recent", "work"]);
+        it.looked_at(&["proc_inside", "recent", "work"]);
         judge_item(&cfg, &mut it, &Ok(vec![]));
         assert!(!it.removable);
-        assert!(it.blockers.iter().any(|b| b.code == "evidence_unread" && b.args["q"] == "use"), "{:?}", it.blockers);
-        assert_eq!(crate::outcome::of_item(&it), "missing", "{:?}", it.blockers);
+        assert!(it.holdings.iter().any(|b| b.code == "evidence_unread" && b.args["q"] == "use"), "{:?}", it.holdings);
+        assert_eq!(crate::outcome::of_item(&it), "missing", "{:?}", it.holdings);
     }
 
     #[test]
     fn an_item_answers_every_question_its_kind_declares() {
         let cfg = crate::config::Config::isolated("/nonexistent".into());
         let mut it = trash_item("build-dir", Some("/nowhere/target"));
-        it.looked_at(&["recent", "work"]);
+        it.looked_at(&["proc_inside", "recent", "work"]);
         judge_item(&cfg, &mut it, &Ok(vec![]));
         let qs: Vec<&str> = it.evidence.iter().map(|c| c.q.as_str()).collect();
-        assert_eq!(qs, ["use", "recent", "work", "keep", "claims", "worth"]);
+        assert_eq!(qs, ["action", "use", "recent", "work", "keep", "claims", "worth"]);
         assert!(it.removable, "{:?}", it.evidence);
 
         // A program with a file open in it: the engine's own question finds it.
         let mut it = trash_item("build-dir", Some("/nowhere/target"));
         let p = crate::hosts::CwdProc { pid: 1, command: "cargo".into(), cwd: "/nowhere/target/debug/x".into(), fd: "3r".into() };
         judge_item(&cfg, &mut it, &Ok(vec![p]));
-        assert!(!it.removable && it.blockers[0].code == "files_open");
-        assert_eq!(it.evidence[0].found.len(), 1);
+        assert!(!it.removable && it.holdings[0].code == "files_open");
+        assert_eq!(it.evidence.iter().find(|c| c.q == "use").unwrap().found.len(), 1);
     }
 
     #[test]
@@ -395,11 +390,11 @@ mod tests {
         let mut it = trash_item("build-dir", Some("/nowhere/target"));
         judge_item(&cfg, &mut it, &Err("lsof failed".into()));
         assert!(!it.removable);
-        assert_eq!(it.evidence[0].state, "unread");
+        assert_eq!(it.evidence.iter().find(|c| c.q == "use").unwrap().state, "unread");
         // No place on disk, and its kind doesn't ask itself: no one answered "use".
         let mut it = trash_item("android-image", None);
         judge_item(&cfg, &mut it, &Ok(vec![]));
-        assert!(!it.removable && it.blockers.iter().any(|b| b.code == "evidence_unread"), "{:?}", it.blockers);
+        assert!(!it.removable && it.holdings.iter().any(|b| b.code == "evidence_unread"), "{:?}", it.holdings);
     }
 
     #[test]
@@ -407,7 +402,7 @@ mod tests {
         let cfg = crate::config::Config::isolated("/nonexistent".into());
         let mut it = trash_item("cache", Some("/nowhere/cache"));
         (it.method, it.removable) = (crate::model::Method::None, false);
-        it.blockers.push(Fact::new("cache_report_only", &[("tool", "npm".into())]));
+        it.holdings.push(Fact::new("cache_report_only", &[("tool", "npm".into())]));
         judge_item(&cfg, &mut it, &Ok(vec![]));
         assert_eq!(it.evidence.len(), 1);
         assert_eq!(it.evidence[0].q, "action");
@@ -416,7 +411,7 @@ mod tests {
 
     #[test]
     fn only_a_set_read_in_full_and_empty_allows() {
-        let c = |state: &str, found: Vec<Fact>| Check { q: "x".into(), who: String::new(), state: state.into(), found };
+        let c = |state: &str, found: Vec<Fact>| Answer { q: "x".into(), who: String::new(), state: state.into(), found };
         assert!(allows(&[c("read", vec![]), c("absent", vec![])]));
         for bad in ["unread", "off", "skipped", "", "something else"] {
             assert!(!allows(&[c("read", vec![]), c(bad, vec![])]), "{bad}");

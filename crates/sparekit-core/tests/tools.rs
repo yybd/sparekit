@@ -60,7 +60,7 @@ fn get<'a>(r: &'a ScanReport, name: &str) -> &'a Resource {
     r.items.iter().find(|i| i.name == name).unwrap_or_else(|| panic!("no {name}: {:#?}", r.items))
 }
 fn codes(i: &Resource) -> Vec<&str> {
-    i.blockers.iter().map(|f| f.code.as_str()).collect()
+    i.holdings.iter().map(|f| f.code.as_str()).collect()
 }
 
 fn hub(fx: &mut Fx) -> PathBuf {
@@ -87,7 +87,7 @@ fn a_model_goes_with_its_own_files_and_leaves_the_shared_ones() {
     fx.age();
     let s = fx.scan();
     let one = get(&s, "org/one");
-    assert!(one.removable, "{:?}", one.blockers);
+    assert!(one.removable, "{:?}", one.holdings);
     assert!(one.size_bytes.unwrap() >= 50_000);
     assert!(one.size_bytes.unwrap() < 100_000, "the shared file isn't freed, so it isn't counted");
     assert!(one.facts.iter().any(|f| f.code == "model_shared"));
@@ -141,7 +141,7 @@ fn a_recent_or_open_model_is_kept_and_agent_data_is_only_shown() {
     let s = fx.scan();
     child.kill().unwrap();
     child.wait().unwrap();
-    assert!(codes(get(&s, "Whisper old")).contains(&"model_open"), "{:?}", get(&s, "Whisper old").blockers);
+    assert!(codes(get(&s, "Whisper old")).contains(&"model_open"), "{:?}", get(&s, "Whisper old").holdings);
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn old_gradles_and_sdk_parts_go_when_no_project_names_them() {
     fx.repo("app", "app/build.gradle", "apply plugin: 'com.android.application'\nandroid {\n compileSdk 35\n buildToolsVersion \"35.0.0\"\n}");
     let s = fx.scan();
     for n in ["Gradle 8.10-bin", "Android platform 33", "Android build tools 33.0.1"] {
-        assert!(get(&s, n).removable, "{n}: {:?}", get(&s, n).blockers);
+        assert!(get(&s, n).removable, "{n}: {:?}", get(&s, n).holdings);
     }
     for n in ["Gradle 8.14.3-all", "Android platform 35", "Android build tools 35.0.0"] {
         assert_eq!(codes(get(&s, n)), ["version_used"], "{n}");
@@ -243,7 +243,7 @@ fn old_claude_code_versions_go_and_the_one_in_use_stays() {
     assert_eq!(codes(get(&s, "Claude Code 2.1.9")), ["version_default"]);
     assert_eq!(codes(get(&s, "Claude Code 2.1.10")), ["version_newest"]);
     let old = get(&s, "Claude Code 2.1.1").clone();
-    assert!(old.removable, "{:?}", old.blockers);
+    assert!(old.removable, "{:?}", old.holdings);
     let rep = remove(&fx.cfg, std::slice::from_ref(&old.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "removed", "{rep:?}");
     assert!(!fx.base.join("claude/2.1.1").exists());
@@ -294,7 +294,7 @@ fn a_browser_no_playwright_install_asks_for_goes() {
     fx.cfg.caches = true;
     fx.cfg.playwright_dir = Some(fx.base.join("pw"));
     let s = fx.scan();
-    assert!(get(&s, "chromium 100").removable, "{:?}", get(&s, "chromium 100").blockers);
+    assert!(get(&s, "chromium 100").removable, "{:?}", get(&s, "chromium 100").holdings);
     assert_eq!(codes(get(&s, "chromium 200")), ["playwright_used"]);
     fs::write(pkg.join("browsers.json"), "not json").unwrap();
     assert_eq!(codes(get(&fx.scan(), "chromium 100")), ["playwright_unclear"]);
@@ -375,7 +375,7 @@ fn an_agents_scratch_folder_goes_only_when_nothing_uses_it_and_it_is_old() {
     child.wait().ok();
 
     let old = get(&s, "Claude Code scratch folder 100000000001");
-    assert!(old.removable, "{:?}", old.blockers);
+    assert!(old.removable, "{:?}", old.holdings);
     assert_eq!(old.method, "trash");
     assert!(old.facts.iter().any(|f| f.code == "temp_no_session"), "it says it can't name the session");
     assert_eq!(codes(get(&s, "Claude Code scratch folder 100000000002")), ["recent"]);

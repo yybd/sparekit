@@ -417,7 +417,7 @@ impl Machine {
                     "name": rel(&i.name),
                     "where": i.path.as_ref().map(|p| rel(&p.to_string_lossy())).unwrap_or_default(),
                     "answer": i.outcome,
-                    "holdings": i.blockers.iter().map(|b| b.code.clone()).collect::<Vec<_>>(),
+                    "holdings": i.holdings.iter().map(|b| b.code.clone()).collect::<Vec<_>>(),
                     "facts": i.facts.iter().map(|f| f.code.clone()).collect::<Vec<_>>(),
                 })
             })

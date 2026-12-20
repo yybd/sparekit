@@ -298,9 +298,9 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         // The user's own rule first: it is why, whatever else is also true.
         let (mine, rest): (Vec<_>, Vec<_>) = unchecked.iter().partition(|f| f.code == "kept_by_you");
         for f in mine.into_iter().rev() {
-            w.blockers.insert(0, f.clone());
+            w.holdings.insert(0, f.clone());
         }
-        w.blockers.extend(rest.into_iter().cloned());
+        w.holdings.extend(rest.into_iter().cloned());
         w.wt_mut().kept_by = unchecked;
         w.removable = false;
     }
@@ -315,15 +315,15 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
             }
         }
         if !w.wt().release_files.is_empty() {
-            w.blockers.push(Fact::new(
+            w.holdings.push(Fact::new(
                 "tree_release",
                 &[("n", w.wt().release_files.len().to_string()), ("names", crate::release_files::shown(&w.wt().release_files))],
             ));
         }
         if w.wt().release_files_unknown {
-            w.blockers.push(Fact::new("tree_release_unknown", &[]));
+            w.holdings.push(Fact::new("tree_release_unknown", &[]));
         }
-        w.removable = w.blockers.is_empty();
+        w.removable = w.holdings.is_empty();
     }
     w.evidence = crate::evidence::of(ctx, &w, &holds, QUIET_DAYS, looked_at_files);
     crate::evidence::apply(&mut w);
@@ -415,7 +415,7 @@ fn verdict(w: &mut Worktree, cfg: &Config) {
         }
     }
     w.removable = b.is_empty();
-    w.blockers = b;
+    w.holdings = b;
 }
 
 /// The refs "merged" is judged against: the default branch, locally and on origin.

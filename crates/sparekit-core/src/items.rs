@@ -70,13 +70,6 @@ pub fn discover(cfg: &Config, known: &Known, ctx: &crate::classify::Ctx) -> Foun
     f
 }
 
-/// The facts this provider answers each question with. It says no other: a test build stops on one.
-pub const DEVICE_ANSWERS: &[(&str, &[&str])] = &[
-    ("action", &["vm_computer_report_only", "vm_report_only"]),
-    ("recent", &["age_unknown", "installed_recent", "recent"]),
-    ("use", &["booted", "devices_booted", "emulator_running", "procs_unknown"]),
-    ("needed", &["device_yours", "devices_with_apps", "not_deletable", "used_by_avds"]),
-];
 
 /// What this provider's facts say, in English: `{name}` is the fact's value of that name.
 pub const DEVICE_WORDS: &[(&str, &str)] = &[
@@ -104,14 +97,13 @@ pub const DEVICE_WORDS: &[(&str, &str)] = &[
 pub const DEVICES: crate::provider::Provider = crate::provider::Provider {
     id: "devices",
     kinds: &[
-        crate::provider::vendor("sim-device", "iOS simulator",  &["use", "recent", "needed"]),
-        crate::provider::vendor("sim-runtime", "simulator runtime",  &["use", "recent", "needed"]),
-        crate::provider::trash("android-avd", "Android emulator",  &["use", "recent"]),
-        crate::provider::trash("android-image", "Android system image",  &["recent", "needed"]),
+        crate::provider::vendor("sim-device", "iOS simulator",  &["device_running", "recent", "device_needed"]),
+        crate::provider::vendor("sim-runtime", "simulator runtime",  &["device_running", "recent", "device_needed"]),
+        crate::provider::trash("android-avd", "Android emulator",  &["device_running", "recent"]),
+        crate::provider::trash("android-image", "Android system image",  &["recent", "device_needed"]),
         crate::provider::show("vm", "virtual machine"),
     ],
     words: DEVICE_WORDS,
-    answers: DEVICE_ANSWERS,
     needs: &[],
     on: |cfg| cfg.devices,
     discover: devices,
@@ -184,7 +176,7 @@ fn devices(look: &mut crate::provider::Look) -> crate::provider::Found {
 }
 
 fn can_go(it: &Resource) -> bool {
-    it.blockers.is_empty() && it.method != "none"
+    it.holdings.is_empty() && it.method != "none"
 }
 
 fn finish(
@@ -233,7 +225,7 @@ fn finish(
         .filter(|i| !(cfg.measure_size && matches!(i.kind.as_str(), "build-dir" | "worktree-build" | "ai-model" | "ai-data" | "agent-temp" | "cache") && i.size_bytes.unwrap_or(0) < cfg.min_build_bytes))
         .collect();
     for it in &mut items {
-        let may = it.blockers.is_empty() && it.method != "none";
+        let may = it.holdings.is_empty() && it.method != "none";
         it.removable = if it.kind == "worktree" { it.removable && may } else { may };
     }
     items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.name.cmp(&b.name)));
@@ -335,15 +327,15 @@ fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Resource, Option<PathBuf
         it.last_used = d.last_used;
         it.method = crate::model::Method::SimctlDelete;
         if d.state != "Shutdown" {
-            it.blockers.push(Fact::new("booted", &[("state", d.state.clone())]));
+            it.holdings.push(Fact::new("booted", &[("state", d.state.clone())]));
         }
-        it.blockers.extend(ctx.recent(d.last_used));
+        it.holdings.extend(ctx.recent(d.last_used));
         // `simctl delete` is final, and only the user knows what an app in it holds.
         if !d.apps.is_empty() || d.photos > 0 {
-            it.blockers.push(f("device_yours"));
+            it.holdings.push(f("device_yours"));
             it.facts.push(Fact::new("device_hint", &[("udid", d.udid.clone())]));
         }
-        it.looked_at(&["use", "recent", "needed"]);
+        it.looked_at(&["device_running", "recent", "device_needed"]);
         it.loses.push(if d.apps.is_empty() {
             f("device_empty")
         } else {
@@ -379,7 +371,7 @@ fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Resource, Option<PathBuf
             it.last_used = r.get("lastUsedAt").and_then(Value::as_str).and_then(parse_iso);
             it.method = crate::model::Method::SimctlRuntimeDelete;
             if r.get("deletable").and_then(Value::as_bool) != Some(true) {
-                it.blockers.push(f("not_deletable"));
+                it.holdings.push(f("not_deletable"));
             }
             let on: Vec<&Device> = devices.iter().filter(|d| d.runtime == rid).collect();
             let booted: Vec<String> =
@@ -387,17 +379,17 @@ fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Resource, Option<PathBuf
             let with_apps: Vec<String> =
                 on.iter().filter(|d| !d.apps.is_empty()).map(|d| d.name.clone()).collect();
             if !booted.is_empty() {
-                it.blockers.push(Fact::new("devices_booted", &[("names", booted.join(", "))]));
+                it.holdings.push(Fact::new("devices_booted", &[("names", booted.join(", "))]));
             }
             if !with_apps.is_empty() {
-                it.blockers.push(Fact::new(
+                it.holdings.push(Fact::new(
                     "devices_with_apps",
                     &[("names", with_apps.join(", ")), ("n", with_apps.len().to_string())],
                 ));
             }
             // simctl gives no date for a runtime nothing has booted on: then nothing has.
-            it.blockers.extend(it.last_used.and_then(|t| ctx.recent(Some(t))));
-            it.looked_at(&["use", "recent", "needed"]);
+            it.holdings.extend(it.last_used.and_then(|t| ctx.recent(Some(t))));
+            it.looked_at(&["device_running", "recent", "device_needed"]);
             if on.is_empty() {
                 it.loses.push(f("downloaded_only"));
             } else {
@@ -577,12 +569,12 @@ fn avd_item(ctx: &Ctx, a: &Avd) -> Resource {
     probe.push(a.dir.join("snapshots"));
     it.last_used = newest_mtime(probe.iter().map(PathBuf::as_path));
     match avd_running(ctx, a) {
-        Ok(Some(pid)) => it.blockers.push(Fact::new("emulator_running", &[("pid", pid.to_string())])),
+        Ok(Some(pid)) => it.holdings.push(Fact::new("emulator_running", &[("pid", pid.to_string())])),
         Ok(None) => {}
-        Err(_) => it.blockers.push(f("procs_unknown")),
+        Err(_) => it.holdings.push(f("procs_unknown")),
     }
-    it.blockers.extend(ctx.recent(it.last_used));
-    it.looked_at(&["use", "recent"]);
+    it.holdings.extend(ctx.recent(it.last_used));
+    it.looked_at(&["device_running", "recent"]);
     it.loses.push(f("avd_data"));
     it.comes_back = f("cb_avd");
     if let Some(img) = &a.image {
@@ -626,12 +618,12 @@ fn images(ctx: &Ctx, sdk: &Path, avds: &[Avd]) -> Vec<(Resource, Option<PathBuf>
                     .map(|v| v.display.clone())
                     .collect();
                 if !users.is_empty() {
-                    it.blockers.push(Fact::new("used_by_avds", &[("names", users.join(", "))]));
+                    it.holdings.push(Fact::new("used_by_avds", &[("names", users.join(", "))]));
                 }
                 // Installed lately is wanted lately, as for every other downloaded tool.
                 it.last_used = crate::util::newest_mtime([abi.as_path()]);
-                it.blockers.extend(crate::caches::recent(ctx.now, it.last_used, ctx.cfg.tool_days, "installed_recent"));
-                it.looked_at(&["recent", "needed"]);
+                it.holdings.extend(crate::caches::recent(ctx.now, it.last_used, ctx.cfg.tool_days, "installed_recent"));
+                it.looked_at(&["recent", "device_needed"]);
                 it.loses.push(f("downloaded_only"));
                 it.comes_back = Fact::new("cb_android_image", &[("pkg", pkg.clone())]);
                 if cfg!(target_arch = "aarch64") && b.starts_with("x86") {
@@ -698,7 +690,7 @@ fn vms(tool: &str, dir: &Path) -> Vec<(Resource, Option<PathBuf>)> {
             } else {
                 ("vm_computer_report_only", "vm_computer")
             };
-            it.blockers.push(Fact::new(why, &[("tool", label.to_string())]));
+            it.holdings.push(Fact::new(why, &[("tool", label.to_string())]));
             it.loses.push(f(loses));
             it.comes_back = f("cb_none");
             it.facts.push(Fact::new("vm_shrink", &[("tool", tool.to_string())]));
@@ -923,7 +915,7 @@ pub fn explain_item(it: &Resource) -> String {
         }
     } else {
         line("  verdict: kept, because:".into());
-        for b in &it.blockers {
+        for b in &it.holdings {
             line(format!("    - {}", fact_en(b)));
         }
         for l in &it.loses {

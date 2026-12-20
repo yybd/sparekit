@@ -639,7 +639,7 @@ fn print_scan(r: &sparekit_core::ScanReport) {
                 kind_en(&i.kind),
                 i.name
             );
-            match i.blockers.first() {
+            match i.holdings.first() {
                 Some(b) if !i.removable => println!("{:<8} {:>9}  └ {}", "", "", fact_en(b)),
                 _ => {
                     if let Some(l) = i.loses.first() {
@@ -661,7 +661,7 @@ fn print_scan(r: &sparekit_core::ScanReport) {
                 kind_en(&i.kind),
                 i.name
             );
-            if let Some(b) = i.blockers.first() {
+            if let Some(b) = i.holdings.first() {
                 println!("{:<8} {:>9}  └ {}", "", "", fact_en(b));
             }
         }
@@ -710,7 +710,7 @@ fn item_status(i: &Resource) -> &'static str {
     if i.removable {
         return "removable";
     }
-    match i.blockers.first().map(|b| b.code.as_str()) {
+    match i.holdings.first().map(|b| b.code.as_str()) {
         Some("booted" | "emulator_running" | "devices_booted" | "procs_unknown" | "procs_in_repo" | "procs_unknown_repo" | "model_open" | "open_unknown"
             | "wt_in_use" | "wt_in_use_unknown") => "in use",
         Some("recent" | "repo_recent" | "installed_recent" | "wt_recent" | "wt_session_recent") => "recent",

@@ -129,7 +129,7 @@ impl Fx {
 }
 
 fn codes(i: &Resource) -> Vec<&str> {
-    i.blockers.iter().map(|f| f.code.as_str()).collect()
+    i.holdings.iter().map(|f| f.code.as_str()).collect()
 }
 
 // ---------- Build folders inside worktrees ----------
@@ -254,7 +254,7 @@ fn state(f: &Fx, w: &Path, label: &str) -> (bool, bool) {
         format!("{state} open {open}")
     };
     println!("{label}: worktree={}, held_by={:?}, WT_reasons={:?}, build={:?}, build_reasons={:?}, codex={}, antigravity={}",
-        wt.removable,wt.wt().held.as_ref().map(|h|&h.by),wt.blockers,build.map(|x|x.removable),build.map(codes),observation("codex"),observation("antigravity"));
+        wt.removable,wt.wt().held.as_ref().map(|h|&h.by),wt.holdings,build.map(|x|x.removable),build.map(codes),observation("codex"),observation("antigravity"));
     (wt.removable, build.is_some_and(|x| x.removable))
 }
 #[test]

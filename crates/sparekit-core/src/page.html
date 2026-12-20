@@ -452,7 +452,7 @@ function ltr(text, cls) { return el("span", { dir: "ltr", class: cls == null ? "
 
 
 // Why a worktree stays comes as facts from the engine, like every other item's reasons.
-function wtFact(w, re) { return (w.blockers || []).find(f => re.test(f.code)); }
+function wtFact(w, re) { return (w.holdings || []).find(f => re.test(f.code)); }
 function heldText(w) { const f = wtFact(w, /^tree_(held|quiet)_/); return f ? fx(f) : null; }
 // Who made a worktree: Claude and git have words of their own, an agent has its name.
 function sourceName(id) {
@@ -460,7 +460,7 @@ function sourceName(id) {
   const c = ((data && data.report && data.report.scope && data.report.scope.chats) || []).find(c => c.agent === id);
   return (c && c.name) || id;
 }
-function blockers(w) { return (w.blockers || []).map(fx); }
+function holdings(w) { return (w.holdings || []).map(fx); }
 function notesFor(w) {
   const n = [];
   if (w.merged === false && w.branch) n.push(t("n_unmerged", { b: w.branch, n: w.ahead || 0, base: w.default_branch }));
@@ -687,8 +687,8 @@ const STAYS = ["recent", "uncommitted", "session", "use", "needed", "holds", "un
 const stayOf = x => x.stays && STAYS.includes(x.stays) ? x.stays : "yours";
 function whyStays(x) {
   if (x.ready_in_days) return rich(t("readyIn", { d: x.ready_in_days }));
-  if (!isWt(x)) return rich(x.blockers.length ? fx(x.blockers[0]) : "");
-  const all = blockers(x);
+  if (!isWt(x)) return rich(x.holdings.length ? fx(x.holdings[0]) : "");
+  const all = holdings(x);
   const want = { uncommitted: /^tree_dirty/, use: /^tree_proc(_|$)/, session: /^tree_(held|quiet)_/ }[stayOf(x)];
   const f = want && wtFact(x, want);
   return rich((f && fx(f)) || all[0] || "");
@@ -717,7 +717,7 @@ function stayRows(key, list, withKind) {
     const k = key + "/" + g.key, on = isOpened(k, g.l[0]);
     const nm = el("button", { class: "nm", "aria-expanded": String(on), "data-k": k }, typeof g.title === "string" ? head(g.title) : g.title, el("bdi", { class: "sub" }, " · " + t("nItems", { n: g.l.length })));
     nm.onclick = () => fold(k, g.l[0]);
-    const why = new Set(g.l.map(x => isWt(x) ? blockers(x)[0] || "" : x.blockers && x.blockers[0] ? fx(x.blockers[0]) : ""));
+    const why = new Set(g.l.map(x => isWt(x) ? holdings(x)[0] || "" : x.holdings && x.holdings[0] ? fx(x.holdings[0]) : ""));
     const row = el("div", { class: "it noc" }, nm, el("div", { class: "price" }, why.size === 1 ? rich([...why][0]) : ""), el("div", { class: "num" }, showSize(g.l[0], size(g))));
     return on ? [row, el("div", { class: "list" }, stayRows(k, g.l, false))] : [row];
   }), rest].filter(Boolean);
@@ -1303,7 +1303,7 @@ function itemDetail(i) {
   const box = el("div", { class: "detail" }), proc = i.kind.startsWith("proc-");
   if (i.path) box.append(el("div", { class: "sub", style: "margin-bottom:8px" }, ltr(tilde(i.path))));
   if (!i.removable) {
-    box.append(el("h4", {}, t(proc ? "whyRunning" : "whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, i.blockers.map(b => el("li", {}, rich(fx(b))))));
+    box.append(el("h4", {}, t(proc ? "whyRunning" : "whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, i.holdings.map(b => el("li", {}, rich(fx(b))))));
   }
   holdersBox(box, i.holders, "h_titleRepo");
   evidenceBox(box, i);
@@ -1345,7 +1345,7 @@ function detail(w) {
   const box = el("div", { class: "detail" });
   box.append(el("div", { class: "sub", style: "margin-bottom:8px" }, ltr(tilde(w.path))));
   if (w.removable) box.append(el("h4", {}, t("ifRemoved")));
-  else box.append(el("h4", {}, t("whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, blockers(w).map(b => el("li", {}, b))));
+  else box.append(el("h4", {}, t("whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, holdings(w).map(b => el("li", {}, b))));
   holdersBox(box, w.holders, "h_title");
   if (!w.removable) box.append(el("h4", {}, t("madeOf")));
   const max = Math.max(1, ...w.parts.map(p => p.bytes));

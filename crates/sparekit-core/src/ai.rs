@@ -28,13 +28,6 @@ fn item(kind: &str, path: &Path) -> Resource {
     }
 }
 
-/// The facts this provider answers each question with. It says no other: a test build stops on one.
-pub const ANSWERS: &[(&str, &[&str])] = &[
-    ("action", &["ai_report_only"]),
-    ("recent", &["age_unknown", "model_recent", "recent"]),
-    ("needed", &["hf_layout", "model_imported"]),
-    ("use", &["model_open"]),
-];
 
 /// What this provider's facts say, in English: `{name}` is the fact's value of that name.
 pub const WORDS: &[(&str, &str)] = &[
@@ -56,9 +49,8 @@ pub const WORDS: &[(&str, &str)] = &[
 /// Models of local AI tools, and what the agents keep on disk.
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "ai",
-    kinds: &[crate::provider::trash("ai-model", "AI model",  &["use", "recent", "needed"]), crate::provider::show("ai-data", "agent data")],
+    kinds: &[crate::provider::trash("ai-model", "AI model",  &["model_open", "recent", "model_needed"]), crate::provider::show("ai-data", "agent data")],
     words: WORDS,
-    answers: ANSWERS,
     needs: &[],
     on: |cfg| cfg.ai,
     discover: |look| {
@@ -119,17 +111,17 @@ fn judge(cfg: &Config, now: u64, open: &Result<Vec<CwdProc>, String>, it: &mut R
     match open {
         Ok(list) => {
             if let Some(p) = paths.iter().find_map(|p| crate::hosts::using(list, p)) {
-                it.blockers.push(Fact::new(
+                it.holdings.push(Fact::new(
                     "model_open",
                     &[("command", p.command.clone()), ("pid", p.pid.to_string())],
                 ));
             }
         }
-        Err(_) => it.blockers.push(f("open_unknown")),
+        Err(_) => it.holdings.push(f("open_unknown")),
     }
     it.last_used = paths.iter().filter_map(|p| last_used(p, 6)).max();
-    it.blockers.extend(crate::caches::recent(now, it.last_used, cfg.model_idle_days.max(cfg.tool_days), "model_recent"));
-    it.looked_at(&["use", "recent"]);
+    it.holdings.extend(crate::caches::recent(now, it.last_used, cfg.model_idle_days.max(cfg.tool_days), "model_recent"));
+    it.looked_at(&["model_open", "recent"]);
     it.fingerprint = format!("{:?}|{}", it.last_used, paths.len());
     it.loses.push(f("downloaded_only"));
     it.loses.push(f("model_setup"));
@@ -217,10 +209,10 @@ fn hugging_face(hub: &Path) -> Vec<Resource> {
                 it.facts.push(Fact::new("model_shared", &[("n", shared.to_string())]));
             }
             if !known {
-                it.blockers.push(f("hf_layout"));
+                it.holdings.push(f("hf_layout"));
             }
             // What else needs its files: the blobs other repos link to stay.
-            it.looked_at(&["needed"]);
+            it.looked_at(&["model_needed"]);
             let path = if what == "models" { repo } else { format!("{what}/{repo}") };
             it.comes_back = Fact::new("cb_hf", &[("repo", path)]);
             it
@@ -254,7 +246,7 @@ fn lm_studio(dir: &Path) -> Vec<Resource> {
             it.facts.push(Fact::new("model_from", &[("tool", "LM Studio".into())]));
             // LM Studio keeps a model you converted or trained in the same place, and leaves
             // nothing that tells them apart.
-            it.blockers.push(f("model_imported"));
+            it.holdings.push(f("model_imported"));
             it.comes_back = Fact::new("cb_lms", &[("repo", it.name.clone())]);
             out.push(it);
         }
@@ -281,7 +273,7 @@ fn model_files(tool: &str, dir: &Path) -> Vec<Resource> {
             it.name = format!("{tool} {stem}");
             it.facts.push(Fact::new("model_from", &[("tool", tool.to_string())]));
             // One file the tool downloaded, which nothing else shares.
-            it.looked_at(&["needed"]);
+            it.looked_at(&["model_needed"]);
             it.comes_back = Fact::new("cb_model_file", &[("tool", tool.to_string())]);
             it
         })
@@ -292,7 +284,7 @@ fn shown(name: &str, dir: &Path, what: &str) -> Resource {
     let mut it = item("ai-data", dir);
     it.name = name.to_string();
     it.method = crate::model::Method::None;
-    it.blockers.push(Fact::new("ai_report_only", &[("tool", name.to_string())]));
+    it.holdings.push(Fact::new("ai_report_only", &[("tool", name.to_string())]));
     let (loses, back) = match what {
         "chats" => ("ai_chats", "cb_none"),
         "ollama" => ("downloaded_only", "cb_ollama"),

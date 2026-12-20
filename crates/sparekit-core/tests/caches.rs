@@ -90,7 +90,7 @@ impl Fx {
 }
 
 fn codes(i: &Resource) -> Vec<&str> {
-    i.blockers.iter().map(|f| f.code.as_str()).collect()
+    i.holdings.iter().map(|f| f.code.as_str()).collect()
 }
 
 #[test]
@@ -101,7 +101,7 @@ fn build_folder_of_an_old_repo_goes_to_the_trash_and_comes_back() {
     let s = fx.scan();
     let nm = r.join("node_modules");
     let it = fx.item(&s, "build-dir", &nm);
-    assert!(it.removable, "{:?}", it.blockers);
+    assert!(it.removable, "{:?}", it.holdings);
     assert_eq!(it.name, "old/node_modules");
     assert_eq!(it.comes_back.code, "cb_build");
     assert!(it.comes_back.args["how"].contains("npm"));
@@ -223,7 +223,7 @@ fn a_repos_build_folder_with_a_file_in_use_is_kept() {
     child.wait().unwrap();
     let it = fx.item(&s, "build-dir", &r.join("target"));
     assert_eq!(codes(it), ["files_open"]);
-    assert_eq!(it.blockers[0].args["command"], "sleep");
+    assert_eq!(it.holdings[0].args["command"], "sleep");
     assert!(fx.item(&s, "build-dir", &r.join("node_modules")).removable, "only the folder in use is kept");
 }
 
@@ -261,7 +261,7 @@ fn always_keep_holds_through_links_and_for_a_path_inside_the_item() {
     fx.cfg.keep = vec![d];
     let s = fx.scan();
     let it = s.items.iter().find(|i| i.kind == "xcode-derived").unwrap();
-    assert!(codes(it).contains(&"kept_by_you"), "{:?}", it.blockers);
+    assert!(codes(it).contains(&"kept_by_you"), "{:?}", it.holdings);
 }
 
 /// sparekit died between the move and the line that says it worked.
@@ -291,8 +291,8 @@ fn a_build_folder_with_a_finished_package_is_kept_and_names_it() {
     let s = fx.scan();
     let it = fx.item(&s, "build-dir", &r.join("target"));
     assert_eq!(codes(it), ["release_files"]);
-    assert_eq!(it.blockers[0].args["names"], "App-1.0.pkg");
-    assert!(sparekit_core::fact_en(&it.blockers[0]).contains("App-1.0.pkg"));
+    assert_eq!(it.holdings[0].args["names"], "App-1.0.pkg");
+    assert!(sparekit_core::fact_en(&it.holdings[0]).contains("App-1.0.pkg"));
     assert!(fx.item(&s, "build-dir", &r.join("node_modules")).removable);
     assert!(fx.item(&s, "build-dir", &d.join("target")).removable, "a debug build isn't a release");
 }
@@ -303,7 +303,7 @@ fn a_package_made_after_the_scan_keeps_the_build_folder() {
     let r = with_target(&fx, "late", "release/deps/x.rlib");
     let s = fx.scan();
     let it = fx.item(&s, "build-dir", &r.join("target")).clone();
-    assert!(it.removable, "{:?}", it.blockers);
+    assert!(it.removable, "{:?}", it.holdings);
     fs::write(r.join("target/release/App.dmg"), "signed").unwrap();
     age_all(&r.join("target")); // As if it was copied there with its old date.
     let rep = remove(&fx.cfg, std::slice::from_ref(&it.id), false, "test").unwrap();
@@ -352,7 +352,7 @@ fn derived_data_used_recently_is_kept_and_an_old_one_is_removable() {
     assert_eq!(f.name, "App.xcodeproj");
     assert_eq!(codes(f), ["recent"]);
     let o = fx.item(&s, "xcode-derived", &old);
-    assert!(o.removable, "{:?}", o.blockers);
+    assert!(o.removable, "{:?}", o.holdings);
     assert!(o.facts.iter().any(|x| x.code == "derived_orphan"), "{:?}", o.facts);
     let rep = remove(&fx.cfg, std::slice::from_ref(&o.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
@@ -464,7 +464,7 @@ fn build_folders_of_a_dirty_worktree_held_by_a_quiet_session_go_and_come_back() 
     assert!(!wt.removable, "the worktree itself stays");
     let (a, b) = (w.join("node_modules"), w.join("app/node_modules"));
     let (ia, ib) = (fx.item(&s, WB, &a), fx.item(&s, WB, &b));
-    assert!(ia.removable && ib.removable, "{:?} {:?}", ia.blockers, ib.blockers);
+    assert!(ia.removable && ib.removable, "{:?} {:?}", ia.holdings, ib.holdings);
     assert_eq!(ia.name, "idle/node_modules");
     let facts: Vec<&str> = ia.facts.iter().map(|f| f.code.as_str()).collect();
     assert!(facts.contains(&"wt_changes_stay") && facts.contains(&"wt_session_stays"), "{facts:?}");
@@ -558,7 +558,7 @@ fn work_after_the_scan_keeps_the_build_folder() {
     let w = fx.worktree(&r, "woken");
     let s = fx.scan();
     let it = fx.item(&s, WB, &w.join("node_modules"));
-    assert!(it.removable, "{:?}", it.blockers);
+    assert!(it.removable, "{:?}", it.holdings);
     fs::write(w.join("draft.txt"), "more\n").unwrap();
     assert_eq!(fx.remove(&it.id).outcome, "refused");
     assert!(w.join("node_modules/pkg/index.js").is_file());
@@ -616,7 +616,7 @@ fn a_worktree_that_can_go_whole_does_not_list_its_build_folders() {
     fs::remove_file(w.join("draft.txt")).unwrap();
     fx.age_worktree(&r, &w);
     let s = fx.scan();
-    assert!(s.worktrees[0].removable, "{:?}", s.worktrees[0].blockers);
+    assert!(s.worktrees[0].removable, "{:?}", s.worktrees[0].holdings);
     assert!(!s.items.iter().any(|i| i.kind == WB));
 }
 
@@ -773,7 +773,7 @@ fn with_no_trash_a_build_folder_is_held_then_deleted() {
     fx.cfg.hold_days = 3;
     let s = fx.scan();
     let it = fx.item(&s, "build-dir", &nm).clone();
-    assert!(it.removable, "{:?}", it.blockers);
+    assert!(it.removable, "{:?}", it.holdings);
     let note = it.facts.iter().find(|f| f.code == "held_note").expect("the item says it is held, not trashed");
     assert_eq!(note.args["days"], "3");
     assert!(!held.exists(), "a scan makes nothing");
@@ -839,13 +839,13 @@ fn where_only_build_folders_are_removed_other_kinds_stay() {
     let nm = r.join("node_modules");
     let s = fx.scan();
     let it = fx.item(&s, "build-dir", &nm).clone();
-    assert!(it.removable, "{:?}", it.blockers);
+    assert!(it.removable, "{:?}", it.holdings);
     let rep = remove(&fx.cfg, std::slice::from_ref(&it.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
     sparekit_core::restore(&fx.cfg, std::slice::from_ref(&it.id), "test").unwrap();
     assert!(nm.join("pkg/index.js").is_file());
 
     for i in s.items.iter().filter(|i| i.kind != "build-dir" && i.method.as_str() != "none") {
-        assert!(!i.removable && codes(i).contains(&"not_here"), "{} {}: {:?}", i.kind, i.name, i.blockers);
+        assert!(!i.removable && codes(i).contains(&"not_here"), "{} {}: {:?}", i.kind, i.name, i.holdings);
     }
 }

@@ -178,7 +178,7 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
     r.frees_bytes = old.frees_bytes;
         if !old.removable {
             r.reason = Some(format!("the scan kept it: {}", old.why().join("; ")));
-            r.because = old.blockers.clone();
+            r.because = old.holdings.clone();
             log(&state, dry_run, &r, via, Some(old));
             results.push(r);
             continue;
@@ -219,7 +219,7 @@ fn run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: &str)
         }
         if !fresh.removable {
             r.reason = Some(format!("not safe now: {}", fresh.why().join("; ")));
-            r.because = fresh.blockers.clone();
+            r.because = fresh.holdings.clone();
             log(&state, dry_run, &r, via, Some(old));
             results.push(r);
             continue;
@@ -360,8 +360,8 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Reso
     r.size_bytes = old.size_bytes;
     r.frees_bytes = old.frees_bytes;
     if !old.removable {
-        let why: Vec<String> = old.blockers.iter().map(fact_en).collect();
-        r.because = old.blockers.clone();
+        let why: Vec<String> = old.holdings.iter().map(fact_en).collect();
+        r.because = old.holdings.clone();
         r.reason = Some(format!("the scan kept it: {}", why.join("; ")));
         log_item(state, dry_run, r, via, old);
         return;
@@ -387,8 +387,8 @@ fn remove_item(cfg: &Config, state: &State, dry_run: bool, via: &str, old: &Reso
         return;
     }
     if !fresh.removable {
-        let why: Vec<String> = fresh.blockers.iter().map(fact_en).collect();
-        r.because = fresh.blockers.clone();
+        let why: Vec<String> = fresh.holdings.iter().map(fact_en).collect();
+        r.because = fresh.holdings.clone();
         r.reason = Some(format!("not safe now: {}", why.join("; ")));
         log_item(state, dry_run, r, via, old);
         return;

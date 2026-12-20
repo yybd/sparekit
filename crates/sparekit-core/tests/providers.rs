@@ -41,9 +41,9 @@ fn every_provider_runs_on_one_machine_and_every_resource_carries_its_evidence() 
         // What was asked about it, and the verdict that follows from the answers.
         assert!(!i.evidence.is_empty(), "{who}: no evidence");
         assert!(!i.outcome.is_empty(), "{who}: no verdict");
-        assert!(!i.removable || i.blockers.is_empty(), "{who}: removable with {:?}", i.blockers);
+        assert!(!i.removable || i.holdings.is_empty(), "{who}: removable with {:?}", i.holdings);
         assert!(!i.removable || i.method != "none", "{who}: removable with no way to remove it");
-        for f in i.facts.iter().chain(&i.blockers) {
+        for f in i.facts.iter().chain(&i.holdings) {
             assert_ne!(sparekit_core::fact_en(f), f.code, "{who}: {} isn't said in words", f.code);
         }
         // Inside the folders the scan was given, or in the places the settings name.

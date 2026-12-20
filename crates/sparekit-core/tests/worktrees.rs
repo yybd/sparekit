@@ -123,7 +123,7 @@ fn merged_clean_worktree_is_removed_and_logged() {
     assert_eq!(w.wt().merged, Some(true));
     assert_eq!(w.wt().merged_how.as_deref(), Some("ancestor"));
     assert_eq!(w.wt().dirty, Some(0));
-    assert!(w.removable, "{:?}", w.blockers);
+    assert!(w.removable, "{:?}", w.holdings);
     assert!(w.size_bytes.unwrap() > 0);
 
     let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
@@ -162,7 +162,7 @@ fn ignored_build_output_does_not_block() {
     let r = f.scan();
     let w = find(&r, &wt);
     assert_eq!(w.wt().dirty, Some(0));
-    assert!(w.removable, "{:?}", w.blockers);
+    assert!(w.removable, "{:?}", w.holdings);
     assert!(w.size_bytes.unwrap() >= 200_000);
     let nm = w.wt().parts.iter().find(|p| p.name == "node_modules").expect("node_modules part");
     assert!(nm.bytes >= 200_000 && nm.comes_back.contains("npm"), "{nm:?}");
@@ -192,7 +192,7 @@ fn a_finished_package_in_a_build_folder_keeps_the_worktree() {
         git(&wt, &["add", "."]);
         git(&wt, &["commit", "-qm", "b"]);
         let s = f.scan();
-        assert!(find(&s, &wt).removable, "{:?}", find(&s, &wt).blockers);
+        assert!(find(&s, &wt).removable, "{:?}", find(&s, &wt).holdings);
         let id = find(&s, &wt).id.clone();
 
         // Made after the scan: the recheck sees it.
@@ -205,7 +205,7 @@ fn a_finished_package_in_a_build_folder_keeps_the_worktree() {
         let w = find(&s, &wt);
         assert!(!w.removable);
         assert_eq!(w.wt().release_files, ["App-1.0.dmg"]);
-        assert!(w.why()[0].contains("App-1.0.dmg"), "{:?}", w.blockers);
+        assert!(w.why()[0].contains("App-1.0.dmg"), "{:?}", w.holdings);
 
         // Moved out, the worktree can go.
         fs::rename(d.join("App-1.0.dmg"), f.tmp.path().join("App-1.0.dmg")).unwrap();
@@ -225,7 +225,7 @@ fn unmerged_branch_is_removable_and_branch_kept() {
     let w = find(&r, &wt);
     assert_eq!(w.wt().merged, Some(false));
     assert_eq!(w.wt().ahead, Some(1));
-    assert!(w.removable, "{:?}", w.blockers);
+    assert!(w.removable, "{:?}", w.holdings);
     assert!(w.wt().notes.iter().any(|n| n.contains("keeps the branch")));
 
     remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
@@ -426,13 +426,13 @@ fn archived_desktop_session_releases_its_worktree() {
     let r = f.scan();
     let w = find(&r, &wt);
     assert!(w.wt().held.is_none(), "{:?}", w.wt().held);
-    assert!(w.removable, "{:?}", w.blockers);
+    assert!(w.removable, "{:?}", w.holdings);
 
     // Archiving ends the session's hold, not the recency rule: the folder was worked in today.
     f.cfg.recent_days = 7;
     let r = f.scan();
     let w = find(&r, &wt);
-    assert_eq!(w.wt().held.as_ref().map(|h| h.by.as_str()), Some("recent"), "{:?}", w.blockers);
+    assert_eq!(w.wt().held.as_ref().map(|h| h.by.as_str()), Some("recent"), "{:?}", w.holdings);
     assert!(!w.removable && w.wt().lease.as_deref() == Some("archived"));
 }
 
@@ -474,7 +474,7 @@ fn running_claude_code_session_is_named() {
     child.kill().ok();
     child.wait().ok();
     let w = find(&r, &wt);
-    assert!(w.why().iter().any(|b| b.contains("Refactor auth")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("Refactor auth")), "{:?}", w.holdings);
 }
 
 #[test]
@@ -492,7 +492,7 @@ fn ignored_files_that_are_not_build_output_are_copied_out_and_restored() {
     let r = f.scan();
     let w = find(&r, &wt);
     assert_eq!(w.wt().ignored_other, vec![".env".to_string(), "local".to_string()]);
-    assert!(w.wt().keeps_copy && w.removable, "{:?}", w.blockers);
+    assert!(w.wt().keeps_copy && w.removable, "{:?}", w.holdings);
     let s = removal_summary(w);
     assert!(s.contains(".env") && s.contains("copied out first"), "{s}");
 
@@ -535,7 +535,7 @@ fn ignored_files_too_large_to_copy_keep_the_worktree() {
     let r = f.scan();
     let w = find(&r, &wt);
     assert!(!w.wt().keeps_copy && !w.removable);
-    assert!(w.why().iter().any(|b| b.contains("too large")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("too large")), "{:?}", w.holdings);
     let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "refused");
     assert!(wt.join(".env").is_file());
@@ -562,7 +562,7 @@ fn restore_without_the_branch_comes_back_detached() {
     commit(&wt, "a.txt", "a\n");
     git(&f.repo, &["merge", "-q", "--ff-only", "gone"]);
     let w = find(&f.scan(), &wt).clone();
-    assert!(w.removable, "{:?}", w.blockers);
+    assert!(w.removable, "{:?}", w.holdings);
     assert_eq!(remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap().results[0].outcome, "removed");
     git(&f.repo, &["branch", "-q", "-D", "gone"]);
     let back = sparekit_core::restore(&f.cfg, std::slice::from_ref(&w.id), "test").unwrap();
@@ -637,9 +637,9 @@ fn an_open_codex_thread_holds_its_worktree_and_an_archived_one_does_not() {
     let w = find(&r, &open);
     assert!(!w.removable);
     assert_eq!(w.wt().source, "codex");
-    assert!(w.why().iter().any(|b| b.contains("Fix the parser")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("Fix the parser")), "{:?}", w.holdings);
     let w = find(&r, &archived);
-    assert!(w.removable, "{:?}", w.blockers);
+    assert!(w.removable, "{:?}", w.holdings);
 }
 
 #[test]
@@ -656,7 +656,7 @@ fn an_unreadable_codex_record_is_reported_and_keeps_every_worktree() {
     // A thread in it may work in this worktree: what couldn't be checked counts as in use.
     let w = find(&r, &wt);
     assert!(!w.removable);
-    assert!(w.why().iter().any(|b| b.contains("Codex's conversation list couldn't be read")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("Codex's conversation list couldn't be read")), "{:?}", w.holdings);
 }
 
 /// `rows`: conversation, folders as Antigravity writes them, title, archived.
@@ -699,10 +699,10 @@ fn an_open_antigravity_conversation_holds_its_worktree_and_an_archived_one_does_
     assert_eq!((r.scope.chat("antigravity").unwrap().threads, r.scope.chat("antigravity").unwrap().open), (4, 3));
     let w = find(&r, &open);
     assert!(!w.removable && w.wt().source == "antigravity");
-    assert!(w.why().iter().any(|b| b.contains("Fix the parser")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("Fix the parser")), "{:?}", w.holdings);
     assert!(w.holders.iter().any(|h| h.who == "Antigravity"), "{:?}", w.holders);
     assert!(!find(&r, &second).removable);
-    assert!(find(&r, &archived).removable, "{:?}", find(&r, &archived).blockers);
+    assert!(find(&r, &archived).removable, "{:?}", find(&r, &archived).holdings);
 
     // One of the lists can't be read: what it would have said isn't known.
     fs::write(home.join("antigravity-cli/conversation_summaries.db"), "not a database").unwrap();
@@ -753,11 +753,11 @@ fn an_open_cursor_chat_holds_its_worktree_and_an_archived_one_does_not() {
     assert_eq!((r.scope.chat("cursor").unwrap().state.as_str(), r.scope.chat("cursor").unwrap().threads, r.scope.chat("cursor").unwrap().open), ("read", 5, 4));
     let w = find(&r, &open);
     assert!(!w.removable && w.wt().source == "cursor");
-    assert!(w.why().iter().any(|b| b.contains("Fix the parser")), "{:?}", w.blockers);
+    assert!(w.why().iter().any(|b| b.contains("Fix the parser")), "{:?}", w.holdings);
     assert!(!find(&r, &applied).removable && !find(&r, &window).removable);
     // With no chat on it, the recency rule is all there is.
     for w in [find(&r, &archived), find(&r, &empty)] {
-        assert!(w.removable, "{:?}", w.blockers);
+        assert!(w.removable, "{:?}", w.holdings);
     }
 
     // A chat in a worktree it doesn't name, and a list that can't be read: either may be about any.
@@ -787,7 +787,7 @@ fn chats_of_a_cursor_sparekit_does_not_read_keep_every_worktree() {
     f.cfg.chat_dir("cursor", home);
     let r = f.scan();
     assert_eq!(r.scope.chat("cursor").unwrap().state, "read");
-    assert!(find(&r, &wt).removable, "{:?}", find(&r, &wt).blockers);
+    assert!(find(&r, &wt).removable, "{:?}", find(&r, &wt).holdings);
 
     run_sql("insert into cursorDiskKV values ('composerData:a', cast('{}' as blob));");
     let r = f.scan();
@@ -839,7 +839,7 @@ fn a_file_of_the_worktree_open_elsewhere_blocks_removal() {
     let w = find(&r, &wt);
     assert!(!w.removable);
     assert_eq!(w.wt().in_use[0].kind, "open-file");
-    assert!(w.why()[0].contains("has files in it open"), "{:?}", w.blockers);
+    assert!(w.why()[0].contains("has files in it open"), "{:?}", w.holdings);
     assert!(find(&f.scan(), &wt).removable);
 }
 
@@ -883,8 +883,8 @@ fn a_claim_from_outside_keeps_the_worktree_and_only_that_one() {
     let r = f.scan();
     let w = find(&r, &mine);
     assert!(!w.removable);
-    assert!(w.why().iter().any(|b| b.contains("night-job says it is using")), "{:?}", w.blockers);
-    assert!(find(&r, &other).removable, "{:?}", find(&r, &other).blockers);
+    assert!(w.why().iter().any(|b| b.contains("night-job says it is using")), "{:?}", w.holdings);
+    assert!(find(&r, &other).removable, "{:?}", find(&r, &other).holdings);
     assert_eq!((r.scope.claims.active, r.scope.claims.unread), (1, 0));
 
     // Its time passes, and nothing else changed: the worktree is free again.
@@ -898,7 +898,7 @@ fn a_claim_made_after_the_scan_stops_the_removal() {
     let wt = f.add("late");
     let r = f.scan();
     let w = find(&r, &wt);
-    assert!(w.removable, "{:?}", w.blockers);
+    assert!(w.removable, "{:?}", w.holdings);
     claim(&f, "job.json", &format!(r#"{{"v":1,"by":"night-job","paths":["{}"]}}"#, wt.display()));
     let rep = remove(&f.cfg, std::slice::from_ref(&w.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "refused", "{:?}", rep.results[0]);
@@ -912,13 +912,13 @@ fn a_claim_that_cant_be_read_keeps_every_worktree() {
     claim(&f, "broken.json", "{ half a file");
     let r = f.scan();
     let w = find(&r, &wt);
-    assert!(!w.removable && w.blockers.iter().any(|b| b.code == "unread_claim"), "{:?}", w.blockers);
+    assert!(!w.removable && w.holdings.iter().any(|b| b.code == "unread_claim"), "{:?}", w.holdings);
     assert_eq!(w.outcome, "missing", "something wasn't read: it isn't said to be in use");
     assert!(r.notes.iter().any(|n| n.contains("broken.json")));
 }
 
 /// The evidence set: every question asked before a worktree may go.
-fn check<'a>(w: &'a Worktree, q: &str, who: &str) -> &'a sparekit_core::Check {
+fn check<'a>(w: &'a Worktree, q: &str, who: &str) -> &'a sparekit_core::Answer {
     w.evidence.iter().find(|c| c.q == q && c.who == who).unwrap_or_else(|| panic!("no {q} {who}: {:?}", w.evidence))
 }
 
@@ -949,7 +949,7 @@ fn a_worktree_that_may_go_answered_every_question_with_nothing() {
     let wt = f.add("clear");
     let r = f.scan();
     let w = find(&r, &wt);
-    assert!(w.removable, "{:?}", w.blockers);
+    assert!(w.removable, "{:?}", w.holdings);
     for q in ["changes", "processes", "sessions", "desktop", "claims", "keep", "recent", "git", "files"] {
         assert!(w.evidence.iter().any(|c| c.q == q), "{q} wasn't asked");
     }
@@ -995,6 +995,6 @@ fn a_kind_not_tried_on_this_system_is_shown_and_stays() {
     let r = f.scan();
     let w = find(&r, &wt);
     assert!(!w.removable);
-    assert!(w.blockers.iter().any(|b| b.code == "not_here"), "{:?}", w.blockers);
+    assert!(w.holdings.iter().any(|b| b.code == "not_here"), "{:?}", w.holdings);
     assert_eq!(r.totals.removable_count, 0);
 }

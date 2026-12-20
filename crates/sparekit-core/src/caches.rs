@@ -35,16 +35,7 @@ pub(crate) fn days(now: u64, t: u64) -> u64 {
     now.saturating_sub(t) / 86_400
 }
 
-pub(crate) fn recent(now: u64, last: Option<u64>, limit: u32, code: &str) -> Option<Fact> {
-    if limit == 0 {
-        return None;
-    }
-    // Not knowing when it was used is not knowing that nobody uses it.
-    let Some(last) = last else { return Some(f("age_unknown")) };
-    let d = days(now, last);
-    (d < limit as u64)
-        .then(|| Fact::new(code, &[("days", d.to_string()), ("limit", limit.to_string())]))
-}
+pub(crate) use crate::checks::recent;
 
 pub struct Ctx<'a> {
     pub cfg: &'a Config,
@@ -78,14 +69,6 @@ impl<'a> Ctx<'a> {
     }
 }
 
-/// The facts this provider answers each question with. It says no other: a test build stops on one.
-pub const ANSWERS: &[(&str, &[&str])] = &[
-    ("action", &["archive_report_only", "backup_report_only", "cache_report_only", "python_report_only"]),
-    ("recent", &["age_unknown", "installed_recent", "recent", "repo_recent"]),
-    ("needed", &["ndk_unclear", "newest_support", "no_rustup", "playwright_unclear", "playwright_used", "rust_default", "rust_no_default", "sdk_unclear", "version_default", "version_globals", "version_newest", "version_unclear", "version_used"]),
-    ("work", &["build_local_files", "build_unread_unknown", "nested_repo", "not_ignored", "release_files", "release_files_unknown", "tracked_files"]),
-    ("use", &["procs_in_repo", "procs_unknown_repo"]),
-];
 
 /// What this provider's facts say, in English: `{name}` is the fact's value of that name.
 pub const WORDS: &[(&str, &str)] = &[
@@ -124,23 +107,22 @@ use crate::provider::{show, trash as to_trash, vendor};
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "caches",
     kinds: &[
-        to_trash("build-dir", "build folder",  &["use", "recent", "work"]),
-        to_trash("xcode-derived", "Xcode DerivedData",  &["use", "recent"]),
-        to_trash("xcode-device-support", "Xcode device support",  &["use", "recent", "needed"]),
+        to_trash("build-dir", "build folder",  &["proc_inside", "recent", "work"]),
+        to_trash("xcode-derived", "Xcode DerivedData",  &["proc_inside", "recent"]),
+        to_trash("xcode-device-support", "Xcode device support",  &["proc_inside", "recent", "needed"]),
         show("cache", "tool's cache"),
-        to_trash("android-ndk", "Android NDK",  &["use", "recent", "needed"]),
-        to_trash("playwright-browser", "Playwright browser",  &["use", "recent", "needed"]),
-        vendor("rust-toolchain", "Rust toolchain",  &["use", "recent", "needed"]),
+        to_trash("android-ndk", "Android NDK",  &["proc_inside", "recent", "needed"]),
+        to_trash("playwright-browser", "Playwright browser",  &["proc_inside", "recent", "needed"]),
+        vendor("rust-toolchain", "Rust toolchain",  &["proc_inside", "recent", "needed"]),
         show("xcode-archive", "Xcode archive"),
-        to_trash("gradle-dist", "Gradle distribution",  &["use", "recent", "needed"]),
-        to_trash("android-sdk-part", "part of the Android SDK",  &["use", "recent", "needed"]),
-        to_trash("node-version", "Node version",  &["use", "recent", "needed"]),
+        to_trash("gradle-dist", "Gradle distribution",  &["proc_inside", "recent", "needed"]),
+        to_trash("android-sdk-part", "part of the Android SDK",  &["proc_inside", "recent", "needed"]),
+        to_trash("node-version", "Node version",  &["proc_inside", "recent", "needed"]),
         show("python-version", "Python version"),
-        to_trash("claude-version", "Claude Code version",  &["use", "recent", "needed"]),
+        to_trash("claude-version", "Claude Code version",  &["proc_inside", "recent", "needed"]),
         show("ios-backup", "iPhone or iPad backup"),
     ],
     words: WORDS,
-    answers: ANSWERS,
     needs: &[],
     on: |cfg| cfg.caches,
     discover: |look| {
@@ -262,11 +244,11 @@ fn derived_data(ctx: &Ctx, dir: &Path) -> Vec<(Resource, Option<PathBuf>)> {
         );
         it.last_used = last;
         it.fingerprint = format!("{:?}", last);
-        it.blockers.extend(ctx.in_use(&p));
+        it.holdings.extend(ctx.in_use(&p));
         if let Some(b) = recent(ctx.now, last, ctx.cfg.tool_days, "recent") {
-            it.blockers.push(b);
+            it.holdings.push(b);
         }
-        it.looked_at(&["use", "recent"]);
+        it.looked_at(&["proc_inside", "recent"]);
         match &ws {
             Some(w) if Path::new(w).exists() => it.facts.push(Fact::new("derived_workspace", &[("path", crate::util::tilde(Path::new(w)))])),
             Some(w) => it.facts.push(Fact::new("derived_orphan", &[("path", crate::util::tilde(Path::new(w)))])),
@@ -312,13 +294,13 @@ fn device_support(ctx: &Ctx, xcode: &Path) -> Vec<(Resource, Option<PathBuf>)> {
             it.last_used = last;
             it.fingerprint = format!("{:?}", last);
             if Some(&p) == newest.as_ref() {
-                it.blockers.push(Fact::new("newest_support", &[("platform", platform.to_string())]));
+                it.holdings.push(Fact::new("newest_support", &[("platform", platform.to_string())]));
             }
-            it.blockers.extend(ctx.in_use(&p));
+            it.holdings.extend(ctx.in_use(&p));
             if let Some(b) = recent(ctx.now, last, ctx.cfg.tool_days, "recent") {
-                it.blockers.push(b);
+                it.holdings.push(b);
             }
-            it.looked_at(&["use", "recent", "needed"]);
+            it.looked_at(&["proc_inside", "recent", "needed"]);
             it.loses.push(f("downloaded_only"));
             it.comes_back = f("cb_device_support");
             trash(ctx.cfg, &mut it);
@@ -372,7 +354,7 @@ pub fn build_item(ctx: &Ctx, repo: &Path, dir: &Path) -> Resource {
     it.fingerprint = format!("{:?}", last);
 
     if let Some(b) = recent(ctx.now, last, ctx.cfg.build_stale_days, "repo_recent") {
-        it.blockers.push(b);
+        it.holdings.push(b);
     }
     it.looked_at(&["recent"]);
     match &ctx.cwd {
@@ -380,18 +362,18 @@ pub fn build_item(ctx: &Ctx, repo: &Path, dir: &Path) -> Resource {
             // sparekit's own MCP server stands in the repo of the agent that started it. The
             // agent does too, and counts by itself.
             if let Some(p) = crate::hosts::using(procs, repo) {
-                it.blockers.push(Fact::new("procs_in_repo", &[("pid", p.pid.to_string()), ("command", p.command.clone())]));
+                it.holdings.push(Fact::new("procs_in_repo", &[("pid", p.pid.to_string()), ("command", p.command.clone())]));
             }
         }
-        Err(_) => it.blockers.push(f("procs_unknown_repo")),
+        Err(_) => it.holdings.push(f("procs_unknown_repo")),
     }
-    if it.blockers.is_empty() {
-        it.blockers.extend(ctx.in_use(dir));
+    if it.holdings.is_empty() {
+        it.holdings.extend(ctx.in_use(dir));
     }
-    it.looked_at(&["use"]);
+    it.looked_at(&["proc_inside"]);
     build_output_checks(repo, &rel, &mut it);
     // It reads the whole folder: last, and only when it could change the answer.
-    if it.blockers.is_empty() {
+    if it.holdings.is_empty() {
         crate::worktree_builds::contents(ctx.cfg, repo, &rel, &mut it);
         it.looked_at(&["work"]);
     }
@@ -406,12 +388,12 @@ pub fn build_item(ctx: &Ctx, repo: &Path, dir: &Path) -> Resource {
 /// Only what git ignores and doesn't track is build output.
 pub(crate) fn build_output_checks(repo: &Path, rel: &str, it: &mut Resource) {
     if !git::ok(repo, &["check-ignore", "-q", &format!("{rel}/")]) {
-        it.blockers.push(f("not_ignored"));
+        it.holdings.push(f("not_ignored"));
     }
     match git::run(repo, &["ls-files", "--", rel]) {
         Ok(s) if s.trim().is_empty() => {}
-        Ok(_) => it.blockers.push(f("tracked_files")),
-        Err(_) => it.blockers.push(f("not_ignored")),
+        Ok(_) => it.holdings.push(f("tracked_files")),
+        Err(_) => it.holdings.push(f("not_ignored")),
     }
 }
 
@@ -421,7 +403,7 @@ fn cache_item(tool: &str, dir: &Path, cmd: &str) -> Resource {
     let mut it = item("cache", dir);
     it.name = tool.to_string();
     it.method = crate::model::Method::None;
-    it.blockers.push(Fact::new("cache_report_only", &[("tool", tool.to_string())]));
+    it.holdings.push(Fact::new("cache_report_only", &[("tool", tool.to_string())]));
     it.loses.push(f("cache_downloads"));
     it.comes_back = f("cb_cache");
     it.facts.push(if cmd.is_empty() {
@@ -448,12 +430,12 @@ pub(crate) fn trash(cfg: &Config, it: &mut Resource) {
         }
         None => {
             it.facts.push(f("trash_note"));
-            it.blockers.push(f("no_trash"));
+            it.holdings.push(f("no_trash"));
             return;
         }
     };
     let disk = |p: &Path| fs::metadata(p).ok().map(|m| crate::platform::meta(&m).dev);
     if it.path.iter().chain(&it.extra_paths).any(|p| disk(p).is_some_and(|d| Some(d) != disk(dir))) {
-        it.blockers.push(f("other_disk"));
+        it.holdings.push(f("other_disk"));
     }
 }

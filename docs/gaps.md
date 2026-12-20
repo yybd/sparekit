@@ -9,9 +9,12 @@ follows; when the page is empty it goes. The order the lines are closed in is
 
 ## In the code
 
-- **Checks are not one thing yet.** What applies to every resource sits in the core
-  (`ENGINE_ASKS`, `ENGINE_ANSWERS`) with the measurement; checks several kinds share,
-  such as recent use, are written in each provider; a kind lists question ids, not checks.
+- **A check a kind chooses is looked at by its provider while it finds the resource**, and
+  recorded there (`Look::Recorded`): only the core's checks on every resource are looked
+  at by the core. A worktree's checks are looked at by its own evidence set
+  (`evidence::of`). Recent use is written once, but several kinds' "recent" checks keep
+  codes of their own (a scratch folder's, a worktree build folder's, a process's).
+- **No check for a kind the user turned off**: the switch comes in stage 4.
 - **Holders find holdings themselves.** A session's holdings are written in the processes
   provider (`procs.rs`), for Claude Code alone; the worktrees provider tells a Claude Code
   worktree by `.claude/worktrees` (`discover.rs`), and the worktree kind asks Claude's
@@ -27,10 +30,9 @@ follows; when the page is empty it goes. The order the lines are closed in is
 - **There is no switch per kind**: only `skip`, for whole parts of the scan.
 - **`worktree-builds` is a provider of its own**, though its source is the worktrees
   provider's: git.
-- **Names that clash with the model:** "blockers" and "facts" for holdings; the report's
-  `holders` field, which lists every process in a folder; `memory::Holder` for a program's
-  share of memory; `held` for sparekit's own trash; `model::Check` for an entry of the
-  evidence set.
+- **Names that clash with the model:** the type `Fact` for a holding, which notes share;
+  the report's `holders` field, which lists every process in a folder; `memory::Holder` for
+  a program's share of memory; `held` for sparekit's own trash.
 - **Which device a Simulator.app window shows isn't read**: an open Simulator.app holds
   every booted simulator, the fallback stage 2 allows.
 - **A server a session shares over a Unix socket isn't seen**: only TCP connections tell

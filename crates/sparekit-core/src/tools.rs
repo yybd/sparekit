@@ -79,11 +79,11 @@ pub(crate) fn subdirs(dir: &Path) -> Vec<(String, PathBuf)> {
 pub(crate) fn aged(ctx: &Ctx, it: &mut Resource, p: &Path) {
     it.last_used = newest_mtime([p]);
     it.fingerprint = format!("{:?}", it.last_used);
-    it.blockers.extend(ctx.in_use(p));
+    it.holdings.extend(ctx.in_use(p));
     if let Some(b) = recent(ctx.now, it.last_used, ctx.cfg.tool_days, "installed_recent") {
-        it.blockers.push(b);
+        it.holdings.push(b);
     }
-    it.looked_at(&["use", "recent"]);
+    it.looked_at(&["proc_inside", "recent"]);
 }
 
 // ---------- Android NDK ----------
@@ -116,11 +116,11 @@ fn ndks(ctx: &Ctx, dir: &Path, repos: &[PathBuf]) -> Vec<Resource> {
             let by: Vec<String> =
                 uses.iter().filter(|(_, u)| u.versions.contains(&v)).map(|(n, _)| n.clone()).collect();
             if !by.is_empty() {
-                it.blockers.push(Fact::new("version_used", &[("names", by.join(", "))]));
+                it.holdings.push(Fact::new("version_used", &[("names", by.join(", "))]));
             } else if Some(&v) == newest.as_ref() {
-                it.blockers.push(f("version_newest"));
+                it.holdings.push(f("version_newest"));
             } else if !unclear.is_empty() {
-                it.blockers.push(Fact::new("ndk_unclear", &[("names", unclear.join(", "))]));
+                it.holdings.push(Fact::new("ndk_unclear", &[("names", unclear.join(", "))]));
             }
             it.looked_at(&["needed"]);
             aged(ctx, &mut it, &p);
@@ -197,9 +197,9 @@ fn browsers(ctx: &Ctx, dir: &Path) -> Vec<Resource> {
             build.parse::<u64>().ok()?;
             let mut it = item("playwright-browser", &p, format!("{} {build}", browser.replace('_', " ")));
             if links.is_empty() || unclear {
-                it.blockers.push(f("playwright_unclear"));
+                it.holdings.push(f("playwright_unclear"));
             } else if needed.contains(&n) {
-                it.blockers.push(f("playwright_used"));
+                it.holdings.push(f("playwright_used"));
             }
             it.looked_at(&["needed"]);
             aged(ctx, &mut it, &p);
@@ -250,8 +250,8 @@ fn toolchains(ctx: &Ctx, home: &Path, repos: &[PathBuf]) -> Vec<Resource> {
             let mut it = item("rust-toolchain", &p, format!("Rust {n}"));
             it.key = n.clone();
             match &default {
-                None => it.blockers.push(f("rust_no_default")),
-                Some(d) if matches(&n, d) => it.blockers.push(f("rust_default")),
+                None => it.holdings.push(f("rust_no_default")),
+                Some(d) if matches(&n, d) => it.holdings.push(f("rust_default")),
                 _ => {}
             }
             let by: BTreeSet<String> = asked
@@ -262,7 +262,7 @@ fn toolchains(ctx: &Ctx, home: &Path, repos: &[PathBuf]) -> Vec<Resource> {
                 .collect();
             if !by.is_empty() {
                 let names: Vec<String> = by.into_iter().collect();
-                it.blockers.push(Fact::new("version_used", &[("names", names.join(", "))]));
+                it.holdings.push(Fact::new("version_used", &[("names", names.join(", "))]));
             }
             it.looked_at(&["needed"]);
             aged(ctx, &mut it, &p);
@@ -270,7 +270,7 @@ fn toolchains(ctx: &Ctx, home: &Path, repos: &[PathBuf]) -> Vec<Resource> {
             it.comes_back = Fact::new("cb_rust", &[("name", n)]);
             it.method = crate::model::Method::RustupUninstall;
             if ctx.cfg.rustup.is_none() {
-                it.blockers.push(f("no_rustup"));
+                it.holdings.push(f("no_rustup"));
             }
             it
         })
@@ -358,7 +358,7 @@ fn archives(dir: &Path) -> Vec<Resource> {
             let mut it = item("xcode-archive", &p, name);
             it.last_used = newest_mtime([plist.as_path()]);
             it.method = crate::model::Method::None;
-            it.blockers.push(f("archive_report_only"));
+            it.holdings.push(f("archive_report_only"));
             it.loses.push(f("archive_symbols"));
             it.comes_back = f("cb_none");
             if plutil(&plist, "Distributions.0.destination", "raw").is_some_and(|d| d.trim() == "upload") {

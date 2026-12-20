@@ -33,12 +33,6 @@ fn looks_like_session_id(name: &str) -> bool {
     name.len() == 36 && name.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
-/// The facts this provider answers each question with. It says no other: a test build stops on one.
-pub const ANSWERS: &[(&str, &[&str])] = &[
-    ("use", &["procs_unknown_repo", "temp_in_use"]),
-    ("recent", &["recent", "temp_unknown"]),
-    ("made_by", &["temp_session_idle", "temp_session_open", "temp_sessions_unknown"]),
-];
 
 /// What this provider's facts say, in English: `{name}` is the fact's value of that name.
 pub const WORDS: &[(&str, &str)] = &[
@@ -51,9 +45,8 @@ pub const WORDS: &[(&str, &str)] = &[
 /// The scratch folders agents leave in the temp folder, one a session.
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "agent-temp",
-    kinds: &[crate::provider::trash(KIND, "agent scratch folder", &["use", "made_by", "recent"])],
+    kinds: &[crate::provider::trash(KIND, "agent scratch folder", &["proc_inside", "temp_session", "temp_recent"])],
     words: WORDS,
-    answers: ANSWERS,
     needs: &[],
     on: |cfg| cfg.ai && !cfg.agent_temp_dirs.is_empty(),
     discover: |look| {
@@ -121,33 +114,33 @@ fn judge(cfg: &Config, now: u64, look: &Look, agent: &str, dir: &Path, name: &st
     };
     it.loses.push(Fact::new("temp_files", &[("agent", agent.to_string())]));
     match session {
-        Some(id) if look.running.contains(id) => it.blockers.push(Fact::new("temp_session_open", &[("agent", agent.to_string())])),
-        Some(id) if look.idle.contains(id) => it.blockers.push(Fact::new("temp_session_idle", &[("agent", agent.to_string())])),
+        Some(id) if look.running.contains(id) => it.holdings.push(Fact::new("temp_session_open", &[("agent", agent.to_string())])),
+        Some(id) if look.idle.contains(id) => it.holdings.push(Fact::new("temp_session_idle", &[("agent", agent.to_string())])),
         Some(_) => it.facts.push(Fact::new("temp_session_ended", &[("agent", agent.to_string())])),
         None => it.facts.push(Fact::new("temp_no_session", &[("agent", agent.to_string())])),
     }
     if look.unread {
-        it.blockers.push(Fact::new("temp_sessions_unknown", &[("agent", agent.to_string())]));
+        it.holdings.push(Fact::new("temp_sessions_unknown", &[("agent", agent.to_string())]));
     }
     match &look.open {
         Ok(list) => {
             if let Some(p) = crate::hosts::using(list, dir) {
-                it.blockers.push(Fact::new("temp_in_use", &[("pid", p.pid.to_string()), ("command", p.command.clone())]));
+                it.holdings.push(Fact::new("temp_in_use", &[("pid", p.pid.to_string()), ("command", p.command.clone())]));
             }
         }
-        Err(_) => it.blockers.push(Fact::new("procs_unknown_repo", &[])),
+        Err(_) => it.holdings.push(Fact::new("procs_unknown_repo", &[])),
     }
     it.last_used = crate::util::newest_under(dir);
     match it.last_used {
         Some(t) => {
             let d = now.saturating_sub(t) / 86_400;
             if d < cfg.recent_days as u64 {
-                it.blockers.push(Fact::new("recent", &[("days", d.to_string()), ("limit", cfg.recent_days.to_string())]));
+                it.holdings.push(Fact::new("recent", &[("days", d.to_string()), ("limit", cfg.recent_days.to_string())]));
             }
         }
-        None => it.blockers.push(Fact::new("temp_unknown", &[])),
+        None => it.holdings.push(Fact::new("temp_unknown", &[])),
     }
-    it.looked_at(&["use", "made_by", "recent"]);
+    it.looked_at(&["proc_inside", "temp_session", "temp_recent"]);
     it.fingerprint = format!("{:?}", it.last_used);
     crate::caches::trash(cfg, &mut it);
     it
@@ -156,6 +149,6 @@ fn judge(cfg: &Config, now: u64, look: &Look, agent: &str, dir: &Path, name: &st
 /// The same folder judged again now, for `remove`.
 pub fn find(cfg: &Config, old: &Resource) -> Option<Resource> {
     let mut it = discover(cfg, crate::util::now_secs()).into_iter().map(|(i, _)| i).find(|i| i.id == old.id)?;
-    it.removable = it.blockers.is_empty();
+    it.removable = it.holdings.is_empty();
     Some(it)
 }

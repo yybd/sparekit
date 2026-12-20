@@ -7,7 +7,7 @@ builds, its steps, and the tests that end it. A stage is done only when its test
 its lines have left [gaps.md](gaps.md); when the last stage is done, gaps.md and this page
 have nothing left to say and go.
 
-**Status:** stages 0, 1 and 2 are built (20.12.2026). The stages after them wait.
+**Status:** stages 0 to 3 are built (20.12.2026). The stages after them wait.
 
 ## What specifies what
 
@@ -359,16 +359,36 @@ machine, the page in both languages.
 
 **Tests that end it:**
 
-- [ ] for each check, beside it: it finds its holding, finds none where there is none,
+- [x] for each check, beside it: it finds its holding, finds none where there is none,
       and a failure is `CouldntLook`;
-- [ ] `every_check_declares_what_it_finds`: a holding a `look` returns and `finds` doesn't
+- [x] `every_check_declares_what_it_finds`: a holding a `look` returns and `finds` doesn't
       list stops a test build;
-- [ ] `every_holding_has_its_words_in_ten_languages`;
-- [ ] `a_check_on_every_resource_cant_be_refused`: no kind's declaration can leave one out;
-- [ ] `not_applicable_comes_only_from_the_checks_own_rule`;
-- [ ] **the fixture's diff is empty**: this stage changes no answer;
-- [ ] the scan of a real Mac, before and after, differs only in names;
+- [x] `every_holding_has_its_words_in_ten_languages`;
+- [x] `a_check_on_every_resource_cant_be_refused`: no kind's declaration can leave one out;
+- [x] `not_applicable_comes_only_from_the_checks_own_rule`;
+- [x] **the fixture's diff is empty**: this stage changes no answer;
+- [x] the scan of a real Mac, before and after, differs only in names;
 - [ ] the end-of-stage list.
+
+*Where stage 3 stands:* every named test above passes. *Built as:* `checks::ALL` holds 30
+declarations: six on every resource (a file open in it, what is kept inside it, "always
+keep", claims, whether it can be done here, whether it frees enough), why a kind is only
+shown, and 23 a kind chooses by name, the worktree's eight among them. Each declares the
+question it is shown under, so the page's questions stay as they were. A kind names its
+checks, and a holding's type comes from its declaration, which is what the scan answers
+(`outcome`). The core looks at its checks through their declarations; a check a kind
+chooses is looked at by its provider while it finds the resource, since it needs what the
+provider read, and recorded there (`Look::Recorded`). A worktree's are looked at by its
+evidence set. Recent use is one implementation beside its declaration, but kinds whose
+recent use had codes of their own keep them, so no answer changes. No debug build ran the
+old way beside the new: the old one is gone in the same change, and the fixture's answers
+and a real Mac's scan stood in for it. The report says `holdings` for `blockers`, and the
+evidence set's entries are `model::Answer`; `REPORT_VERSION` is 7. On the way: a process
+started between the two runs of `ps` had no name, and so no role (its own commit). The
+fixture's answers didn't move. A scan of a real Mac before and after: of 529 resources,
+none differs in its answer, its holdings or whether it is offered. The suite passes on
+macOS and on Linux in a container as an ordinary user; clippy gives no warning. Not done:
+CI, a real Linux machine, the page in both languages.
 
 ---
 

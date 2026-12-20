@@ -7,6 +7,7 @@
 
 mod ai;
 pub mod ask;
+mod checks;
 mod caches;
 pub mod claims;
 mod classify;
@@ -54,7 +55,7 @@ mod contract;
 pub use config::Config;
 pub use items::{fact_en, kind_en, method_en};
 pub use memory::{memory_now, Memory};
-pub use model::{AgentSession, Check, Fact, Hold, Resource, Method, Part, Proc, ScanReport, Source, Totals, Worktree};
+pub use model::{AgentSession, Answer, Fact, Hold, Resource, Method, Part, Proc, ScanReport, Source, Totals, Worktree};
 pub use procs::{stop, stop_approved, StopResult};
 pub use remove::{remove, remove_approved, ItemResult, RemoveReport};
 pub use restore::{removed, restore, Removed, RestoreResult};

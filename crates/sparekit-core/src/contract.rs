@@ -3,7 +3,7 @@
 //! retired don't come back. Each provider's own tests run it on fixtures of its own; the
 //! evidence set stops a test build on a fact its provider didn't declare.
 
-use crate::provider::{every, ENGINE_ANSWERS};
+use crate::provider::every;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -24,7 +24,8 @@ fn missing(keys: impl IntoIterator<Item = String>) -> Vec<String> {
 #[test]
 fn every_declared_fact_is_said_in_every_language() {
     let codes = every()
-        .flat_map(|p| p.answers.iter().chain(ENGINE_ANSWERS).flat_map(|(_, cs)| cs.iter()).chain(p.words.iter().map(|w| &w.0)))
+        .flat_map(|p| p.words.iter().map(|w| &w.0))
+        .chain(crate::checks::ALL.iter().flat_map(|c| c.finds.iter().map(|(code, _)| code)))
         .map(|c| format!("f_{c}"));
     let m = missing(codes);
     assert!(m.is_empty(), "{m:?}");

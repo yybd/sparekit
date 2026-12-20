@@ -526,7 +526,7 @@ fn summary(r: &ScanReport) -> String {
             let loses: Vec<String> = i.loses.iter().map(fact_en).collect();
             format!("removable{}; loses {}", sparekit_core::frees_en(i.size_bytes, i.frees_bytes), loses.join("; "))
         } else {
-            let why: Vec<String> = i.blockers.iter().map(fact_en).collect();
+            let why: Vec<String> = i.holdings.iter().map(fact_en).collect();
             format!("kept: {}", why.join("; "))
         };
         out.push(format!(
@@ -545,7 +545,7 @@ fn summary(r: &ScanReport) -> String {
         let verdict = if i.removable {
             "can be stopped".to_string()
         } else {
-            format!("kept: {}", i.blockers.iter().map(fact_en).collect::<Vec<_>>().join("; "))
+            format!("kept: {}", i.holdings.iter().map(fact_en).collect::<Vec<_>>().join("; "))
         };
         let mem = i.mem_bytes.map(human_mem).unwrap_or_else(|| "-".into());
         out.push(format!("{} {mem} {}: {}; {verdict}", i.id, kind_en(&i.kind), i.name));

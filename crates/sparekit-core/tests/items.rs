@@ -157,10 +157,10 @@ fn unused_android_image_goes_to_the_trash_used_one_is_kept() {
     let r = fx.scan();
     let used = fx.item(&r, "android-image", "system-images;android-35;google_apis;arm64-v8a");
     assert!(!used.removable);
-    assert_eq!(codes(&used.blockers), ["used_by_avds"]);
-    assert_eq!(used.blockers[0].args["names"], "Pixel Test");
+    assert_eq!(codes(&used.holdings), ["used_by_avds"]);
+    assert_eq!(used.holdings[0].args["names"], "Pixel Test");
     let free = fx.item(&r, "android-image", "system-images;android-36;google_apis;x86_64");
-    assert!(free.removable, "{:?}", free.blockers);
+    assert!(free.removable, "{:?}", free.holdings);
     assert_eq!(codes(&free.loses), ["downloaded_only"]);
     assert!(free.size_bytes.unwrap() >= 64 * 1024);
     // A folder with no package isn't listed.
@@ -185,13 +185,13 @@ fn emulator_used_recently_is_kept_and_an_old_one_goes_with_its_ini() {
     let r = fx.scan();
     let a = fx.item(&r, "android-avd", "Pixel_Test");
     assert_eq!(a.name, "Pixel Test");
-    assert_eq!(codes(&a.blockers), ["recent"]);
+    assert_eq!(codes(&a.holdings), ["recent"]);
     assert!(remove(&fx.cfg, std::slice::from_ref(&a.id), false, "test").unwrap().results[0].outcome == "refused");
 
     fx.cfg.device_days = 0;
     let r = fx.scan();
     let a = fx.item(&r, "android-avd", "Pixel_Test");
-    assert!(a.removable, "{:?}", a.blockers);
+    assert!(a.removable, "{:?}", a.holdings);
     assert_eq!(codes(&a.loses), ["avd_data"]);
     let rep = remove(&fx.cfg, std::slice::from_ref(&a.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
@@ -224,8 +224,8 @@ fn running_emulator_is_kept_by_command_line_and_by_lock_file() {
     std::thread::sleep(std::time::Duration::from_millis(200));
     let r = fx.scan();
     let a = fx.item(&r, "android-avd", "Run_A");
-    assert_eq!(codes(&a.blockers), ["emulator_running"]);
-    assert_eq!(a.blockers[0].args["pid"], child.0.id().to_string());
+    assert_eq!(codes(&a.holdings), ["emulator_running"]);
+    assert_eq!(a.holdings[0].args["pid"], child.0.id().to_string());
     drop(child);
 
     // The lock file the emulator writes holds its pid.
@@ -236,12 +236,12 @@ fn running_emulator_is_kept_by_command_line_and_by_lock_file() {
     )
     .unwrap();
     let a = fx.item(&fx.scan(), "android-avd", "Run_A").clone();
-    assert_eq!(codes(&a.blockers), ["emulator_running"]);
+    assert_eq!(codes(&a.holdings), ["emulator_running"]);
     drop(holder);
     // A stale lock (its process gone) doesn't keep it.
     std::thread::sleep(std::time::Duration::from_millis(100));
     let a = fx.item(&fx.scan(), "android-avd", "Run_A").clone();
-    assert!(a.removable, "{:?}", a.blockers);
+    assert!(a.removable, "{:?}", a.holdings);
 }
 
 #[test]
@@ -279,7 +279,7 @@ fn without_a_trash_folder_android_items_are_kept() {
     fx.cfg.trash_dir = Some(fx.base.join("no-such-trash"));
     let r = fx.scan();
     let free = fx.item(&r, "android-image", "system-images;android-36;google_apis;x86_64");
-    assert_eq!(codes(&free.blockers), ["no_trash"]);
+    assert_eq!(codes(&free.holdings), ["no_trash"]);
 }
 
 #[test]
@@ -290,12 +290,12 @@ fn simulator_shut_down_goes_with_simctl_delete_and_one_with_apps_is_the_users_to
     let r = fx.scan();
     assert!(r.scope.sources.iter().any(|s| s.by == "devices" && s.code == "s_simctl_read"), "{:?}", r.scope.sources);
     let mine = fx.item(&r, "sim-device", "UDID-2");
-    assert_eq!(codes(&mine.blockers), ["device_yours"]);
+    assert_eq!(codes(&mine.holdings), ["device_yours"]);
     assert_eq!(mine.outcome, "review");
     assert_eq!(codes(&mine.loses), ["device_apps"]);
     assert_eq!(mine.loses[0].args["apps"], "MyApp, Other");
     let d = fx.item(&r, "sim-device", "UDID-1");
-    assert!(d.removable, "{:?}", d.blockers);
+    assert!(d.removable, "{:?}", d.holdings);
     assert_eq!(d.size_bytes, Some(1000));
     assert_eq!(d.facts[0].args["runtime"], "iOS 27.0");
     let rep = remove(&fx.cfg, std::slice::from_ref(&d.id), false, "test").unwrap();
@@ -316,7 +316,7 @@ fn simulator_running_or_booted_after_the_scan_is_kept() {
     device(&fx, "UDID-B", "Booted One", "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Booted", &[]);
     device(&fx, "UDID-S", "Quiet One", "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Shutdown", &[]);
     let r = fx.scan();
-    assert_eq!(codes(&fx.item(&r, "sim-device", "UDID-B").blockers), ["booted"]);
+    assert_eq!(codes(&fx.item(&r, "sim-device", "UDID-B").holdings), ["booted"]);
     let quiet = fx.item(&r, "sim-device", "UDID-S").clone();
     assert!(quiet.removable);
 
@@ -338,11 +338,11 @@ fn runtime_is_kept_while_its_simulators_have_apps_or_run_and_removed_when_not() 
     device(&fx, "D2", "Running", &rid("26-1"), "Booted", &[]);
     device(&fx, "D3", "Empty", &rid("26-2"), "Shutdown", &[]);
     let r = fx.scan();
-    assert_eq!(codes(&fx.item(&r, "sim-runtime", "RT-APPS").blockers), ["devices_with_apps"]);
-    assert_eq!(codes(&fx.item(&r, "sim-runtime", "RT-RUN").blockers), ["devices_booted"]);
-    assert_eq!(codes(&fx.item(&r, "sim-runtime", "RT-XCODE").blockers), ["not_deletable"]);
+    assert_eq!(codes(&fx.item(&r, "sim-runtime", "RT-APPS").holdings), ["devices_with_apps"]);
+    assert_eq!(codes(&fx.item(&r, "sim-runtime", "RT-RUN").holdings), ["devices_booted"]);
+    assert_eq!(codes(&fx.item(&r, "sim-runtime", "RT-XCODE").holdings), ["not_deletable"]);
     let empty = fx.item(&r, "sim-runtime", "RT-EMPTY");
-    assert!(empty.removable, "{:?}", empty.blockers);
+    assert!(empty.removable, "{:?}", empty.holdings);
     assert_eq!(empty.name, "iOS 26.2 runtime");
     assert_eq!(codes(&empty.loses), ["runtime_devices"]);
     assert_eq!(empty.loses[0].args["names"], "Empty");
@@ -361,8 +361,8 @@ fn runtime_used_recently_is_kept() {
     runtime(&fx, "RT", "com.apple.CoreSimulator.SimRuntime.iOS-26-0", "26.0", true, Some(&now));
     let r = fx.scan();
     let rt = fx.item(&r, "sim-runtime", "RT");
-    assert_eq!(codes(&rt.blockers), ["recent"]);
-    assert_eq!(rt.blockers[0].args["days"], "1");
+    assert_eq!(codes(&rt.holdings), ["recent"]);
+    assert_eq!(rt.holdings[0].args["days"], "1");
 }
 
 #[test]
@@ -375,7 +375,7 @@ fn vms_are_shown_and_never_removed() {
     let vm = fx.item(&r, "vm", "colima:default");
     assert!(!vm.removable);
     assert_eq!(vm.method, "none");
-    assert_eq!(codes(&vm.blockers), ["vm_report_only"]);
+    assert_eq!(codes(&vm.holdings), ["vm_report_only"]);
     assert!(vm.size_bytes.unwrap() >= 16 * 1024);
     let rep = remove(&fx.cfg, std::slice::from_ref(&vm.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "refused");
@@ -399,7 +399,7 @@ fn parallels_and_utm_machines_are_listed_one_by_one_and_never_removed() {
     let vm = fx.item(&r, "vm", "parallels:Windows 11");
     assert!(!vm.removable);
     assert_eq!(vm.method, "none");
-    assert_eq!(codes(&vm.blockers), ["vm_computer_report_only"]);
+    assert_eq!(codes(&vm.holdings), ["vm_computer_report_only"]);
     assert!(vm.size_bytes.unwrap() >= 16 * 1024);
     let rep = remove(&fx.cfg, std::slice::from_ref(&vm.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "refused");

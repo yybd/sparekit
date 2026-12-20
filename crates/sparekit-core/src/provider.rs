@@ -2,7 +2,7 @@
 //!
 //! A provider finds things and says what is true of each one. **It removes nothing and
 //! decides nothing the engine doesn't check.** What it hands back is a `Resource` with facts
-//! and blockers; how something is removed is one of the engine's own closed list
+//! and holdings; how something is removed is one of the engine's own closed list
 //! (`Method`), carried out and recorded by the engine (`remove`).
 //!
 //! What the engine holds a provider to, here and not in the provider's own code:
@@ -12,10 +12,10 @@
 //!   hands out nothing removable, whatever its items say; that is what a new kind starts
 //!   as, and moving it to removing is one line here, with the owner's word. A removal
 //!   method outside the action's own is refused.
-//! - **Before anything is removed, its questions are answered.** The engine asks its own
-//!   of everything it may remove (`ENGINE_ASKS`); the kind declares the rest in `asks`,
-//!   and the facts that answer each in its provider's `answers`. The evidence set of every
-//!   item is built from that, and judged by the engine (`evidence`).
+//! - **Before anything is removed, its checks are answered.** The checks on every
+//!   resource apply by their own rule; the kind names the rest in `checks`. Each check
+//!   declares every holding it can find (`checks::ALL`). The evidence set of every item is
+//!   built from that, and judged by the engine (`evidence`).
 //! - It runs after the providers it `needs`, and only when its part of the scan is on.
 //! - The passes that follow every provider are the engine's: the user's "always keep", a
 //!   claim from outside, sizes, and what removing really frees (`scan`).
@@ -106,38 +106,6 @@ impl Action {
     }
 }
 
-/// The questions the engine answers itself for every item that has a place on disk:
-/// a program with a file open in it, the user's "always keep", a claim, what it frees.
-impl Action {
-    /// The engine's own questions of an item of this action. A process has no files to be
-    /// open, claimed or freed: of it the engine asks only the user's "always keep".
-    pub fn engine_asks(self) -> &'static [&'static str] {
-        match self {
-            Action::Show => &[],
-            Action::Worktree => &["processes", "claims", "keep"],
-            Action::Trash | Action::Vendor => ENGINE_ASKS,
-            Action::Stop => &["keep"],
-        }
-    }
-}
-
-pub const ENGINE_ASKS: &[&str] = &["use", "keep", "claims", "worth"];
-
-/// The facts the engine answers its own questions with, for every provider.
-pub const ENGINE_ANSWERS: &[(&str, &[&str])] = &[
-    ("use", &["files_open", "open_unknown", "reach_kept", "reach_unknown"]),
-    ("keep", &["kept_by_you", "not_here"]),
-    ("claims", &["claimed", "unread_claim"]),
-    ("worth", &["frees_little", "frees_nothing", "other_disk", "no_trash"]),
-];
-
-/// The question a fact about an item of `kind` answers: its provider's word, then the
-/// engine's. None when neither declared it.
-pub fn answers(kind: &str, code: &str) -> Option<&'static str> {
-    let find = |t: &'static [(&'static str, &'static [&'static str])]| t.iter().find(|(_, cs)| cs.contains(&code)).map(|(q, _)| *q);
-    of_kind(kind).and_then(|p| find(p.answers)).or_else(|| find(ENGINE_ANSWERS))
-}
-
 /// A kind of item, as its provider declares it.
 #[derive(Clone, Copy, Debug)]
 pub struct Kind {
@@ -145,17 +113,19 @@ pub struct Kind {
     /// What one is called, in English: the page's words are `kind_` and the id.
     pub name: &'static str,
     pub action: Action,
-    /// What the provider itself asks of each item, beyond what the engine asks.
-    pub asks: &'static [&'static str],
+    /// The checks it chooses, by name (`checks::ALL`), beyond those on every resource.
+    pub checks: &'static [&'static str],
 }
 
 impl Kind {
-    /// Every question an item of this kind answers, in the order they are shown.
+    /// Every question an item of this kind answers, in the order they are shown: those of
+    /// the checks that apply to it.
+    #[cfg(test)]
     pub fn questions(&self) -> Vec<&'static str> {
-        let mut v: Vec<&'static str> = self.action.engine_asks().to_vec();
-        for q in self.asks {
-            if !v.contains(q) {
-                v.push(q);
+        let mut v: Vec<&'static str> = Vec::new();
+        for c in crate::checks::of(self) {
+            if !v.contains(&c.question) {
+                v.push(c.question);
             }
         }
         v
@@ -163,16 +133,16 @@ impl Kind {
 }
 
 pub const fn show(id: &'static str, name: &'static str) -> Kind {
-    Kind { id, name, action: Action::Show, asks: &[] }
+    Kind { id, name, action: Action::Show, checks: &[] }
 }
-pub const fn trash(id: &'static str, name: &'static str, asks: &'static [&'static str]) -> Kind {
-    Kind { id, name, action: Action::Trash, asks }
+pub const fn trash(id: &'static str, name: &'static str, checks: &'static [&'static str]) -> Kind {
+    Kind { id, name, action: Action::Trash, checks }
 }
-pub const fn vendor(id: &'static str, name: &'static str, asks: &'static [&'static str]) -> Kind {
-    Kind { id, name, action: Action::Vendor, asks }
+pub const fn vendor(id: &'static str, name: &'static str, checks: &'static [&'static str]) -> Kind {
+    Kind { id, name, action: Action::Vendor, checks }
 }
 pub const fn stop(id: &'static str, name: &'static str) -> Kind {
-    Kind { id, name, action: Action::Stop, asks: STOP }
+    Kind { id, name, action: Action::Stop, checks: STOP }
 }
 
 pub struct Provider {
@@ -182,9 +152,6 @@ pub struct Provider {
     /// What its facts say in English, by code: `{name}` is the value of that name. The page
     /// words them in every language from `lang/*.json`, by `f_` and the code.
     pub words: &'static [(&'static str, &'static str)],
-    /// For each question it asks, every fact it may answer it with. The evidence set is built
-    /// from this, and an item with a fact its provider didn't declare stops a test build.
-    pub answers: &'static [(&'static str, &'static [&'static str])],
     /// What it reads of others' results: `worktrees`, or another provider's id.
     pub needs: &'static [&'static str],
     /// The part of the scan the user can turn off.
@@ -206,15 +173,15 @@ pub const ALL: &[&Provider] = &[
 ];
 
 /// What every process is asked before it is stopped.
-pub const STOP: &[&str] = &["use", "recent", "made_by"];
+pub const STOP: &[&str] = &["proc_use", "proc_recent", "proc_made_by"];
 
 /// A booted simulator: who booted it no source tells, so that isn't asked; whether anyone
 /// still needs it is, through who holds it now (the owner's word, 20.12.2026).
-pub const SIMULATOR: &[&str] = &["use", "recent"];
+pub const SIMULATOR: &[&str] = &["proc_use", "proc_recent"];
 
 /// A kind stopped with only these questions.
-pub const fn stop_asking(id: &'static str, name: &'static str, asks: &'static [&'static str]) -> Kind {
-    Kind { id, name, action: Action::Stop, asks }
+pub const fn stop_asking(id: &'static str, name: &'static str, checks: &'static [&'static str]) -> Kind {
+    Kind { id, name, action: Action::Stop, checks }
 }
 
 /// Every provider.
@@ -275,8 +242,8 @@ pub fn admit_one(p: &Provider, it: &mut Resource) {
             it.fingerprint = format!("{}|{id}", it.fingerprint);
         }
     }
-    let may = it.blockers.is_empty() && it.method != Method::None;
-    // A worktree comes judged by its provider, with more than its blockers: the engine only
+    let may = it.holdings.is_empty() && it.method != Method::None;
+    // A worktree comes judged by its provider, with more than its holdings: the engine only
     // tightens that.
     it.removable = if it.kind == "worktree" { it.removable && may } else { may };
 }
@@ -349,28 +316,16 @@ mod tests {
         assert_eq!(ids.len(), ALL.len());
     }
 
-    /// Every question a kind asks is one there is, and a kind only shown asks nothing.
+    /// Every question a kind's checks answer is one there is, and a kind only shown chooses
+    /// no check.
     #[test]
-    fn every_kind_asks_questions_there_are_and_each_has_its_answers() {
+    fn every_kind_asks_questions_there_are() {
         for k in kinds() {
             let there_are = if k.action == Action::Worktree { crate::evidence::QUESTIONS } else { crate::evidence::ITEM_QUESTIONS };
             for q in k.questions() {
                 assert!(there_are.contains(&q), "{} asks {q}, which isn't a question", k.id);
             }
-            assert!(k.action != Action::Show || k.asks.is_empty(), "{} is only shown and asks nothing", k.id);
-        }
-        // Every question a provider answers is one its kinds ask, or the engine's, or why a
-        // kind is only shown; and every question a kind asks has an answer declared.
-        for p in every() {
-            for (q, codes) in p.answers {
-                assert!(*q == "action" || p.kinds.iter().any(|k| k.questions().contains(q)), "{} answers {q}, which none of its kinds asks", p.id);
-                assert!(!codes.is_empty(), "{} answers {q} with nothing", p.id);
-            }
-            for k in p.kinds {
-                for q in k.asks {
-                    assert!(p.answers.iter().any(|(a, _)| a == q), "{} asks {q} and declares no answer", k.id);
-                }
-            }
+            assert!(k.action != Action::Show || k.checks.is_empty(), "{} is only shown and chooses no check", k.id);
         }
     }
 
@@ -401,7 +356,7 @@ mod tests {
         }
         const SHOWS: &[Kind] = &[show("cache", "cache")];
         const REMOVES: &[Kind] = &[trash("cache", "cache", &["recent"])];
-        let shows = Provider { id: "new", kinds: SHOWS, words: &[], answers: &[], needs: &[], on: |_| true, discover: none, find: |_, _| None };
+        let shows = Provider { id: "new", kinds: SHOWS, words: &[], needs: &[], on: |_| true, discover: none, find: |_, _| None };
         let mut it = Resource { kind: "cache".into(), method: Method::Trash, removable: true, ..Default::default() };
         admit_one(&shows, &mut it);
         assert!(!it.removable && it.method == Method::None);
@@ -410,7 +365,7 @@ mod tests {
         let mut it = Resource { kind: "cache".into(), method: Method::Trash, ..Default::default() };
         admit_one(&removes, &mut it);
         assert!(it.removable);
-        let mut kept = Resource { kind: "cache".into(), method: Method::Trash, blockers: vec![crate::model::Fact::new("recent", &[])], ..Default::default() };
+        let mut kept = Resource { kind: "cache".into(), method: Method::Trash, holdings: vec![crate::model::Fact::new("recent", &[])], ..Default::default() };
         admit_one(&removes, &mut kept);
         assert!(!kept.removable, "a blocker stays a blocker");
     }
