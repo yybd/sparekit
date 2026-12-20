@@ -327,6 +327,24 @@ pub fn can_change() -> Result<(), String> {
     Ok(())
 }
 
+/// Every method is carried out here.
+pub fn can(m: crate::model::Method) -> super::Can {
+    use crate::model::Method::*;
+    match m {
+        None | Trash | SimctlDelete | SimctlRuntimeDelete | RustupUninstall | Terminate | SimctlShutdown | Worktree => super::Can::Yes,
+    }
+}
+
+/// What a method did that this system brings back: what went to the Trash, and a worktree.
+/// What a tool deleted, and a process that ended, don't come back by sparekit.
+pub fn can_back(m: crate::model::Method) -> super::Can {
+    use crate::model::Method::*;
+    match m {
+        None | Trash | Worktree => super::Can::Yes,
+        SimctlDelete | SimctlRuntimeDelete | RustupUninstall | Terminate | SimctlShutdown => super::Can::No("not_back"),
+    }
+}
+
 /// Where the system's own programs are, and those of installed apps: a process of one,
 /// left with no parent, isn't something a developer forgot.
 pub const SYSTEM_PROGRAMS: &[&str] = &["/Applications/", "/System/", "/usr/libexec/", "/Library/"];

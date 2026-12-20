@@ -329,7 +329,7 @@ mod tests {
     /// A question its provider declared and didn't look into holds: the resource is unknown.
     #[test]
     fn a_check_that_was_not_answered_is_unknown() {
-        let cfg = crate::config::Config::isolated("/nonexistent".into());
+        let cfg = crate::config::Config::isolated("/nonexistent".into()).holding_in("/nonexistent/held");
         let mut it = trash_item("build-dir", Some("/nowhere/target"));
         it.looked_at(&["proc_inside", "recent"]);
         judge_item(&cfg, &mut it, &Ok(vec![]));
@@ -342,7 +342,7 @@ mod tests {
     /// A check the settings turn off wasn't looked at either.
     #[test]
     fn a_check_turned_off_is_unknown() {
-        let mut cfg = crate::config::Config::isolated("/nonexistent".into());
+        let mut cfg = crate::config::Config::isolated("/nonexistent".into()).holding_in("/nonexistent/held");
         cfg.check_processes = false;
         let mut it = trash_item("build-dir", Some("/nowhere/target"));
         it.looked_at(&["proc_inside", "recent", "work"]);
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn an_item_answers_every_question_its_kind_declares() {
-        let cfg = crate::config::Config::isolated("/nonexistent".into());
+        let cfg = crate::config::Config::isolated("/nonexistent".into()).holding_in("/nonexistent/held");
         let mut it = trash_item("build-dir", Some("/nowhere/target"));
         it.looked_at(&["proc_inside", "recent", "work"]);
         judge_item(&cfg, &mut it, &Ok(vec![]));
@@ -372,7 +372,7 @@ mod tests {
 
     #[test]
     fn an_item_whose_question_was_not_read_stays() {
-        let cfg = crate::config::Config::isolated("/nonexistent".into());
+        let cfg = crate::config::Config::isolated("/nonexistent".into()).holding_in("/nonexistent/held");
         // The list of open files couldn't be read.
         let mut it = trash_item("build-dir", Some("/nowhere/target"));
         judge_item(&cfg, &mut it, &Err("lsof failed".into()));
@@ -386,7 +386,7 @@ mod tests {
 
     #[test]
     fn a_kind_only_shown_is_asked_only_why_and_whether_it_is_off_and_never_goes() {
-        let cfg = crate::config::Config::isolated("/nonexistent".into());
+        let cfg = crate::config::Config::isolated("/nonexistent".into()).holding_in("/nonexistent/held");
         let mut it = trash_item("cache", Some("/nowhere/cache"));
         (it.method, it.removable) = (crate::model::Method::None, false);
         it.holdings.push(Fact::new("cache_report_only", &[("tool", "npm".into())]));

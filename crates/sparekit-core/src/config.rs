@@ -339,16 +339,70 @@ impl Config {
         Self::from_env().scan_roots()
     }
 
-    /// Whether things of `kind` only show on this system: removing or stopping them wasn't
-    /// tried here yet.
     /// Whether the user turned `kind` off: still found and checked, never listed, offered or
     /// acted on.
     pub fn off(&self, kind: &str) -> bool {
         self.skip_kinds.iter().any(|k| k == kind)
     }
 
+    /// Whether things of `kind` only show on this system: removing or stopping them wasn't
+    /// tried here yet.
     pub fn closed(&self, kind: &str) -> bool {
         !self.only_kinds.is_empty() && !self.only_kinds.iter().any(|k| k == kind)
+    }
+
+    /// The same, holding what goes in `dir`: for a test whose resources go to the Trash on a
+    /// made-up machine that has none.
+    #[cfg(test)]
+    pub(crate) fn holding_in(mut self, dir: &str) -> Self {
+        self.own_trash_dir = Some(dir.into());
+        self
+    }
+
+    /// Whether a resource of `kind` can go by `m` here: the system's gates (`can_change`,
+    /// `ONLY_KINDS`), what the system carries out (`platform::can`), and for the Trash,
+    /// whether there is one or a folder of sparekit's own to hold it.
+    pub fn can(&self, kind: &str, m: crate::model::Method) -> crate::platform::Can {
+        use crate::platform::Can;
+        if m == crate::model::Method::None {
+            return Can::Yes;
+        }
+        if self.only_looks.is_some() || self.closed(kind) {
+            return Can::No("not_here");
+        }
+        if let Can::No(why) = crate::platform::can(m) {
+            return Can::No(why);
+        }
+        if m == crate::model::Method::Trash && crate::own_trash::bin(self).is_none() {
+            return Can::No("no_trash");
+        }
+        Can::Yes
+    }
+
+    /// Whether what `m` did to a resource of `kind` can be brought back here: the same
+    /// gates, and what the system brings back (`platform::can_back`).
+    pub fn can_back(&self, kind: &str, m: crate::model::Method) -> crate::platform::Can {
+        use crate::platform::Can;
+        if self.only_looks.is_some() || self.closed(kind) {
+            return Can::No("not_here");
+        }
+        crate::platform::can_back(m)
+    }
+
+    /// The kinds this machine has no source for: no Xcode, no iPhone backups, no `simctl`.
+    /// None of them is found, and the page doesn't name them.
+    pub fn no_source(&self) -> Vec<&'static str> {
+        let mut out = vec![];
+        if self.xcode_dir.is_none() {
+            out.extend(["xcode-derived", "xcode-device-support", "xcode-archive"]);
+        }
+        if self.ios_backups.is_none() {
+            out.push("ios-backup");
+        }
+        if self.simctl.is_none() {
+            out.extend(["sim-device", "sim-runtime", "proc-simulator"]);
+        }
+        out
     }
 
     /// Err on a machine where sparekit only looks.

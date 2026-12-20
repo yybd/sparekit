@@ -428,9 +428,9 @@ pub(crate) fn trash(cfg: &Config, it: &mut Resource) {
             it.facts.push(Fact::new("held_note", &[("days", cfg.hold_days.to_string())]));
             dir.ancestors().find(|d| d.is_dir()).unwrap_or(dir)
         }
+        // There is none: the check of what can be done here says so (`Config::can`).
         None => {
             it.facts.push(f("trash_note"));
-            it.holdings.push(f("no_trash"));
             return;
         }
     };

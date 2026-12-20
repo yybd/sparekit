@@ -162,12 +162,14 @@ fn worth(r: &Resource, f: &Facts) -> Looked {
     })
 }
 
-/// A kind that wasn't tried on this system yet is shown, and stays. Where the method needs
-/// the Trash, the kind's provider says whether there is one, on the same disk, as it sets
-/// the method (`caches::trash`).
+/// What this system can't carry out is shown, and stays: a question for a person, not
+/// something that wasn't looked at (`Config::can`). Whether the Trash is on the same disk the
+/// kind's provider says as it sets the method (`caches::trash`).
 fn here(r: &Resource, f: &Facts) -> Looked {
-    let closed = f.cfg.closed(&r.kind) && r.method != crate::model::Method::None && !r.holdings.iter().any(|x| x.code == "not_here");
-    Looked::Found(if closed { vec![Fact::new("not_here", &[])] } else { vec![] })
+    match f.cfg.can(&r.kind, r.method) {
+        crate::platform::Can::No(why) if !r.holdings.iter().any(|x| x.code == why) => Looked::Found(vec![Fact::new(why, &[])]),
+        _ => Looked::Found(vec![]),
+    }
 }
 
 /// A check the core looks at, through its declaration.
@@ -306,7 +308,7 @@ pub const HERE: CheckDecl = CheckDecl {
     id: "here",
     applies: Applies::Every,
     question: "action",
-    finds: &[("not_here", Type::Unknown), ("no_trash", Type::Unknown)],
+    finds: &[("not_here", Type::Review), ("no_trash", Type::Review)],
     look: Look::Core(here),
 };
 
@@ -579,7 +581,7 @@ mod tests {
     use super::*;
 
     fn cfg() -> Config {
-        Config::isolated("/nonexistent".into())
+        Config::isolated("/nonexistent".into()).holding_in("/nonexistent/held")
     }
 
     fn item(kind: &str, path: Option<&str>) -> Resource {

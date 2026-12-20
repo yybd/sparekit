@@ -14,6 +14,25 @@ pub fn can_change() -> Result<(), String> {
     Ok(())
 }
 
+/// Every method but `simctl`'s: there are no simulators here.
+pub fn can(m: crate::model::Method) -> super::Can {
+    use crate::model::Method::*;
+    match m {
+        None | Trash | RustupUninstall | Terminate | Worktree => super::Can::Yes,
+        SimctlDelete | SimctlRuntimeDelete | SimctlShutdown => super::Can::No("not_here"),
+    }
+}
+
+/// What a method did that this system brings back: what went to the trash, and a worktree.
+/// What a tool deleted, and a process that ended, don't come back by sparekit.
+pub fn can_back(m: crate::model::Method) -> super::Can {
+    use crate::model::Method::*;
+    match m {
+        None | Trash | Worktree => super::Can::Yes,
+        SimctlDelete | SimctlRuntimeDelete | RustupUninstall | Terminate | SimctlShutdown => super::Can::No("not_back"),
+    }
+}
+
 /// What lists the files and folders processes have open: named where a scan says what it read.
 pub const LISTS_OPEN: &str = "/proc";
 /// This system's name, and what says which programs it keeps running.

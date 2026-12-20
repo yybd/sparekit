@@ -283,6 +283,7 @@ fn without_a_trash_folder_android_items_are_kept() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "simulators are macOS's: see simulators_are_not_acted_on_where_the_system_has_none")]
 fn simulator_shut_down_goes_with_simctl_delete_and_one_with_apps_is_the_users_to_decide() {
     let fx = fx();
     device(&fx, "UDID-1", "iPhone Test", "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Shutdown", &[]);
@@ -311,6 +312,7 @@ fn simulator_shut_down_goes_with_simctl_delete_and_one_with_apps_is_the_users_to
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "simulators are macOS's: see simulators_are_not_acted_on_where_the_system_has_none")]
 fn simulator_running_or_booted_after_the_scan_is_kept() {
     let fx = fx();
     device(&fx, "UDID-B", "Booted One", "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Booted", &[]);
@@ -327,6 +329,7 @@ fn simulator_running_or_booted_after_the_scan_is_kept() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "simulators are macOS's: see simulators_are_not_acted_on_where_the_system_has_none")]
 fn runtime_is_kept_while_its_simulators_have_apps_or_run_and_removed_when_not() {
     let fx = fx();
     let rid = |v: &str| format!("com.apple.CoreSimulator.SimRuntime.iOS-{v}");
@@ -354,6 +357,7 @@ fn runtime_is_kept_while_its_simulators_have_apps_or_run_and_removed_when_not() 
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "simulators are macOS's: see simulators_are_not_acted_on_where_the_system_has_none")]
 fn runtime_used_recently_is_kept() {
     let mut fx = fx();
     fx.cfg.device_days = 7;
@@ -363,6 +367,25 @@ fn runtime_used_recently_is_kept() {
     let rt = fx.item(&r, "sim-runtime", "RT");
     assert_eq!(codes(&rt.holdings), ["recent"]);
     assert_eq!(rt.holdings[0].args["days"], "1");
+}
+
+/// Where the system carries out no `simctl` method, a simulator someone's `simctl` lists
+/// anyway is shown, under review, and `simctl` is never run to remove it.
+#[test]
+#[cfg(not(target_os = "macos"))]
+fn simulators_are_not_acted_on_where_the_system_has_none() {
+    let fx = fx();
+    device(&fx, "UDID-1", "iPhone Test", "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Shutdown", &[]);
+    runtime(&fx, "RT", "com.apple.CoreSimulator.SimRuntime.iOS-26-0", "26.0", true, None);
+    let r = fx.scan();
+    for (kind, id) in [("sim-device", "UDID-1"), ("sim-runtime", "RT")] {
+        let it = fx.item(&r, kind, id);
+        assert_eq!((it.removable, it.outcome.as_str()), (false, "review"), "{:?}", it.holdings);
+        assert_eq!(codes(&it.holdings), ["not_here"]);
+        let rep = remove(&fx.cfg, std::slice::from_ref(&it.id), false, "test").unwrap();
+        assert_eq!(rep.results[0].outcome, "refused");
+    }
+    assert!(!fx.calls().contains("delete"), "{}", fx.calls());
 }
 
 #[test]

@@ -138,7 +138,7 @@ pub fn removed(cfg: &Config) -> Result<Vec<Removed>, String> {
             restorable: false,
             why_not: None,
         };
-        r.why_not = why_not(&r);
+        r.why_not = not_here(cfg, &r).or_else(|| why_not(&r));
         r.partly = missing_copy(&r);
         r.restorable = r.why_not.is_none();
         out.push(r);
@@ -155,6 +155,27 @@ fn missing_copy(r: &Removed) -> Option<String> {
     }
     let (have, had) = (crate::saved::count_files(saved) as u64, r.saved_files?);
     (have < had).then(|| format!("only {have} of the {had} git-ignored files copied to {} are still there", tilde(saved)))
+}
+
+/// The method a removal of this kind was carried out by.
+fn method_of(kind: &str) -> crate::model::Method {
+    use crate::model::Method;
+    match kind {
+        "worktree" => Method::Worktree,
+        "sim-device" => Method::SimctlDelete,
+        "sim-runtime" => Method::SimctlRuntimeDelete,
+        "rust-toolchain" => Method::RustupUninstall,
+        _ => Method::Trash,
+    }
+}
+
+/// Why this system can't bring it back, if it can't: its gates, or what it carries out.
+/// What no system brings back is said by `why_not`, in the words of the tool that removed it.
+fn not_here(cfg: &Config, r: &Removed) -> Option<String> {
+    match cfg.can_back(&r.kind, method_of(&r.kind)) {
+        crate::platform::Can::No("not_back") | crate::platform::Can::Yes => None,
+        crate::platform::Can::No(_) => Some(format!("sparekit doesn't bring back this kind on {}", crate::platform::OS)),
+    }
 }
 
 fn why_not(r: &Removed) -> Option<String> {
@@ -216,6 +237,12 @@ pub fn restore(cfg: &Config, ids: &[String], via: &str) -> Result<Vec<RestoreRes
             continue;
         };
         res.path = r.path.clone();
+        // Bringing back is a method too: asked of this system before anything else.
+        if let Some(w) = not_here(cfg, r) {
+            res.reason = Some(w);
+            out.push(res);
+            continue;
+        }
         // Check again now: the list above may be a moment old.
         if let Some(w) = why_not(r) {
             res.reason = Some(w);

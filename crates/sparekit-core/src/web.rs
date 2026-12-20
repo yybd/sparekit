@@ -407,8 +407,9 @@ fn handle(
                 // Set on a machine with no trash: what is removed waits in sparekit's own
                 // folder this many days, and is then deleted.
                 "own_trash_days": bin.1.then_some(cfg.hold_days),
-                // What this system is called and asks with, for the texts that name them.
-                "system": {"os": crate::platform::OS, "lists_open": crate::platform::LISTS_OPEN, "services": crate::platform::LISTS_SERVICES},
+                // What this system is called and asks with, for the texts that name them, and
+                // the kinds this machine has no source for, which the page doesn't name.
+                "system": {"os": crate::platform::OS, "lists_open": crate::platform::LISTS_OPEN, "services": crate::platform::LISTS_SERVICES, "no_source": cfg.no_source()},
                 "agents": crate::interfaces::mcp::links(&home(), &mcp_server()),
                 // Whether this page can ask for removals, and where its last request stands.
                 "can_act": doer.key.is_some(),
@@ -625,6 +626,10 @@ mod tests {
         assert_eq!(key_of(&p), "");
         let v: Value = serde_json::from_str(&http(&p, "GET", "/api/state", &[], "").1).unwrap();
         assert_eq!(v["can_act"], false);
+        // The kinds this machine has no source for, which the page leaves out: a made-up
+        // machine with no Xcode and no simulators has none of theirs.
+        let none: Vec<&str> = v["system"]["no_source"].as_array().unwrap().iter().map(|k| k.as_str().unwrap()).collect();
+        assert!(none.contains(&"sim-device") && none.contains(&"xcode-derived"), "{none:?}");
         let body = r#"{"verb":"remove","ids":["1a2b3c4"]}"#;
         assert_eq!(http(&p, "POST", "/api/act", &[("X-Sparekit-Key", "")], body).0, 403);
     }

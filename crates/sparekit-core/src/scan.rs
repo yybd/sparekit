@@ -521,7 +521,7 @@ mod reach_tests {
     /// A folder whose removal would take something kept inside it with it is kept too.
     #[test]
     fn a_folder_with_a_kept_resource_inside_is_kept() {
-        let cfg = Config::isolated("/nonexistent".into());
+        let cfg = Config::isolated("/nonexistent".into()).holding_in("/nonexistent/held");
         let open = Ok(vec![]);
         let mut items = vec![item("/w/a", &[]), item("/w/a/b", &["kept_by_you"]), item("/w/c", &[]), item("/w/c/d", &[])];
         for it in items.iter_mut() {

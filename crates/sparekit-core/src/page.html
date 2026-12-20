@@ -1078,6 +1078,8 @@ const KINDS_OF = {
   vm: ["vm"],
   procs: ["proc-dev", "proc-mcp", "proc-shell", "proc-emulator", "proc-simulator", "proc-session"],
 };
+// The kinds of a tab this machine has a source for: one it has none for isn't named.
+const kindsHere = k => KINDS_OF[k].filter(x => !((data.system || {}).no_source || []).includes(x));
 // The thresholds that decide for each of them; some decide for several.
 const RULES_OF = {
   wt: ["recent_days", "save_limit_mb"],
@@ -1117,14 +1119,14 @@ function renderRules(r) {
   const switches = inApp && Array.isArray(data.kinds_off);
   // On a machine with no trash the tables below still say the Trash: say once what it is here.
   const noTrash = data.own_trash_days ? [el("p", { class: "sub" }, t("hw_held_note", { days: data.own_trash_days }))] : [];
-  $("how").replaceChildren(...noTrash, ...TABS.map(k => {
+  $("how").replaceChildren(...noTrash, ...TABS.filter(k => kindsHere(k).length).map(k => {
     const d = el("details", { class: "rule" }, el("summary", { "data-k": "how:" + k }, t("tab_" + k)));
     d.open = opened.has("how:" + k);
     d.ontoggle = () => d.open ? opened.add("how:" + k) : opened.delete("how:" + k);
     d.append(el("div", {},
       el("div", { class: "tablewrap" }, el("table", {},
         el("thead", {}, el("tr", {}, [...(switches ? ["hwOn"] : []), "hwKind", "hwWhen", "hwHow", "hwBack"].map(h => el("th", {}, t(h))))),
-        el("tbody", {}, KINDS_OF[k].map(x => el("tr", {}, ...(switches ? [el("td", {}, kindSwitch(x, off))] : []), el("td", {}, t("kind_" + x)), T[lang]["hw_" + x].map(s => el("td", {}, rich(fill(s, nums))))))))),
+        el("tbody", {}, kindsHere(k).map(x => el("tr", {}, ...(switches ? [el("td", {}, kindSwitch(x, off))] : []), el("td", {}, t("kind_" + x)), T[lang]["hw_" + x].map(s => el("td", {}, rich(fill(s, nums))))))))),
       el("h3", {}, t("hwAlways")), el("ul", { class: "plain" }, T[lang]["hwa_" + k].map(x => el("li", {}, rich(x)))),
       el("h3", {}, t("looked")), el("ul", { class: "plain" }, src[k](r).map(x => el("li", {}, x)))));
     return d;

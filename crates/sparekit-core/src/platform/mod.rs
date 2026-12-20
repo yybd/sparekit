@@ -27,6 +27,7 @@
 //! | A path's one form; is a path inside a folder | `one_form`, `inside` |
 //! | Where sparekit keeps its files | `state_dir` |
 //! | Where this system keeps things: a path with `{app}`, `{caches}` or `{data}`; and the places only it has | `place`, `places`, `temp`, `trashed`, `untrashed` |
+//! | Can this system carry out a method here, and bring back what it did | `can`, `can_back` |
 //! | May sparekit remove, stop and bring back here, or only look | `can_change`, `OS`, `LISTS_OPEN`, `LISTS_SERVICES`, `ONLY_KINDS`, `SYSTEM_PROGRAMS`, `APP_FOLDERS` |
 //! | Ask the person; show a folder, open a link, give a text to paste | `has_alert`, `alert`, `show`, `open`, `copy` |
 //! | A value of a property list; local snapshots | `plist`, `local_snapshots` |
@@ -51,6 +52,14 @@ pub(crate) mod procfs;
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::*;
+
+/// Whether this system can carry out a method, or bring back what one did. A method it
+/// can't is said with the code of the words that say why, and what it would act on stays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Can {
+    Yes,
+    No(&'static str),
+}
 
 /// The places only this system has, or has somewhere of its own. What every system keeps
 /// under the same name in the home folder is written where it is used.
@@ -209,3 +218,34 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod can_tests {
+    use super::{can, can_back, Can};
+    use crate::model::Method;
+
+    /// Every method has an answer on this system, of both questions (the compiler holds the
+    /// rest: each system's `match` names every method). What every system has carries out
+    /// here; a `No` is said with words a person reads.
+    #[test]
+    fn every_method_has_an_answer_on_every_system() {
+        for m in Method::ALL {
+            for answer in [can(m), can_back(m)] {
+                if let Can::No(why) = answer {
+                    assert!(["not_here", "not_back"].contains(&why), "{m:?}: {why}");
+                }
+            }
+        }
+        for m in [Method::None, Method::Trash, Method::RustupUninstall, Method::Terminate, Method::Worktree] {
+            assert_eq!(can(m), Can::Yes, "{m:?}");
+        }
+        for m in [Method::Trash, Method::Worktree] {
+            assert_eq!(can_back(m), Can::Yes, "{m:?}");
+        }
+        for m in [Method::SimctlDelete, Method::SimctlRuntimeDelete, Method::RustupUninstall, Method::Terminate] {
+            assert_eq!(can_back(m), Can::No("not_back"), "{m:?}");
+        }
+        assert!(crate::items::fact_en(&crate::model::Fact::new("not_here", &[])).contains("this system"));
+    }
+}
+
