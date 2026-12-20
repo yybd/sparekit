@@ -103,6 +103,10 @@ pub fn memory(pid: i32) -> Mem {
     procfs::memory(Path::new(PROC), pid)
 }
 
+pub fn memory_of_all() -> Option<Vec<super::Share>> {
+    procfs::memory_of_all(Path::new(PROC))
+}
+
 pub fn memory_now() -> Option<Memory> {
     let mut m = procfs::memory_now(Path::new(PROC))?;
     let names: Vec<String> = processes().unwrap_or_default().into_iter().map(|p| p.name).collect();

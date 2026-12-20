@@ -430,6 +430,12 @@ fn handle(
             ask_scan(status, tx);
             respond(&mut s, "202 Accepted", "application/json", "{}")
         }
+        // Which programs hold each part of the memory, when the person opens one. It reads
+        // every process, so it needs the header too: no other page can make it run.
+        ("GET", "/api/memory") if marked => {
+            let body = json!({ "now": now_secs(), "holders": crate::memory::holders() });
+            respond(&mut s, "200 OK", "application/json", body.to_string())
+        }
         // Shows it in Finder, and nothing else: emptying it is the person's to do.
         ("POST", "/api/open-trash") if marked => {
             crate::platform::show(&bin(&doer.cfg.current()).0);
@@ -620,6 +626,17 @@ mod tests {
         assert_eq!(v["can_act"], false);
         let body = r#"{"verb":"remove","ids":["1a2b3c4"]}"#;
         assert_eq!(http(&p, "POST", "/api/act", &[("X-Sparekit-Key", "")], body).0, 403);
+    }
+
+    #[test]
+    fn who_holds_the_memory_is_read_only_for_the_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = page(dir.path());
+        assert_eq!(http(&p, "GET", "/api/memory", &[], "").0, 404, "another page can't make it read every process");
+        let (code, body) = http(&p, "GET", "/api/memory", &[("X-Sparekit", "1")], "");
+        assert_eq!(code, 200);
+        let v: Value = serde_json::from_str(&body).unwrap();
+        assert!(v["holders"]["ram"].as_array().is_some_and(|r| !r.is_empty()), "{v}");
     }
 
     #[test]

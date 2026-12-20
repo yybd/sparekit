@@ -289,6 +289,19 @@ pub fn memory(root: &Path, pid: i32) -> Mem {
         .unwrap_or_default()
 }
 
+/// Every process's share of the memory: its RAM and its swap. Kernel threads hold none of
+/// their own, and a process that ended meanwhile is left out.
+pub fn memory_of_all(root: &Path) -> Option<Vec<super::Share>> {
+    let v: Vec<super::Share> = pids(root)
+        .ok()?
+        .into_iter()
+        .map(|pid| (pid, memory(root, pid)))
+        .filter(|(_, m)| m.ram + m.swapped > 0)
+        .map(|(pid, m)| super::Share { pid, ram: m.ram, compressed: None, swap: Some(m.swapped) })
+        .collect();
+    (!v.is_empty()).then_some(v)
+}
+
 /// The machine's memory now. None when the kernel's count can't be read.
 pub fn memory_now(root: &Path) -> Option<Memory> {
     let s = text(root.join("meminfo"))?;
@@ -480,6 +493,9 @@ mod tests {
         assert_eq!(memory(t.path(), 20), Mem { ram: 4096 * 1024, swapped: 1024 * 1024 });
         assert_eq!(memory(t.path(), 10), Mem { ram: 2048 * 1024, swapped: 512 * 1024 }, "from status, when the rollup can't be read");
         assert_eq!(memory(t.path(), 30), Mem::default());
+        let mut all: Vec<(i32, u64, Option<u64>)> = memory_of_all(t.path()).unwrap().into_iter().map(|s| (s.pid, s.ram, s.swap)).collect();
+        all.sort();
+        assert_eq!(all, [(10, 2048 * 1024, Some(512 * 1024)), (20, 4096 * 1024, Some(1024 * 1024))], "one that holds nothing is left out");
         let m = memory_now(t.path()).unwrap();
         assert_eq!((m.total_bytes, m.free_bytes, m.cached_bytes, m.used_bytes), (8000 * 1024, 1000 * 1024, 2000 * 1024, 5000 * 1024));
         assert_eq!((m.swap_used_bytes, m.wired_bytes), (1000 * 1024, 50 * 1024));

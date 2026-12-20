@@ -21,7 +21,7 @@
 //! | Free and full size of a volume | `disk_bytes` |
 //! | Every process; the files and folders they hold; who listens; what the system itself keeps running | `processes`, `open_files`, `sockets`, `services` |
 //! | Is a process there; ask it to end; its memory | `pid_alive`, `ask_to_end`, `memory` |
-//! | The machine's memory | `memory_now` |
+//! | The machine's memory; every process's share of it, in one look | `memory_now`, `memory_of_all` |
 //! | This user, this computer, this system's version | `uid`, `ADMIN`, `computer`, `os_version` |
 //! | A link; a file only its owner reads; a path from bytes | `symlink`, `private`, `only_mine`, `path_of` |
 //! | A path's one form; is a path inside a folder | `one_form`, `inside` |
@@ -143,6 +143,19 @@ pub struct Mem {
     pub swapped: u64,
 }
 
+/// One process's share of the machine's memory, as the system tells it for every process at
+/// once: what it holds in RAM, and the rest of its own memory, where the system says it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Share {
+    pub pid: i32,
+    pub ram: u64,
+    /// macOS: what of its memory is compressed. macOS says it per process for what is still in
+    /// RAM and what went on to the swap together, so this is both. None where it isn't told.
+    pub compressed: Option<u64>,
+    /// Linux: what of its memory is in swap. None where it isn't told apart.
+    pub swap: Option<u64>,
+}
+
 impl std::ops::Add for Mem {
     type Output = Mem;
     fn add(self, o: Mem) -> Mem {
@@ -164,7 +177,7 @@ mod tests {
     #[test]
     fn the_system_is_asked_from_one_place() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let programs = ["ps", "lsof", "plutil", "tmutil", "sw_vers", "launchctl", "sqlite3", "osascript", "open", "/usr/bin/osascript", "/usr/bin/open"];
+        let programs = ["ps", "top", "lsof", "plutil", "tmutil", "sw_vers", "launchctl", "sqlite3", "osascript", "open", "/usr/bin/osascript", "/usr/bin/open"];
         let calls = ["libc::", "std::os::unix", "std::os::windows", "cfg(target_os", "cfg(unix", "cfg(windows", "cfg(not(target_os", "cfg!(target_os", "\"Library/", "\".Trash\"", "\"/private/"];
         let mut files = vec![];
         let mut dirs = vec![src.clone()];

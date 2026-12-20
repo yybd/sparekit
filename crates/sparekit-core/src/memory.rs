@@ -1,7 +1,9 @@
 //! The machine's memory right now, read from the kernel. Cheap enough to ask for every
 //! time the page refreshes, and it changes nothing.
 
+use crate::platform::Share;
 use serde::Serialize;
+use std::collections::HashMap;
 
 /// Where the memory is, split the way Activity Monitor splits it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -62,6 +64,98 @@ pub fn memory_now() -> Option<Memory> {
     crate::platform::memory_now()
 }
 
+/// One program's share of the memory, for the lists under the parts of the bar: all its
+/// processes added up. A program is the app it runs from, when it runs from one (an app's
+/// helpers are the app), else its file's name.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Holder {
+    pub name: String,
+    pub processes: u32,
+    /// Its processes, so the page can point to one the scan offers to stop.
+    pub pids: Vec<i32>,
+    /// What it holds in RAM now, compressed memory not included.
+    pub ram_bytes: u64,
+    /// macOS: what of its memory is compressed, in RAM or gone on to the swap together.
+    pub compressed_bytes: Option<u64>,
+    /// Linux: what of its memory is in swap.
+    pub swap_bytes: Option<u64>,
+    /// Set when it is a virtual machine: `apple`, `parallels` or `qemu`.
+    pub vm: Option<String>,
+}
+
+/// The largest holders of each part, from one look at every process. Asked for when the
+/// person opens a part, not at every refresh. It changes nothing.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Holders {
+    pub ram: Vec<Holder>,
+    /// Empty where the system doesn't say it per process.
+    pub compressed: Vec<Holder>,
+    /// Empty where the system doesn't say it apart from what is compressed (macOS).
+    pub swap: Vec<Holder>,
+    /// How many processes were read.
+    pub processes: usize,
+}
+
+/// How many holders each list keeps.
+pub const HOLDERS: usize = 10;
+
+/// None when the system couldn't be asked.
+pub fn holders() -> Option<Holders> {
+    let shares = crate::platform::memory_of_all()?;
+    let names: HashMap<i32, String> = crate::platform::processes().ok()?.into_iter().map(|p| (p.pid, p.name)).collect();
+    Some(group(&shares, &names, HOLDERS))
+}
+
+/// Adds up each program's processes, and keeps the `n` largest of each part. A process that
+/// `ps` doesn't name (it ended between the two looks) is left out.
+pub(crate) fn group(shares: &[Share], names: &HashMap<i32, String>, n: usize) -> Holders {
+    let mut by: Vec<Holder> = Vec::new();
+    let mut read = 0;
+    for s in shares {
+        let Some(path) = names.get(&s.pid) else { continue };
+        let name = program_name(path);
+        if name.is_empty() {
+            continue;
+        }
+        read += 1;
+        let i = by.iter().position(|h| h.name == name).unwrap_or_else(|| {
+            by.push(Holder { vm: vms(crate::util::program_path(path)).into_iter().next(), name, ..Default::default() });
+            by.len() - 1
+        });
+        let h = &mut by[i];
+        h.processes += 1;
+        h.pids.push(s.pid);
+        h.ram_bytes += s.ram;
+        let add = |a: Option<u64>, b: Option<u64>| b.map(|b| a.unwrap_or(0) + b).or(a);
+        h.compressed_bytes = add(h.compressed_bytes, s.compressed);
+        h.swap_bytes = add(h.swap_bytes, s.swap);
+    }
+    let largest = |key: fn(&Holder) -> u64| {
+        let mut v: Vec<Holder> = by.iter().filter(|h| key(h) > 0).cloned().collect();
+        v.sort_by(|a, b| key(b).cmp(&key(a)).then_with(|| a.name.cmp(&b.name)));
+        v.truncate(n);
+        v
+    };
+    Holders {
+        ram: largest(|h| h.ram_bytes),
+        compressed: largest(|h| h.compressed_bytes.unwrap_or(0)),
+        swap: largest(|h| h.swap_bytes.unwrap_or(0)),
+        processes: read,
+    }
+}
+
+/// The name a person knows a program by: the outermost app it runs from, else its file's
+/// name. Only the program is taken of what a process calls itself (`program_path`), never
+/// its arguments.
+pub(crate) fn program_name(comm: &str) -> String {
+    let path = crate::util::program_path(comm);
+    let name = match path.find(".app/") {
+        Some(i) => path[..i].rsplit('/').next().unwrap_or(""),
+        None => path.trim_end_matches(".app").rsplit('/').next().unwrap_or(""),
+    };
+    name.to_string()
+}
+
 /// Which kinds of virtual machine run, from the programs' paths, each once.
 pub(crate) fn vms(programs: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -108,6 +202,42 @@ mod tests {
                   /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine\n\
                   /usr/bin/qemu-img\n/Applications/Parallels Desktop.app/Contents/MacOS/prl_vm_app\n";
         assert_eq!(vms(ps), ["apple", "qemu", "parallels"]);
+    }
+
+    #[test]
+    fn an_apps_helpers_count_as_the_app() {
+        assert_eq!(program_name("/Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)"), "Claude");
+        assert_eq!(program_name("/usr/local/bin/node"), "node");
+        assert_eq!(program_name("node --secret=x"), "node", "never its arguments");
+        assert_eq!(program_name("/System/Library/CoreServices/Finder.app"), "Finder");
+    }
+
+    #[test]
+    fn each_part_lists_its_largest_programs() {
+        let names: HashMap<i32, String> = [
+            (1, "/Applications/Claude.app/Contents/MacOS/Claude"),
+            (2, "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper"),
+            (3, "/x/Virtualization.framework/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine"),
+            (4, "/usr/bin/tiny"),
+        ]
+        .into_iter()
+        .map(|(p, n)| (p, n.to_string()))
+        .collect();
+        let s = |pid, ram, c| Share { pid, ram, compressed: Some(c), swap: None };
+        let h = group(&[s(1, 300, 10), s(2, 200, 50), s(3, 400, 500), s(4, 1, 0), s(9, 999, 999)], &names, 2);
+        assert_eq!(h.processes, 4, "pid 9 has no name: it ended");
+        let names = |v: &[Holder]| v.iter().map(|h| (h.name.clone(), h.ram_bytes, h.compressed_bytes, h.processes)).collect::<Vec<_>>();
+        assert_eq!(names(&h.ram), [("Claude".into(), 500, Some(60), 2), ("com.apple.Virtualization.VirtualMachine".into(), 400, Some(500), 1)]);
+        assert_eq!(h.compressed[0].vm.as_deref(), Some("apple"));
+        assert_eq!(h.ram[0].pids, [1, 2]);
+        assert_eq!(h.compressed.len(), 2, "tiny has nothing compressed");
+        assert!(h.swap.is_empty(), "macOS doesn't tell swap apart");
+    }
+
+    #[test]
+    fn this_machine_names_its_holders() {
+        let h = holders().unwrap();
+        assert!(h.processes > 20 && !h.ram.is_empty());
     }
 
     #[test]

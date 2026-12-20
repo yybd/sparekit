@@ -1,8 +1,8 @@
-//! macOS: what only it answers this way. Its programs (`ps`, `lsof`, `launchctl`, `plutil`,
+//! macOS: what only it answers this way. Its programs (`ps`, `top`, `lsof`, `launchctl`, `plutil`,
 //! `tmutil`, `sw_vers`, `osascript`, `open`), and its calls for the disk, this computer and
 //! memory. What a folder holds, in bulk, is in `macos_files`.
 
-use super::{Mem, Open, Process, Socket};
+use super::{Mem, Open, Process, Share, Socket};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -202,19 +202,92 @@ pub fn computer() -> Option<[u8; 16]> {
 }
 
 /// One process's memory. Zero when it can't be read.
+///
+/// Its footprint is its own memory, wherever it is now; `top` says how much of that is
+/// compressed (in RAM or gone on to the swap: macOS doesn't split it per process), and the
+/// rest is what ending it gives back as RAM. When `top` doesn't answer, the resident size is
+/// the RAM (it counts pages shared with other programs too, so it is at most this), and what
+/// is compressed isn't known.
 pub fn memory(pid: i32) -> Mem {
     // SAFETY: the struct is plain numbers, and the call fills it or fails.
-    unsafe {
+    let r = unsafe {
         let mut r: libc::rusage_info_v2 = std::mem::zeroed();
         let ok = libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, (&mut r as *mut libc::rusage_info_v2).cast());
         if ok != 0 {
             return Mem::default();
         }
-        // The resident size counts pages shared with other programs too: the RAM given back
-        // is at most this.
-        let ram = r.ri_resident_size;
-        Mem { ram, swapped: r.ri_phys_footprint.saturating_sub(ram) }
+        r
+    };
+    match compressed_now().get(&pid) {
+        Some(&c) => Mem { ram: r.ri_phys_footprint.saturating_sub(c), swapped: c },
+        None => Mem { ram: r.ri_resident_size, swapped: 0 },
     }
+}
+
+/// How long `top` may take. It answers in well under a second.
+const TOP_LIMIT: Duration = Duration::from_secs(5);
+
+/// Every process's footprint and compressed memory, by pid, from one `top`. It reads every
+/// user's processes, as `proc_pid_rusage` can't. None when it didn't answer.
+fn top() -> Option<HashMap<i32, (u64, u64)>> {
+    let mut c = Command::new("top");
+    c.args(["-l", "1", "-stats", "pid,mem,cmprs"]).env("LC_ALL", "C");
+    let out = crate::util::output_within(&mut c, TOP_LIMIT)?;
+    let v = parse_top(&out);
+    (!v.is_empty()).then_some(v)
+}
+
+/// The lines under `top`'s `PID MEM CMPRS` heading.
+fn parse_top(out: &str) -> HashMap<i32, (u64, u64)> {
+    out.lines()
+        .skip_while(|l| !l.trim_start().starts_with("PID"))
+        .skip(1)
+        .filter_map(|l| {
+            let mut w = l.split_whitespace();
+            Some((w.next()?.parse().ok()?, (top_bytes(w.next()?)?, top_bytes(w.next()?)?)))
+        })
+        .collect()
+}
+
+/// `top`'s sizes: `0B`, `1088K`, `2062M`, `1.5G`, with a `+` or `-` after when it changed.
+fn top_bytes(s: &str) -> Option<u64> {
+    let s = s.trim_end_matches(['+', '-']);
+    let unit = s.chars().last()?;
+    let n: f64 = s[..s.len() - unit.len_utf8()].parse().ok()?;
+    let k = match unit {
+        'B' => 1.0,
+        'K' => 1024.0,
+        'M' => 1024.0 * 1024.0,
+        'G' => 1024.0 * 1024.0 * 1024.0,
+        'T' => 1024.0 * 1024.0 * 1024.0 * 1024.0,
+        _ => return None,
+    };
+    Some((n * k) as u64)
+}
+
+/// What is compressed of each process, from a `top` of the last few seconds: a scan asks for
+/// many processes one by one, and one look answers them all.
+fn compressed_now() -> std::sync::Arc<HashMap<i32, u64>> {
+    use std::sync::{Arc, Mutex};
+    type Look = (std::time::Instant, Arc<HashMap<i32, u64>>);
+    static LAST: Mutex<Option<Look>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, m)) = last.as_ref().filter(|(at, _)| at.elapsed() < Duration::from_secs(10)) {
+        return m.clone();
+    }
+    let m: Arc<HashMap<i32, u64>> = Arc::new(top().unwrap_or_default().into_iter().map(|(p, (_, c))| (p, c)).collect());
+    *last = Some((std::time::Instant::now(), m.clone()));
+    m
+}
+
+/// Every process's share of the memory, in one look. None when `top` didn't answer.
+pub fn memory_of_all() -> Option<Vec<Share>> {
+    Some(
+        top()?
+            .into_iter()
+            .map(|(pid, (footprint, c))| Share { pid, ram: footprint.saturating_sub(c), compressed: Some(c), swap: None })
+            .collect(),
+    )
 }
 
 /// Everything sparekit does is tried here: it removes, stops and brings back.
@@ -398,6 +471,24 @@ mod tests {
         assert_eq!((x.name.as_str(), x.command.as_str()), ("/a b/node", "/a b/node x.js --y"));
         assert!(parse_ps(&l.replace("Ss", "Z "), &names).unwrap().ended);
         assert_eq!(parse_tcp("p7\nf3\nn*:80\nTST=LISTEN\nTQR=0\nf4\nna->b\nTST=ESTABLISHED\n").len(), 2);
+    }
+
+    #[test]
+    fn reading_what_top_prints() {
+        let out = "Processes: 3 total\nPhysMem: 21G used (2339M wired, 3398M compressor), 2116M unused.\n\n\
+                   PID    MEM   CMPRS\n1158   2062M 431M \n86132  1088K 0B   \n7      1.5G+ 12M- \n9      N/A   0B   \n";
+        let m = parse_top(out);
+        assert_eq!(m.get(&1158), Some(&(2062 << 20, 431 << 20)));
+        assert_eq!(m.get(&86132), Some(&(1088 << 10, 0)));
+        assert_eq!(m.get(&7), Some(&(3 << 29, 12 << 20)));
+        assert_eq!(m.len(), 3, "a size top couldn't read is left out: {m:?}");
+    }
+
+    #[test]
+    fn top_answers_for_every_user() {
+        let all = memory_of_all().unwrap();
+        assert!(all.len() > 20);
+        assert!(all.iter().any(|s| s.pid == std::process::id() as i32 && s.ram > 0));
     }
 
     #[test]

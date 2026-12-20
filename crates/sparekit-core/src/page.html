@@ -139,6 +139,23 @@
 
   /* Right under the bar. */
   .ram { margin: -28px 0 40px; }
+  /* The parts of the memory: the bar's own colours, each a button that lists who holds it. */
+  .m-apps { background: var(--bar); }
+  .m-comp { background: repeating-linear-gradient(135deg, var(--bar) 0 2px, var(--tint) 2px 4px); }
+  .m-wired { background: var(--muted); }
+  .m-swap { background: repeating-linear-gradient(135deg, var(--muted) 0 2px, var(--tint) 2px 4px); border-inline-start: 2px solid var(--bg); }
+  .m-swap:not([style*="width: 0"]) { min-width: 4px; }
+  .ramparts { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+  .part { display: inline-flex; align-items: baseline; gap: 7px; }
+  .part .sw { display: inline-block; width: 9px; height: 9px; }
+  .part .sw.m-avail { box-shadow: inset 0 0 0 1px var(--bar); }
+  .part .k { color: var(--muted); }
+  .part:hover .k, .part[aria-expanded=true] .k { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+  .ramnotes { margin-top: 6px; }
+  .ramwho { margin: -22px 0 40px; border-top: 1px solid var(--ink); padding-top: 12px; }
+  .ramwho h3 { margin-top: 0; }
+  .ramwho > p.sub { max-width: 640px; margin-bottom: 8px; }
+  .ramwho td.num, .ramwho th.num { text-align: end; }
   .warning { color: var(--warn); } .critical { color: var(--bad); }
 
   .cmd { display: flex; gap: 18px; align-items: baseline; border: solid var(--line); border-width: 1px 0; padding: 12px 0; margin: 12px 0 0; }
@@ -256,9 +273,10 @@
       <div><span class="v" id="memCan">–</span><span class="k" id="memCanK"></span></div>
       <div id="ramHead"><span data-t="ramFree"></span> <b class="num" id="ramFree">–</b> <span class="sub" id="ramTotal"></span></div>
     </div>
-    <div class="meter" id="ramMeter" aria-hidden="true"><span class="m-safe" id="mMemCan"></span><span class="m-used" id="mMemKeep"></span></div>
-    <p class="sub ram" id="ramLine"></p>
+    <div class="meter" id="ramMeter" aria-hidden="true"><span class="m-safe" id="mMemCan"></span><span class="m-apps" id="mMemApps"></span><span class="m-comp" id="mMemComp"></span><span class="m-wired" id="mMemWired"></span><span class="m-avail" id="mMemAvail"></span><span class="m-swap" id="mMemSwap"></span></div>
+    <div class="ram" id="ramLine"></div>
     <p class="sub ram" id="ramWired" hidden></p>
+    <div class="ramwho" id="ramWho" hidden></div>
     <section>
       <h2 data-t="canStop"></h2>
       <p class="sub" data-t="canStopText"></p>
@@ -871,6 +889,12 @@ function showFree() {
 
 // Measured at each refresh, not at the scan. What macOS keeps only as a file cache counts
 // as available: it gives that up as soon as a program needs it.
+// The part of the memory whose holders are shown, and what was last read of them. They are
+// read when a part is opened, not at every refresh: it means a look at every process.
+const PARTS = ["apps", "comp", "wired", "avail", "swap"];
+let ramPart = null, who = null, whoAt = 0, whoBusy = false, whoFailed = false;
+const listed = k => ["apps", "comp", "swap"].includes(k);
+
 function showMemory(m) {
   // What stopping gives back is what they hold in RAM; the rest of theirs only shrinks the
   // compressor and the swap, and is said apart.
@@ -880,29 +904,106 @@ function showMemory(m) {
   $("pressure").hidden = !m || !["warning", "critical"].includes(m.pressure);
   for (const k of ["ramHead", "ramMeter", "ramLine"]) $(k).hidden = !m;
   $("ramWired").hidden = !m || !(m.vms || []).length;
-  if (!m) return;
+  if (!m) { $("ramWho").hidden = true; return; }
   // Virtual machines hold their memory where no program can give it up: said apart, with
   // where to close them, since stopping programs here won't free it.
   if ((m.vms || []).length) $("ramWired").textContent = t("ramWired", { size: mem(m.wired_bytes), vms: m.vms.map(v => t("vm_" + v)).join(", ") });
   const free = m.free_bytes + m.cached_bytes;
+  // Programs' own memory is what is in use less what the system holds and what is compressed.
+  const size = { apps: Math.max(0, m.used_bytes - m.wired_bytes - m.compressed_bytes), comp: m.compressed_bytes, wired: m.wired_bytes, avail: free, swap: m.swap_used_bytes };
   $("ramFree").textContent = mem(free);
   $("ramTotal").textContent = t("diskOf", { size: mem(m.total_bytes) });
-  $("ramLine").replaceChildren(...[
+  const part = k => {
+    const b = el("button", { class: "part", "aria-expanded": String(ramPart === k), "aria-controls": "ramWho", "data-k": "ram:" + k },
+      el("i", { class: "sw m-" + k }), el("span", { class: "k" }, t("part_" + k)), el("b", { class: "num" }, mem(size[k])));
+    b.onclick = () => openPart(k);
+    return b;
+  };
+  const notes = [
     swapped ? t("memIncl", { size: mem(swapped) }) : "",
-    t("ramUsed") + " " + mem(m.used_bytes),
-    t("ramComp") + " " + mem(m.compressed_bytes),
-    t("ramSwap") + " " + mem(m.swap_used_bytes),
     m.pressure ? el("span", { class: m.pressure }, t("ramPressure") + ": " + t("ram_" + m.pressure)) : "",
-  ].filter(Boolean).flatMap((x, i) => i ? [" · ", x] : [x]));
+  ].filter(Boolean).flatMap((x, i) => i ? [" · ", x] : [x]);
+  $("ramLine").replaceChildren(el("div", { class: "ramparts" }, PARTS.map(part)), notes.length ? el("p", { class: "sub ramnotes" }, notes) : null);
   const link = el("button", { class: "link" }, t("view_mem"));
   link.onclick = () => go("mem");
   $("pressure").replaceChildren(t("ramHigh", { free: mem(free) }), " ", link);
-  // What a program holds may be in RAM, compressed or on disk: the bar is all three together.
+  // What a program holds may be in RAM, compressed or on disk: the bar is all of the RAM and
+  // the swap after it. What stopping would give back is part of programs' own.
   const all = m.total_bytes + m.swap_used_bytes, pct = n => Math.max(0, Math.min(100, 100 * n / all)) + "%";
-  const held = Math.max(0, all - free), part = Math.min(frees, held);
-  $("mMemCan").style.width = pct(part);
-  $("mMemCan").classList.toggle("some", part > 0);
-  $("mMemKeep").style.width = pct(held - part);
+  const back = Math.min(frees, size.apps);
+  $("mMemCan").style.width = pct(back);
+  $("mMemCan").classList.toggle("some", back > 0);
+  $("mMemApps").style.width = pct(size.apps - back);
+  $("mMemComp").style.width = pct(size.comp);
+  $("mMemWired").style.width = pct(size.wired);
+  $("mMemAvail").style.width = pct(Math.max(0, m.total_bytes - size.apps - size.comp - size.wired));
+  $("mMemSwap").style.width = pct(size.swap);
+  if (ramPart && listed(ramPart) && !whoBusy && Date.now() - whoAt > 30000) readWho();
+  drawWho();
+}
+
+function openPart(k) {
+  ramPart = ramPart === k ? null : k;
+  showMemory(data.memory);
+}
+
+async function readWho() {
+  whoBusy = true;
+  drawWho();
+  try {
+    const res = await fetch("/api/memory", { cache: "no-store", headers: { "X-Sparekit": "1" } });
+    who = (await res.json()).holders;
+    whoFailed = !who;
+  } catch (e) {
+    whoFailed = true;
+  }
+  whoAt = Date.now();
+  whoBusy = false;
+  drawWho();
+}
+
+// Opens the item the scan offers to stop, in the list below.
+function reveal(id) {
+  open.add(id);
+  render();
+  const e = document.querySelector('[data-k="o:' + CSS.escape(id) + '"]');
+  if (e) { e.scrollIntoView({ block: "center" }); e.focus(); }
+}
+
+function drawWho() {
+  const box = $("ramWho"), k = ramPart;
+  box.hidden = !k || !data.memory;
+  if (box.hidden) return;
+  // macOS says per program what is compressed, with what went on to the swap in it; Linux
+  // says what is in swap, and nothing of what is compressed.
+  const mac = data.system.os === "macOS", os = data.system.os;
+  const text = { apps: "who_apps", comp: mac ? "who_comp" : "who_comp_none", wired: "who_wired", avail: "who_avail", swap: mac ? "who_swap_mac" : "who_swap" }[k];
+  const out = [el("h3", {}, t("part_" + k)), el("p", { class: "sub" }, t(text, { os }))];
+  const list = !who ? null : k === "apps" ? who.ram : k === "comp" ? (mac ? who.compressed : null) : k === "swap" ? (mac ? who.compressed : who.swap) : null;
+  const wants = listed(k) && !(k === "comp" && !mac);
+  if (wants && whoBusy && !who) out.push(el("p", { class: "sub" }, t("whoReading")));
+  else if (wants && whoFailed) out.push(el("p", { class: "err" }, t("whoFail")));
+  else if (wants && list && !list.length) out.push(el("p", { class: "empty" }, t("whoNone")));
+  else if (wants && list) {
+    const other = mac ? "compressed_bytes" : "swap_bytes";
+    const procs = data.report ? stoppable(data.report).filter(x => x.removable) : [];
+    out.push(el("div", { class: "tablewrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, el("th", {}, t("whoProgram")), el("th", { class: "num" }, t("whoRam")), el("th", { class: "num" }, t(mac ? "whoComp" : "whoSwap")))),
+      el("tbody", {}, list.map(h => {
+        const sub = [];
+        if (h.vm) sub.push(t("vm_" + h.vm));
+        if (h.processes > 1) sub.push(t("whoProcs", { n: h.processes }));
+        const stop = procs.find(x => h.pids.includes(Number(x.key)));
+        const cell = el("td", {}, el("div", { class: "wt" }, ltr(h.name, "")), sub.length ? el("div", { class: "sub" }, sub.join(" · ")) : null);
+        if (stop) {
+          const b = el("button", { class: "link sub" }, t("whoCanStop"));
+          b.onclick = () => reveal(stop.id);
+          cell.append(el("div", {}, b));
+        }
+        return el("tr", {}, cell, el("td", { class: "num" }, mem(h.ram_bytes)), el("td", { class: "num" }, mem(h[other] || 0)));
+      })))));
+  }
+  box.replaceChildren(...out);
 }
 
 function render() {
