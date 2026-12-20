@@ -27,12 +27,27 @@ good.**
 | Freed by | moving to the Trash, deleting by the tool that made it, removing a worktree | stopping it |
 | What freeing gives back | the bytes on the disk, measured after | its resident memory and its swap, said before |
 
-- **Its kind** says which action it may take and which holdings are checked on it. A
-  resource provider finds resources of the kinds it declares.
+- **Its kind** says which action it may take and which holdings are checked on it.
 - **Its fingerprint** is what must be unchanged between the scan and the removal.
 - **Not a resource:** an amount of memory in the RAM; what takes room that no action frees
   (the RAM's wired part, the system's cached files, the images inside a VM); a program
   sparekit may not stop.
+
+### Kind and provider
+
+- **A kind is a declaration**: a family of resources under the same rules, with the action
+  it may take and the holdings checked on it. `build-dir`, `sim-device`, `proc-dev`.
+- **A resource provider is code**: it finds resources of the kinds it declares, checks on
+  each the holdings its kind declares, and finds one again before it is removed. It
+  decides nothing and removes nothing.
+- **One provider can find several kinds of resources**, when they are found from the same
+  source. The caches provider finds fourteen: build folders, DerivedData, tools' caches,
+  toolchains and more. The devices provider finds simulators, emulators and VMs.
+- **A new provider is written only for a new source**: when no provider asks the one that
+  says the resource exists (git, `simctl`, the system's list of processes). A kind found
+  from a source a provider already asks is a new kind in that provider.
+- **Every provider has one format** (`Provider`: its kinds, the facts that answer each
+  holding, its words, `discover` and `find`). How it finds is its own code.
 
 ## 2. Holding
 
@@ -139,6 +154,11 @@ A kind chooses from them; adding to either needs the owner's word.
 - **A session's holdings are written in the processes provider** (`procs.rs`) for Claude
   Code alone, not read from its holder's file:
   [proposal-process-holders.md](proposal-process-holders.md).
+- **The worktrees provider knows Claude by its own code**: `discover.rs` tells a Claude
+  Code worktree by `.claude/worktrees` in its path, and the worktree kind declares
+  `sessions` and `desktop`, which are Claude Code's and the Claude app's records. By the
+  model these come from the holder and apply to whatever it names, as `chat` already does:
+  it is asked once for each holder that has a list of conversations.
 - **The code says "blockers" and "facts"** where this model says holdings. The four types
   are the four answers (`outcome`).
 - **The memory bar's grouping by program is called `memory::Holder`**, and the page's
