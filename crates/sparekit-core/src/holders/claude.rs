@@ -11,6 +11,27 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// Program: Claude Code, told by its program `claude` and its npm package
+///   `@anthropic-ai/claude-code`.
+/// Records: its sessions running now, one `<pid>.json` each (pid, cwd, sessionId, name, status,
+///   statusUpdatedAt, startedAt, entrypoint), with no version of their own: the fields it knows
+///   are read. A file whose pid no longer runs is skipped. A session is saved when its
+///   `<sessionId>.jsonl` is in `projects` beside the sessions folder, and one started from the
+///   desktop app is opened again by it. Where they are on each system is the platform's, not
+///   written here.
+/// Not read: the folder missing while a Claude Code of this user runs (elsewhere), a folder
+///   that can't be opened (closed), a file that can't be parsed of a process that may still run
+///   (broken, with the sessions read beside it). Missing while none runs is absent.
+/// Processes under a session: its own look at a repo's history (`protocol.ext.allow=never` on
+///   the command line) is Own; a command of its shell tool, run from a `shell-snapshots` file,
+///   is Asked; the rest is Unknown.
+/// Tested by: src/holders/mod.rs records_not_there_are_absent_and_broken_ones_are_unreadable;
+///   src/holders/claude.rs claude_records_follow_the_config_dir;
+///   tests/cases.rs claude_records_not_found_while_it_runs_are_unread;
+///   tests/worktrees.rs running_claude_code_session_is_named;
+///   tests/sessions.rs only_a_quiet_session_that_can_come_back_is_offered;
+///   src/procs.rs a_quiet_session_is_told_from_one_with_work_in_it, a_shell_command_is_asked;
+///   src/holders/shown.rs a_process_is_named_by_the_nearest_agent_or_app_above_it
 pub const CODE: Holder = Holder {
     id: "claude",
     name: "Claude Code",
@@ -27,6 +48,27 @@ pub const CODE: Holder = Holder {
     ..Holder::NONE
 };
 
+/// Program: the Claude desktop app, told by its app name `Claude`; it has no program of its
+///   own, and the Claude Code sessions it runs are Claude Code's.
+/// Records: leases, its registry of the worktrees its sessions hold (`git-worktrees.json`),
+///   read only at schemaVersion 2; a lease on a path that is gone is skipped. Each lease's
+///   session is its `<id>.json` under `claude-code-sessions/<account>/<org>/` (title,
+///   isArchived, lastActivityAt). Open, the same folders' `local_*.json` not archived, by their
+///   cliSessionId. Where they are on each system is the platform's, not written here.
+/// Not read: a registry that can't be opened (closed), parsed (broken) or is at another
+///   schema version (version, naming it); a lease whose session file is there and can't be read
+///   is read and marked unread. Open sessions in a folder that can't be listed (closed), or a
+///   session file that can't be parsed (broken).
+/// Processes under a session: none, it runs no session processes of its own; the rest is
+///   Unknown.
+/// Tested by: src/holders/mod.rs records_not_there_are_absent_and_broken_ones_are_unreadable;
+///   tests/worktrees.rs open_desktop_session_holds_its_worktree_however_old,
+///   archived_desktop_session_releases_its_worktree, unknown_registry_schema_keeps_the_worktree,
+///   a_desktop_session_file_that_cannot_be_read_keeps_its_worktree;
+///   tests/safety.rs an_unknown_registry_version_keeps_the_worktree_however_old,
+///   a_registry_that_is_there_and_cannot_be_opened_keeps_the_worktree;
+///   tests/sessions.rs only_a_quiet_session_that_can_come_back_is_offered;
+///   tests/holders_out.rs taking_a_holder_out_offers_exactly_these
 pub const DESKTOP: Holder = Holder {
     id: "claude-desktop",
     name: "Claude desktop app",

@@ -4,6 +4,22 @@ use super::{Read, State, Holder, Talk};
 use crate::util::canon;
 use std::path::Path;
 
+/// Program: Codex, told by its program `codex` and its npm package `@openai/codex`. No app
+///   name is listed, so the Codex app is not told by its bundle.
+/// Records: its conversations, the `threads` table (cwd, title, updated_at, archived) of the
+///   newest `state_<n>.sqlite`, whatever its n. An empty or unknown archived counts as open.
+///   Where they are on each system is the platform's, not written here.
+/// Not read: a folder that can't be opened (closed), a database the query fails on (broken).
+///   No folder, or no `state_<n>.sqlite` in it, is absent, even while Codex runs.
+/// Processes under a session: none told by it; the rest is Unknown.
+/// Tested by: src/holders/mod.rs records_not_there_are_absent_and_broken_ones_are_unreadable;
+///   tests/worktrees.rs an_open_codex_thread_holds_its_worktree_and_an_archived_one_does_not,
+///   an_unreadable_codex_record_is_reported_and_keeps_every_worktree;
+///   tests/cases.rs a_holders_records_that_changed_format_are_unknown_and_the_rest_stays_offered;
+///   tests/evidence.rs newer_codex_and_quiet_claude, unreadable_codex,
+///   codex_unknown_time_and_quiet_session, codex_committed_wal;
+///   tests/interfaces.rs a_holder_whose_records_are_broken_is_first_and_marked;
+///   tests/holders_out.rs taking_a_holder_out_offers_exactly_these
 pub const AGENT: Holder = Holder {
     id: "codex",
     name: "Codex",

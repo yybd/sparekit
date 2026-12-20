@@ -1,6 +1,30 @@
-//! Build output and caches: Xcode's DerivedData and device support files, the build
+//! Build output and caches — Xcode's DerivedData and device support files, the build
 //! folders of repos nobody has touched for a while, and package caches. Package caches are
 //! shown with the command their own tool offers, and never removed by sparekit.
+//!
+//! Source: the git repos under the scan's roots, for build folders; each tool's own folder,
+//!   from its environment variable or its default place, for caches and versions (rustup,
+//!   pyenv, nvm, fnm, the Gradle wrapper, the Android SDK, Playwright, Claude Code); on
+//!   macOS, ~/Library/Developer/Xcode and the iPhone backups folder. The running processes
+//!   and the open files, for what is in use now.
+//! Source absent: nothing found there; the scan names each missing folder as not on this
+//!   machine. Where the system has no Xcode and no iPhone backups (Linux), those kinds have
+//!   no source, and the scan doesn't name them.
+//! Source unreadable: a folder that can't be read gives nothing, and the scan doesn't say so.
+//!   When the processes can't be listed the scan says it couldn't run them, and every build
+//!   folder is kept; open files that can't be read keep what they could be in, and a git
+//!   command that fails keeps the build folder.
+//! Doesn't see: build folders deeper than `BUILD_DEPTH` inside a repo, inside a hidden
+//!   folder, across a nested repo or worktree, or in a repo outside the scan's roots; build
+//!   folders and caches under `min_build_bytes` when sizes are measured. Caches of tools not
+//!   on its list, Node versions of managers other than nvm and fnm, Python versions outside
+//!   pyenv, Rust toolchains linked to a custom build, Claude Code versions that are links.
+//! Tested by: tests/caches.rs build_folder_of_an_old_repo_goes_to_the_trash_and_comes_back,
+//!   derived_data_used_recently_is_kept_and_an_old_one_is_removable,
+//!   package_caches_are_shown_with_their_command_and_never_removed, small_build_folders_are_not_listed,
+//!   caches_off_finds_none, a_build_named_folder_that_git_tracks_is_kept
+//!   tests/cases.rs a_kind_with_no_source_here_is_not_shown
+//!   tests/providers.rs every_kind_has_a_resource_on_the_made_up_machine, the_linux_layout_answers_the_same
 
 use crate::config::Config;
 use crate::discover::{walk, ROOT_DEPTH};
@@ -107,19 +131,85 @@ use crate::provider::{Action, Kind};
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "caches",
     kinds: &[
+        // Found from: the git repos under the scan's roots, each walked a few levels down for folders
+        //   with a build name (node_modules, target, .build, dist…); one under min_build_bytes isn't listed.
+        // The owner's word: a root-owned policy may remove it on a machine no one sits at (2026-12-18).
+        // Tested by: tests/caches.rs build_folder_of_an_old_repo_goes_to_the_trash_and_comes_back,
+        //   build_folder_of_a_repo_worked_on_recently_is_kept, a_build_named_folder_that_git_tracks_is_kept,
+        //   a_repos_build_folder_with_a_file_in_use_is_kept, small_build_folders_are_not_listed
         Kind { id: "build-dir", name: "build folder", action: Action::Trash, checks: &["proc_inside", "recent", "work"], loses: &["build_output"], comes_back: &["cb_build"], gone: &["gone_nothing"] },
+        // Found from: on macOS, ~/Library/Developer/Xcode/DerivedData, one folder per project; its
+        //   info.plist names the project's workspace.
+        // The owner's word: a root-owned policy may remove it on a machine no one sits at (2026-12-18).
+        // Tested by: tests/caches.rs derived_data_used_recently_is_kept_and_an_old_one_is_removable
         Kind { id: "xcode-derived", name: "Xcode DerivedData", action: Action::Trash, checks: &["proc_inside", "recent"], loses: &["derived_data"], comes_back: &["cb_derived"], gone: &["gone_logs"] },
+        // Found from: on macOS, the Xcode folder's iOS, watchOS, tvOS and visionOS DeviceSupport
+        //   folders, one folder per device system; the one copied last is kept for the device.
+        // The owner's word: none.
+        // Tested by: tests/caches.rs the_newest_device_support_is_kept
         Kind { id: "xcode-device-support", name: "Xcode device support", action: Action::Trash, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_device_support"], gone: &["gone_nothing"] },
+        // Found from: a fixed list of tools' cache folders (Homebrew, npm, pip, the Cargo registry…),
+        //   and each system's own (on macOS CocoaPods, SwiftPM, Xcode's Previews and test simulators).
+        // The owner's word: on the list a policy may name (2026-12-18); it only shows, so none removes it.
+        // Tested by: tests/caches.rs package_caches_are_shown_with_their_command_and_never_removed
         Kind { id: "cache", name: "tool's cache", action: Action::Show, checks: &[], loses: &["cache_downloads"], comes_back: &["cb_cache"], gone: &["gone_nothing"] },
+        // Found from: the Android SDK's ndk folder, one folder per version; the Gradle files of the
+        //   repos under the scan's roots say which versions a project asks for.
+        // The owner's word: none.
+        // Tested by: tests/tools.rs an_ndk_goes_only_when_no_project_may_need_it
+        //   src/tools.rs versions_in_gradle_text
         Kind { id: "android-ndk", name: "Android NDK", action: Action::Trash, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_ndk"], gone: &["gone_nothing"] },
+        // Found from: Playwright's browsers folder, one folder per browser build; its .links name
+        //   the installs that use it, and each install's browsers.json the builds it needs.
+        // The owner's word: none.
+        // Tested by: tests/tools.rs a_browser_no_playwright_install_asks_for_goes
+        //   src/tools.rs playwright_folder_names
         Kind { id: "playwright-browser", name: "Playwright browser", action: Action::Trash, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_playwright"], gone: &["gone_nothing"] },
+        // Found from: rustup's toolchains folder; rustup's settings.toml gives the default and the
+        //   folder overrides, and rust-toolchain files in the repos the channels they ask for.
+        // The owner's word: none.
+        // Tested by: tests/tools.rs rust_toolchains_go_through_rustup
+        //   src/tools.rs toolchain_names
         Kind { id: "rust-toolchain", name: "Rust toolchain", action: Action::Vendor, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_rust"], gone: &["gone_nothing"] },
+        // Found from: on macOS, the Xcode folder's Archives, a folder per day of .xcarchive bundles;
+        //   each one's Info.plist gives the app's name and version, and whether it was uploaded.
+        // The owner's word: none.
+        // Tested by: tests/tools.rs archives_are_only_shown
         Kind { id: "xcode-archive", name: "Xcode archive", action: Action::Show, checks: &[], loses: &["archive_symbols"], comes_back: &["cb_none"], gone: &["gone_archive"] },
+        // Found from: the Gradle wrapper's dists folder, one gradle-* folder per distribution; each
+        //   repo's gradle-wrapper.properties names the one it uses.
+        // The owner's word: none.
+        // Tested by: tests/tools.rs old_gradles_and_sdk_parts_go_when_no_project_names_them
+        //   src/versions.rs what_projects_write
         Kind { id: "gradle-dist", name: "Gradle distribution", action: Action::Trash, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_gradle_dist"], gone: &["gone_nothing"] },
+        // Found from: the Android SDK's platforms and build-tools folders, one folder per API level
+        //   or version; the repos' Gradle files name the levels and build tools they compile with.
+        // The owner's word: none.
+        // Tested by: tests/tools.rs old_gradles_and_sdk_parts_go_when_no_project_names_them
+        //   src/versions.rs what_projects_write
         Kind { id: "android-sdk-part", name: "part of the Android SDK", action: Action::Trash, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_sdk_part"], gone: &["gone_nothing"] },
+        // Found from: the versions folders of nvm and fnm, one folder per version; the manager's
+        //   default, and the repos' .nvmrc, .node-version, .tool-versions, mise.toml and package.json,
+        //   say which are asked for.
+        // The owner's word: none.
+        // Tested by: tests/tools.rs node_versions_stay_when_anything_may_use_them
+        //   src/versions.rs what_projects_write
         Kind { id: "node-version", name: "Node version", action: Action::Trash, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_node"], gone: &["gone_nothing"] },
+        // Found from: pyenv's versions folder, one folder per version.
+        // The owner's word: none.
+        // Tested by: tests/providers.rs every_kind_has_a_resource_on_the_made_up_machine,
+        //   the_fixture_answers_what_it_answered
         Kind { id: "python-version", name: "Python version", action: Action::Show, checks: &[], loses: &["downloaded_only"], comes_back: &["cb_none"], gone: &["gone_nothing"] },
+        // Found from: ~/.local/share/claude/versions, one program file per version; the link
+        //   ~/.local/bin/claude names the one in use.
+        // The owner's word: none.
+        // Tested by: tests/tools.rs old_claude_code_versions_go_and_the_one_in_use_stays
         Kind { id: "claude-version", name: "Claude Code version", action: Action::Trash, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_claude"], gone: &["gone_nothing"] },
+        // Found from: on macOS, ~/Library/Application Support/MobileSync/Backup, one folder per
+        //   backup; its Info.plist gives the device's name.
+        // The owner's word: none.
+        // Tested by: tests/providers.rs every_kind_has_a_resource_on_the_made_up_machine,
+        //   the_fixture_answers_what_it_answered tests/cases.rs a_kind_with_no_source_here_is_not_shown
         Kind { id: "ios-backup", name: "iPhone or iPad backup", action: Action::Show, checks: &[], loses: &["backup_data"], comes_back: &["cb_none"], gone: &["gone_backup"] },
     ],
     words: WORDS,

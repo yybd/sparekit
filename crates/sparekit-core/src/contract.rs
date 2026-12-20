@@ -248,3 +248,304 @@ fn every_field_of_the_report_is_named() {
     }
     assert!(section.contains("`type`"), "a holding's type");
 }
+
+// ---- The documentation form (adding.md, "Documenting a module") ----
+
+/// A source file of this crate, by its path from the crate's folder.
+fn source(path: &str) -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// The code before its unit tests: what a test declares there is no module.
+fn code(path: &str) -> String {
+    let s = source(path);
+    match s.find("\n#[cfg(test)]\nmod tests") {
+        Some(i) => s[..i].to_string(),
+        None => s,
+    }
+}
+
+/// The comment of one module: where it is, and its lines with the comment's mark taken off.
+struct Doc {
+    at: String,
+    lines: Vec<String>,
+}
+
+/// The `//!` lines at the top of a file.
+fn file_doc(path: &str) -> Doc {
+    let lines = source(path).lines().take_while(|l| l.starts_with("//!")).map(|l| l.trim_start_matches("//!").trim().to_string()).collect();
+    Doc { at: path.into(), lines }
+}
+
+/// The comment lines right above line `i` (`///` or `//`), past its attributes.
+fn doc_above(path: &str, lines: &[&str], i: usize) -> Doc {
+    let mut out = Vec::new();
+    let mut j = i;
+    while j > 0 {
+        j -= 1;
+        let l = lines[j].trim();
+        if l.starts_with("#[") {
+            continue;
+        }
+        let Some(text) = l.strip_prefix("///").or_else(|| l.strip_prefix("//")) else { break };
+        out.push(text.trim().to_string());
+    }
+    out.reverse();
+    Doc { at: format!("{path}:{}", i + 1), lines: out }
+}
+
+/// Each heading of its sort a comment has, and what it says, its following lines included.
+/// Any other line is text: the heading before it goes on, or it comes before them all.
+fn headings(d: &Doc, sort: &[&str]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for l in &d.lines {
+        match sort.iter().find(|h| l.strip_prefix(**h).is_some_and(|r| r.starts_with(':'))) {
+            Some(h) => out.push((h.to_string(), l[h.len() + 1..].trim().to_string())),
+            None => {
+                if let Some(last) = out.last_mut() {
+                    last.1.push(' ');
+                    last.1.push_str(l);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Every module, with the headings its sort asks for. Found from the code's own lists.
+fn documented() -> Vec<(Doc, &'static [&'static str])> {
+    const PROVIDER: &[&str] = &["Source", "Source absent", "Source unreadable", "Doesn't see", "Tested by"];
+    const CHECK: &[&str] = &["Reads", "Applies to", "Finds", "Couldn't look", "Tested by"];
+    const HOLDER: &[&str] = &["Program", "Records", "Not read", "Processes under a session", "Tested by"];
+    const PLATFORM: &[&str] = &["System", "Facts it gives", "Methods it carries out", "Tested by"];
+    const KIND: &[&str] = &["Found from", "The owner's word", "Tested by"];
+    let mut out = Vec::new();
+    let list = |path: &str, name: &str| -> Vec<String> {
+        let s = code(path);
+        let head = format!("pub const ALL: &[&{name}] = &[");
+        let from = s.find(&head).unwrap_or_else(|| panic!("{name}::ALL in {path}")) + head.len();
+        let body = &s[from..from + s[from..].find("];").unwrap()];
+        body.split('&').map(|x| x.trim().trim_end_matches(',').trim().to_string()).filter(|x| !x.is_empty()).collect()
+    };
+    let decl = |path: &str, name: &str, ty: &str| -> Doc {
+        let s = code(path);
+        let lines: Vec<&str> = s.lines().collect();
+        let i = lines.iter().position(|l| l.starts_with(&format!("pub const {name}: {ty}"))).unwrap_or_else(|| panic!("{name}: {ty} in {path}"));
+        doc_above(path, &lines, i)
+    };
+    let mut files = BTreeSet::new();
+    for p in list("src/provider.rs", "Provider") {
+        let m = p.trim_start_matches("crate::").rsplit_once("::").unwrap().0.replace("::", "/");
+        files.insert(format!("src/{m}.rs"));
+        out.push((file_doc(&format!("src/{m}.rs")), PROVIDER));
+    }
+    let checks = crate::checks::ALL.len();
+    let names = list("src/checks.rs", "CheckDecl");
+    assert_eq!(names.len(), checks, "checks::ALL read from the source");
+    for c in names {
+        out.push((decl("src/checks.rs", &c, "CheckDecl"), CHECK));
+    }
+    let holders = list("src/holders/mod.rs", "Holder");
+    assert_eq!(holders.len(), crate::holders::ALL.len(), "holders::ALL read from the source");
+    for h in holders {
+        let (m, name) = h.rsplit_once("::").unwrap();
+        out.push((decl(&format!("src/holders/{m}.rs"), name, "Holder"), HOLDER));
+    }
+    for e in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/platform")).unwrap().flatten() {
+        let path = format!("src/platform/{}", e.file_name().to_string_lossy());
+        if code(&path).contains("pub fn can(m: crate::model::Method)") {
+            out.push((file_doc(&path), PLATFORM));
+        }
+    }
+    // A kind is a line of its own, where its id is written or named by a const of its file.
+    files.insert("src/worktree_builds.rs".into());
+    let mut found = BTreeSet::new();
+    for path in &files {
+        let s = code(path);
+        let lines: Vec<&str> = s.lines().collect();
+        for (i, l) in lines.iter().enumerate() {
+            let n = l.matches("Kind { id: ").count();
+            if n == 0 {
+                continue;
+            }
+            assert_eq!(n, 1, "{path}:{}: one kind a line, so each has its comment", i + 1);
+            let after = &l[l.find("Kind { id: ").unwrap() + 11..];
+            let id = match after.strip_prefix('"') {
+                Some(rest) => rest[..rest.find('"').unwrap()].to_string(),
+                None => {
+                    let c = &after[..after.find(',').unwrap()];
+                    let at = s.find(&format!("const {c}: &str = \"")).unwrap_or_else(|| panic!("{path}: const {c}"));
+                    let rest = &s[at..];
+                    let rest = &rest[rest.find('"').unwrap() + 1..];
+                    rest[..rest.find('"').unwrap()].to_string()
+                }
+            };
+            found.insert(id);
+            out.push((doc_above(path, &lines, i), KIND));
+        }
+    }
+    let kinds: BTreeSet<String> = crate::provider::kinds().map(|k| k.id.to_string()).collect();
+    assert_eq!(found, kinds, "every kind found on a line of its own");
+    out
+}
+
+/// Every provider, check, holder, platform and kind has its comment, under its headings.
+#[test]
+fn every_module_is_documented_in_its_form() {
+    let mut bad = Vec::new();
+    for (d, want) in documented() {
+        let have = headings(&d, want);
+        let names: Vec<&str> = have.iter().map(|(h, _)| h.as_str()).collect();
+        let missing: Vec<&&str> = want.iter().filter(|w| !names.contains(w)).collect();
+        if !missing.is_empty() {
+            bad.push(format!("{}: missing {missing:?}", d.at));
+        } else if let Some((h, _)) = have.iter().find(|(_, said)| said.trim().is_empty()) {
+            bad.push(format!("{}: {h} says nothing (say \"none\")", d.at));
+        } else if names.last() != Some(&"Tested by") {
+            bad.push(format!("{}: doesn't end with Tested by", d.at));
+        }
+    }
+    assert!(bad.is_empty(), "{} modules out of the form:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// What `Tested by` says: each `file.rs` and the tests named after it, in that file.
+fn tested_by(said: &str) -> Vec<(String, String)> {
+    let mut file = String::new();
+    let mut out = Vec::new();
+    for t in said.split(|c: char| c.is_whitespace() || c == ',' || c == ';').filter(|t| !t.is_empty()) {
+        if t.ends_with(".rs") {
+            file = t.to_string();
+        } else if t.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
+            out.push((file.clone(), t.to_string()));
+        }
+    }
+    out
+}
+
+/// Every test a module's comment names is a test in the file it names.
+#[test]
+fn every_test_a_module_names_exists() {
+    let mut bad = Vec::new();
+    for (d, sort) in documented() {
+        let Some((_, said)) = headings(&d, sort).into_iter().find(|(h, _)| h == "Tested by") else { continue };
+        let named = tested_by(&said);
+        if named.is_empty() {
+            bad.push(format!("{}: Tested by names no test", d.at));
+        }
+        for (file, test) in named {
+            let ok = !file.is_empty() && Path::new(env!("CARGO_MANIFEST_DIR")).join(&file).is_file() && {
+                let s = source(&file);
+                s.contains(&format!("fn {test}()")) && s.split(&format!("fn {test}()")).next().is_some_and(|before| before.trim_end().rsplit('\n').take(6).any(|l| l.contains("#[test]")))
+            };
+            if !ok {
+                bad.push(format!("{}: no test {test} in {}", d.at, if file.is_empty() { "(no file named)" } else { &file }));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} names that aren't tests:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// A heading's anchor, as GitHub makes it: lower case, its letters, digits, `-` and `_`,
+/// a space a `-`, the rest dropped.
+fn anchor(heading: &str) -> String {
+    heading
+        .trim()
+        .to_lowercase()
+        .chars()
+        .filter_map(|c| match c {
+            ' ' => Some('-'),
+            '-' | '_' => Some(c),
+            c if c.is_alphanumeric() => Some(c),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The anchors of a Markdown file's headings, a repeated one numbered as GitHub does.
+fn anchors(md: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut fenced = false;
+    for l in md.lines() {
+        if l.trim_start().starts_with("```") {
+            fenced = !fenced;
+        }
+        if fenced || !l.starts_with('#') {
+            continue;
+        }
+        let a = anchor(l.trim_start_matches('#'));
+        let mut name = a.clone();
+        let mut n = 0;
+        while out.contains(&name) {
+            n += 1;
+            name = format!("{a}-{n}");
+        }
+        out.insert(name);
+    }
+    out
+}
+
+/// Every relative link in `docs/` and `docs/he/` reaches a file, and its anchor a heading.
+#[test]
+fn every_link_in_the_docs_resolves() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut bad = Vec::new();
+    for dir in ["docs", "docs/he"] {
+        for e in std::fs::read_dir(root.join(dir)).unwrap().flatten() {
+            let path = e.path();
+            if path.extension().is_none_or(|x| x != "md") {
+                continue;
+            }
+            let md = std::fs::read_to_string(&path).unwrap();
+            let mut fenced = false;
+            for (n, l) in md.lines().enumerate() {
+                if l.trim_start().starts_with("```") {
+                    fenced = !fenced;
+                }
+                if fenced {
+                    continue;
+                }
+                let mut rest = l;
+                while let Some(i) = rest.find("](") {
+                    rest = &rest[i + 2..];
+                    let Some(j) = rest.find(')') else { break };
+                    let link = &rest[..j];
+                    rest = &rest[j..];
+                    if link.contains("://") || link.starts_with("mailto:") || link.contains(' ') {
+                        continue;
+                    }
+                    let (file, hash) = link.split_once('#').unwrap_or((link, ""));
+                    let target = if file.is_empty() { path.clone() } else { path.parent().unwrap().join(file) };
+                    let at = format!("{}:{}: {link}", path.strip_prefix(&root).unwrap().display(), n + 1);
+                    if !target.exists() {
+                        bad.push(format!("{at}: no such file"));
+                    } else if !hash.is_empty() && target.extension().is_some_and(|x| x == "md") {
+                        let want = hash.to_lowercase();
+                        let have = anchors(&std::fs::read_to_string(&target).unwrap());
+                        if !have.contains(&want) && !have.contains(&percent_decode(&want)) {
+                            bad.push(format!("{at}: no such heading"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} links that don't resolve:\n{}", bad.len(), bad.join("\n"));
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}

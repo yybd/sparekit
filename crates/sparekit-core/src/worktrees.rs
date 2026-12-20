@@ -6,6 +6,20 @@
 //! (`classify`) and measures it, and leaves them in `Look::worktrees` for the providers that
 //! need them. Its removal is the method `worktree`, the core's transaction in `remove.rs`, as
 //! moving to the Trash is.
+//!
+//! Source: git. Every repo found under the scan's folders (up to 6 levels deep) and the
+//!   agents' own worktree folders (3 deep), each asked `git worktree list --porcelain`.
+//! Source absent: a scan folder that isn't there is skipped, with a note saying so. With no
+//!   git, every repo found gets a note with git's error, and no worktree is listed.
+//! Source unreadable: a folder that can't be listed is passed over in silence; a repo whose
+//!   list git can't give gets a note naming it and the error, and none of its worktrees.
+//! Doesn't see: a repo's main worktree, never removed; one git calls prunable or whose folder
+//!   is gone, only counted; worktrees outside the scan's and agents' folders; repos deeper
+//!   than the walk, inside hidden folders, behind a link, or under `node_modules`, `target`,
+//!   `build`, `dist`, `DerivedData`, `Pods`, `venv`, `vendor` or `Library`.
+//! Tested by: tests/worktrees.rs the_scan_says_what_it_looked_at, worktree_outside_the_roots_is_not_listed,
+//!   merged_clean_worktree_is_removed_and_logged;
+//!   tests/providers.rs every_kind_has_a_resource_on_the_made_up_machine
 
 use crate::classify::{classify, Ctx};
 use crate::model::Worktree;
@@ -19,7 +33,14 @@ pub const CHECKS: &[&str] = &["tree_changes", "tree_processes", "tree_sessions",
 
 pub const PROVIDER: Provider = Provider {
     id: "worktrees",
-    kinds: &[Kind { id: "worktree", name: "worktree", action: Action::Worktree, checks: CHECKS, loses: &[], comes_back: &[], gone: &["gone_nothing"] }, crate::worktree_builds::KIND_DECL],
+    kinds: &[
+        // Found from: git's own list of the worktrees of each repo under the scan's folders.
+        // The owner's word: none.
+        // Tested by: tests/worktrees.rs merged_clean_worktree_is_removed_and_logged,
+        //   worktree_outside_the_roots_is_not_listed
+        Kind { id: "worktree", name: "worktree", action: Action::Worktree, checks: CHECKS, loses: &[], comes_back: &[], gone: &["gone_nothing"] },
+        crate::worktree_builds::KIND_DECL,
+    ],
     // A worktree's facts are worded with the engine's, some by more than a template can say;
     // its build folders' here.
     words: crate::worktree_builds::WORDS,

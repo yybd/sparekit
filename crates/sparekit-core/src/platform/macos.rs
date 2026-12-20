@@ -1,6 +1,24 @@
 //! macOS: what only it answers this way. Its programs (`ps`, `top`, `lsof`, `launchctl`, `plutil`,
 //! `tmutil`, `sw_vers`, `osascript`, `open`), and its calls for the disk, this computer and
 //! memory. What a folder holds, in bulk, is in `macos_files`.
+//!
+//! System: macOS, where all of sparekit runs. Past the last step of the order in
+//!   docs/systems.md (6, stopping processes): `can_change` lets it act, `ONLY_KINDS` is empty.
+//! Facts it gives: processes (`ps`), open files and sockets (`lsof`), services (`launchctl`),
+//!   memory (the kernel, `top` for what is compressed), the disk, this computer, the
+//!   system's version, property lists, Time Machine's local snapshots. Unknown when its
+//!   program fails: `lsof` not finishing or not reading every process, `ps` giving nothing.
+//!   A process's swap is never said apart. Programs keep their records under the home folder:
+//!   `{app}` is `Library/Application Support`, `{caches}` `Library/Caches`, `{data}` `Library`;
+//!   the temp folder is `/private/tmp`, sparekit's own files in its folder under `{app}`.
+//! Methods it carries out: every one. It brings back what went to the Trash and a worktree;
+//!   what `simctl` or `rustup` deleted and a stopped process don't come back.
+//! Tested by: src/platform/macos.rs reading_what_ps_and_lsof_print, reading_what_top_prints,
+//!   top_answers_for_every_user, reading_the_times_ps_prints;
+//!   src/platform/mod.rs every_method_has_an_answer_on_every_system, the_system_is_asked_from_one_place;
+//!   tests/cases.rs a_file_open_in_a_resource_keeps_it, what_cant_be_read_is_an_unknown_holding,
+//!   a_method_the_system_cant_carry_out_is_review_and_shown, a_kind_with_no_source_here_is_not_shown;
+//!   tests/providers.rs every_provider_runs_on_one_machine_and_every_resource_carries_its_evidence
 
 use super::{Mem, Open, Process, Share, Socket};
 use std::collections::{HashMap, HashSet};

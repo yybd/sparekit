@@ -267,7 +267,18 @@ pub(crate) fn recent(now: u64, last: Option<u64>, limit: u32, code: &str) -> Opt
 
 // ---------- the declarations ----------
 
-/// A program with a file open in it, or working in it.
+/// Reads: the machine's open files and every process's working folder, one list a scan.
+/// Applies to: every resource its kind lets go (to the Trash, or by its vendor's tool). Not to one with
+///   no place on disk or no method: there it doesn't apply. Asked after the provider looked, and not
+///   again of something already in use; asked once more on its own right before removal. Providers that
+///   read the list record its answer too (Xcode's folders, tool installs, build folders, models).
+/// Finds: files_open, a use, naming the program and its pid.
+/// Couldn't look: the list couldn't be read. That says open_unknown only when nothing else keeps the
+///   resource. With process checks turned off the question is off, and keeps it too.
+/// Tested by: src/checks.rs open_finds_a_program_in_it_and_none_where_there_is_none,
+///   not_applicable_comes_only_from_the_checks_own_rule; tests/cases.rs a_file_open_in_a_resource_keeps_it;
+///   tests/caches.rs a_repos_build_folder_with_a_file_in_use_is_kept;
+///   src/evidence.rs an_item_whose_question_was_not_read_stays, a_check_turned_off_is_unknown
 pub const OPEN: CheckDecl = CheckDecl {
     id: "open",
     applies: Applies::Every,
@@ -276,7 +287,17 @@ pub const OPEN: CheckDecl = CheckDecl {
     look: Look::Core(open),
 };
 
-/// A resource inside it that is kept, which removing it would take along. Gathered by the scan, across resources.
+/// Reads: the scan's other resources with a place on disk, worktrees and items: which lie inside this
+///   one, and whether each is kept, unknown, or of a kind the user turned off. Gathered by the scan
+///   across resources, once every one is judged.
+/// Applies to: every resource its kind lets go; the scan judges worktrees the same way.
+/// Finds: reach_kept, a value: a resource inside it is kept, and removing this would take it along.
+///   reach_off, a use: one inside is of a kind turned off; said even when something else keeps it, as
+///   it is why that row isn't listed. The others are said only while nothing else keeps it.
+/// Couldn't look: reach_unknown, when the one inside is kept by something that couldn't be looked at.
+/// Tested by: src/scan.rs a_folder_with_a_kept_resource_inside_is_kept;
+///   tests/cases.rs a_kind_that_is_off_inside_another_keeps_what_would_remove_it,
+///   a_worktree_holding_a_build_folder_of_a_kind_that_is_off_is_kept_and_says_why
 pub const INSIDE: CheckDecl = CheckDecl {
     id: "inside",
     applies: Applies::Every,
@@ -285,7 +306,16 @@ pub const INSIDE: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// The user's own "always keep".
+/// Reads: the user's own "always keep" list in the settings. A path of the resource, or one that goes
+///   with it, is kept when it lies inside a kept path or holds one, as written or through links.
+/// Applies to: every resource its kind lets go or stops. The worktree provider adds the same holding
+///   itself, and so does the processes provider for an agent session, by its working folder.
+/// Finds: kept_by_you, a use, put first: it is the reason given.
+/// Couldn't look: none.
+/// Tested by: src/checks.rs keep_finds_what_the_user_keeps;
+///   tests/caches.rs always_keep_holds_through_links_and_for_a_path_inside_the_item;
+///   tests/safety.rs a_path_the_user_always_keeps_is_never_offered;
+///   tests/sessions.rs only_a_quiet_session_that_can_come_back_is_offered
 pub const KEEP: CheckDecl = CheckDecl {
     id: "keep",
     applies: Applies::Every,
@@ -294,7 +324,19 @@ pub const KEEP: CheckDecl = CheckDecl {
     look: Look::Core(keep),
 };
 
-/// What other programs claim through claim files.
+/// Reads: the claim files (`*.json`) in the claims folder of sparekit's state folder, once a scan. Each
+///   names a tool and whole paths, and may say until when; one past its time is ignored.
+/// Applies to: every resource its kind lets go. The worktree provider asks the same claims itself, and
+///   the processes provider for an agent session's working folder. Not asked of a resource looked at
+///   again before removal: the removal reads the claims itself.
+/// Finds: claimed, a use: a path of it is claimed, lies in a claimed folder, or holds one.
+/// Couldn't look: unread_claim, when the folder can't be listed, or a claim file can't be read, is in a
+///   newer format, names no tool or a path that isn't whole. It is given to every resource no claim names.
+/// Tested by: src/checks.rs claims_finds_a_claim_and_a_claim_file_it_couldnt_read;
+///   src/claims.rs a_claim_keeps_what_it_names_what_is_inside_it_and_what_holds_it,
+///   a_claim_that_cant_be_read_keeps_everything, no_claims_folder_is_no_claims;
+///   tests/worktrees.rs a_claim_from_outside_keeps_the_worktree_and_only_that_one,
+///   a_claim_that_cant_be_read_keeps_every_worktree
 pub const CLAIMS: CheckDecl = CheckDecl {
     id: "claims",
     applies: Applies::Every,
@@ -303,7 +345,20 @@ pub const CLAIMS: CheckDecl = CheckDecl {
     look: Look::Core(claims),
 };
 
-/// Whether this system can carry out the kind's method here.
+/// Reads: what this system can do (`Config::can`): whether it changes anything at all, whether the kind
+///   was opened here (`ONLY_KINDS`), whether the platform carries out the kind's method, and for the
+///   Trash, whether there is one or a folder of sparekit's own to hold what goes.
+/// Applies to: every resource its kind lets go or stops; one with no method gets nothing. Asked as the
+///   evidence is settled. The worktree provider asks it of each worktree itself.
+/// Finds: not_here or no_trash, both review: shown, and it stays, a question for a person rather than
+///   something that wasn't looked at. A reason already given isn't given twice.
+/// Couldn't look: none.
+/// Tested by: src/checks.rs here_finds_a_kind_not_tried_on_this_system;
+///   tests/cases.rs a_method_the_system_cant_carry_out_is_review_and_shown,
+///   a_kind_not_opened_here_is_shown_under_review;
+///   tests/items.rs simulators_are_not_acted_on_where_the_system_has_none,
+///   without_a_trash_folder_android_items_are_kept;
+///   tests/worktrees.rs a_kind_not_tried_on_this_system_is_shown_and_stays
 pub const HERE: CheckDecl = CheckDecl {
     id: "here",
     applies: Applies::Every,
@@ -312,7 +367,15 @@ pub const HERE: CheckDecl = CheckDecl {
     look: Look::Core(here),
 };
 
-/// Whether removing it frees enough.
+/// Reads: the resource's measured size, what removing it would free (the blocks no file that stays
+///   shares), and the smallest build folder the settings list.
+/// Applies to: every resource its kind lets go; asked only when both sizes were measured and nothing
+///   else keeps it.
+/// Finds: all review. frees_nothing: it frees nothing of a size above zero. frees_little: it frees
+///   under a twentieth of its size, and under that smallest size. other_disk isn't this look's: the
+///   provider says it as it sets the Trash, when the resource is on another disk than the Trash.
+/// Couldn't look: none. With sizes not measured it isn't asked, and the evidence says the question is off.
+/// Tested by: src/checks.rs worth_finds_what_frees_little
 pub const WORTH: CheckDecl = CheckDecl {
     id: "worth",
     applies: Applies::Every,
@@ -321,7 +384,16 @@ pub const WORTH: CheckDecl = CheckDecl {
     look: Look::Core(worth),
 };
 
-/// Why a kind that is only shown isn't removed: its own tool cleans it, or it isn't sparekit's call.
+/// Reads: nothing of its own: the provider of a kind that is only shown records why, as it finds it.
+/// Applies to: every resource of a kind that is only shown, and no other.
+/// Finds: one holding for each such kind, all review, saying why it isn't removed: its own tool cleans
+///   it (a tool's cache), or it isn't sparekit's call (an Xcode archive, a device backup, a Python
+///   version, an agent's data, a virtual machine).
+/// Couldn't look: none.
+/// Tested by: tests/caches.rs package_caches_are_shown_with_their_command_and_never_removed;
+///   tests/tools.rs archives_are_only_shown, a_recent_or_open_model_is_kept_and_agent_data_is_only_shown;
+///   tests/items.rs vms_are_shown_and_never_removed;
+///   src/evidence.rs a_kind_only_shown_is_asked_only_why_and_whether_it_is_off_and_never_goes
 pub const REPORT_ONLY: CheckDecl = CheckDecl {
     id: "report_only",
     applies: Applies::Every,
@@ -330,7 +402,25 @@ pub const REPORT_ONLY: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// Recent use: the last time it was used, against the kind's limit in days.
+/// Reads: the last time it was used, as its provider reads it. A repo's build folder: the repo's git
+///   index, HEAD and HEAD reflog, and the folder's upper levels. Xcode's folders, tool installs and
+///   system images, their dates (DerivedData also its logs, index and products). A simulator: simctl's
+///   last boot or use, and its device.plist. An emulator: the newest file in its folder. A model: the
+///   newest read or write of any file in it.
+/// Applies to: the kinds that choose it, against the kind's own limit in days (build folders, tools,
+///   devices, models). A limit of no days turns it off. A simulator runtime nothing has booted on has no
+///   date, and isn't asked.
+/// Finds: a use when it was used within the limit, said as recent, or repo_recent for a build folder,
+///   installed_recent for an installed tool or system image, model_recent for a model.
+/// Couldn't look: age_unknown, when its last use can't be read: not knowing when it was used is not
+///   knowing that nobody uses it.
+/// Tested by: tests/caches.rs derived_data_used_recently_is_kept_and_an_old_one_is_removable,
+///   build_folder_of_a_repo_worked_on_recently_is_kept,
+///   build_folder_of_an_old_repo_goes_to_the_trash_and_comes_back;
+///   tests/items.rs emulator_used_recently_is_kept_and_an_old_one_goes_with_its_ini,
+///   runtime_used_recently_is_kept;
+///   tests/tools.rs a_recent_or_open_model_is_kept_and_agent_data_is_only_shown;
+///   tests/safety.rs a_model_read_three_weeks_ago_is_kept_by_its_own_longer_rule
 pub const RECENT: CheckDecl = CheckDecl {
     id: "recent",
     applies: Applies::Chosen,
@@ -339,7 +429,11 @@ pub const RECENT: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// The newest change in a scratch folder.
+/// Reads: the newest change of anything in a scratch folder, its folders included; links aren't followed.
+/// Applies to: agents' scratch folders, against the settings' recent days; no days means nothing is recent.
+/// Finds: recent, a use, when it changed within the limit.
+/// Couldn't look: temp_unknown, when any part of the folder couldn't be read: then nothing is known.
+/// Tested by: tests/tools.rs an_agents_scratch_folder_goes_only_when_nothing_uses_it_and_it_is_old
 pub const TEMP_RECENT: CheckDecl = CheckDecl {
     id: "temp_recent",
     applies: Applies::Chosen,
@@ -348,7 +442,21 @@ pub const TEMP_RECENT: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// Recent work in the worktree a build folder belongs to.
+/// Reads: when somebody last worked in the build folder's worktree: what git recorded (the last entry
+///   of its HEAD reflog, its HEAD and folder; the index too when no record covers the worktree), every
+///   changed or untracked file, its ignored files, and the build folder's upper levels. And the open
+///   session that holds the worktree, with how long it has been quiet.
+/// Applies to: the build folders of worktrees that stay, against a limit of their own
+///   (`worktree_build_days`), which a lower recent-days setting doesn't lower.
+/// Finds: wt_session_recent, a use, when the holding session worked within the limit; else wt_recent,
+///   a use, when the worktree or the folder did. recent is declared too, and this provider doesn't give it.
+/// Couldn't look: age_unknown, when no date at all could be read. wt_activity_unknown, on every build
+///   folder of the worktree, when its changes, its last touch, or the holding session's time couldn't
+///   be read.
+/// Tested by: tests/caches.rs a_session_active_lately_or_at_an_unknown_time_keeps_the_build_folders,
+///   any_recent_work_in_the_worktree_keeps_its_build_folders,
+///   a_rewritten_index_is_not_work_when_the_session_is_known_to_be_quiet,
+///   work_after_the_scan_keeps_the_build_folder
 pub const TREE_BUILD_RECENT: CheckDecl = CheckDecl {
     id: "tree_build_recent",
     applies: Applies::Chosen,
@@ -357,7 +465,18 @@ pub const TREE_BUILD_RECENT: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// How long a process, a session or a simulator has run or been used.
+/// Reads: how long a process has run, from the process list. For an agent session, when its own record
+///   says it last worked, not how long it has run. For a booted simulator, its boot (simctl's, or its
+///   first process's start) and the newest change in its data folder.
+/// Applies to: the processes stopped (`provider::STOP`) and booted simulators (`provider::SIMULATOR`).
+/// Finds: proc_young, a use: it has run under the settings' hours. sim_used_recent, a use: a
+///   simulator's data changed within those hours. session_recent, review: a session quiet under its
+///   own limit.
+/// Couldn't look: proc_age_unknown, when a simulator's boot can't be told. sim_use_unknown, when its
+///   data can't be read: not known is not old.
+/// Tested by: src/procs.rs what_keeps_a_process, simulators_by_boot_time,
+///   a_simulator_used_lately_is_kept_whatever_its_boot;
+///   tests/sessions.rs only_a_quiet_session_that_can_come_back_is_offered
 pub const PROC_RECENT: CheckDecl = CheckDecl {
     id: "proc_recent",
     applies: Applies::Chosen,
@@ -366,7 +485,19 @@ pub const PROC_RECENT: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// A process working inside it, or in the project it belongs to.
+/// Reads: every process's working folder and the machine's open files, once a scan.
+/// Applies to: repos' build folders, Xcode's folders, tool installs, agents' scratch folders, and the
+///   build folders of worktrees that stay.
+/// Finds: all uses. procs_in_repo: a process works in the repo a build folder belongs to; failing that,
+///   a file open in the folder (files_open). temp_in_use: a process works in a scratch folder or has a
+///   file of it open. wt_in_use: one does in the worktree a build folder belongs to. For Xcode's folders
+///   and tool installs, a file open in it answers, said as files_open.
+/// Couldn't look: a list couldn't be read. procs_unknown_repo for a repo's build folder or a scratch
+///   folder, wt_in_use_unknown for a worktree's, and open_unknown for Xcode's folders and tool installs.
+/// Tested by: tests/caches.rs a_process_in_the_worktree_or_with_a_file_open_in_it_keeps_the_build_folders,
+///   a_repos_build_folder_with_a_file_in_use_is_kept,
+///   build_folder_of_an_old_repo_goes_to_the_trash_and_comes_back;
+///   tests/tools.rs an_agents_scratch_folder_goes_only_when_nothing_uses_it_and_it_is_old
 pub const PROC_INSIDE: CheckDecl = CheckDecl {
     id: "proc_inside",
     applies: Applies::Chosen,
@@ -375,7 +506,13 @@ pub const PROC_INSIDE: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// A program with the model open.
+/// Reads: the machine's open files, against the model's folder and every file that goes with it (its
+///   blobs in Hugging Face's shared store).
+/// Applies to: AI models.
+/// Finds: model_open, a use, naming the program and its pid.
+/// Couldn't look: the list couldn't be read. The provider then says open_unknown, which `open` declares.
+/// Tested by: tests/tools.rs a_recent_or_open_model_is_kept_and_agent_data_is_only_shown,
+///   a_model_goes_with_its_own_files_and_leaves_the_shared_ones
 pub const MODEL_OPEN: CheckDecl = CheckDecl {
     id: "model_open",
     applies: Applies::Chosen,
@@ -384,7 +521,17 @@ pub const MODEL_OPEN: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// A device or emulator running.
+/// Reads: simctl's list of simulators and their state. For an Android emulator, the pid in its lock
+///   file if that process lives, else the process list, for one started with its name
+///   (`-avd <name>` or `@<name>`).
+/// Applies to: iOS simulators, simulator runtimes and Android emulators.
+/// Finds: all uses. booted: a simulator isn't shut down. devices_booted: a simulator on the runtime
+///   isn't. emulator_running: the emulator runs.
+/// Couldn't look: procs_unknown, when the lock names no live process and the process list can't be read.
+/// Tested by: tests/items.rs simulator_running_or_booted_after_the_scan_is_kept,
+///   running_emulator_is_kept_by_command_line_and_by_lock_file,
+///   runtime_is_kept_while_its_simulators_have_apps_or_run_and_removed_when_not,
+///   simulator_shut_down_goes_with_simctl_delete_and_one_with_apps_is_the_users_to_decide
 pub const DEVICE_RUNNING: CheckDecl = CheckDecl {
     id: "device_running",
     applies: Applies::Chosen,
@@ -393,7 +540,27 @@ pub const DEVICE_RUNNING: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// Whether anyone needs a process now: a window, a terminal, a connection, its processor time, what runs under it.
+/// Reads: the process list and each process's tree: terminals, processor time, network connections,
+///   what runs under it. For an agent session, its record and what each process under it is to it. For
+///   a booted simulator, the processes that name it or address every booted one, Simulator's window,
+///   and its own processes' processor time.
+/// Applies to: the processes stopped (`provider::STOP`) and booted simulators (`provider::SIMULATOR`).
+/// Finds: uses. proc_self (sparekit runs under it), proc_agent_inside (an agent does), proc_window (an
+///   emulator's window, or Simulator open, which holds every booted one), proc_tty (an open terminal),
+///   proc_connected (connections from outside its tree; adb alone is no one), proc_busy (it works
+///   now), sim_held (a process holds the simulator). For an agent session, review: session_busy (its
+///   record says it works or waits), session_running (something it was asked to run still runs),
+///   session_shared (another program uses a server under it). proc_tests is declared, and nothing
+///   finds it.
+/// Couldn't look: proc_net_unknown and session_share_unknown, when the connections can't be read;
+///   session_role_unknown, when a process under a session is told neither as its own nor as asked.
+/// Tested by: src/procs.rs what_keeps_a_process, an_emulator_with_a_window_stays,
+///   an_emulator_someone_talks_to_stays_and_adb_alone_is_no_one, a_simulator_a_process_names_is_kept,
+///   a_simulator_with_its_window_open_is_kept_and_window_titles_unread_keep_every_one,
+///   a_quiet_session_is_told_from_one_with_work_in_it, an_idle_server_whose_starter_ended_can_be_stopped;
+///   tests/cases.rs a_server_two_sessions_share_is_never_ended,
+///   a_process_whose_role_cant_be_told_keeps_the_stop;
+///   tests/sessions.rs only_a_quiet_session_that_can_come_back_is_offered
 pub const PROC_USE: CheckDecl = CheckDecl {
     id: "proc_use",
     applies: Applies::Chosen,
@@ -402,7 +569,26 @@ pub const PROC_USE: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// Something that needs a tool or a version: a project naming it, the default, the newest of its line.
+/// Reads: what may need an installed tool or version: the projects under the build roots (their Gradle
+///   files and wrapper, Android API levels and build tools, Node version files, Rust toolchain files),
+///   rustup's settings (its default and folder overrides), Playwright's list of installs and the
+///   browsers each asks for, the Node manager's default, the `claude` link in the user's bin folder,
+///   and which device support folder Xcode copied last.
+/// Applies to: Xcode device support, Android NDKs, Playwright browsers, Rust toolchains, Gradle
+///   distributions, parts of the Android SDK, Node versions and Claude Code versions.
+/// Finds: uses. version_used (a project names it), version_default and rust_default (its tool's
+///   default), version_newest (the newest of its line), newest_support (the device support copied
+///   last, for each platform), playwright_used (an install asks for it). Review: version_globals, a
+///   Node version that holds packages installed globally.
+/// Couldn't look: what may need it can't be told. ndk_unclear, a project builds native code with no
+///   NDK version written; sdk_unclear, a project's API level or build tools can't be followed;
+///   playwright_unclear, no list of installs, or one couldn't be read; version_unclear, the Node
+///   manager's default or a project's ask isn't a version number, or the claude link can't be followed;
+///   rust_no_default, rustup's settings name no default; no_rustup, rustup isn't found.
+/// Tested by: tests/tools.rs an_ndk_goes_only_when_no_project_may_need_it,
+///   old_gradles_and_sdk_parts_go_when_no_project_names_them, node_versions_stay_when_anything_may_use_them,
+///   old_claude_code_versions_go_and_the_one_in_use_stays, a_browser_no_playwright_install_asks_for_goes,
+///   rust_toolchains_go_through_rustup; tests/caches.rs the_newest_device_support_is_kept
 pub const NEEDED: CheckDecl = CheckDecl {
     id: "needed",
     applies: Applies::Chosen,
@@ -411,7 +597,22 @@ pub const NEEDED: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// Something that needs a device or a system image.
+/// Reads: each simulator's data folder (its apps, and its photos past the samples it comes with);
+///   simctl's runtimes (whether one may be deleted, and the simulators on it); and the emulators'
+///   settings, for the system image each uses.
+/// Applies to: iOS simulators, simulator runtimes and Android system images.
+/// Finds: devices_with_apps, a use: simulators on the runtime hold apps. used_by_avds, a use: an
+///   emulator uses the image. Review: device_yours, a simulator that holds apps or photos, which only
+///   the user can judge before `simctl delete`, which is final; not_deletable, a runtime simctl doesn't
+///   say may be deleted.
+/// Couldn't look: a simulator's apps or photos folder that is there but can't be read
+///   (device_unread), and on a runtime, a simulator of it so (devices_unread). A folder that
+///   isn't there is an empty one.
+/// Tested by: tests/items.rs
+///   simulator_shut_down_goes_with_simctl_delete_and_one_with_apps_is_the_users_to_decide,
+///   runtime_is_kept_while_its_simulators_have_apps_or_run_and_removed_when_not,
+///   unused_android_image_goes_to_the_trash_used_one_is_kept,
+///   a_simulator_whose_apps_cant_be_read_is_kept_as_unknown
 pub const DEVICE_NEEDED: CheckDecl = CheckDecl {
     id: "device_needed",
     applies: Applies::Chosen,
@@ -420,7 +621,17 @@ pub const DEVICE_NEEDED: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// Whether a model's files are laid out as its program reads them.
+/// Reads: whether a model's files are laid out as its program reads them. For Hugging Face, the marker
+///   its shared blob store leaves, and which blobs each model links to (one another model links to
+///   stays); for LM Studio, its folders.
+/// Applies to: AI models.
+/// Finds: model_imported, review, on every LM Studio model: one converted or trained there is kept
+///   beside downloaded ones, and nothing tells them apart. A tool's single model file finds nothing.
+/// Couldn't look: hf_layout, when the blob store's marker says another layout, or is missing or
+///   unreadable while the store is there.
+/// Tested by: tests/tools.rs an_unknown_hugging_face_layout_is_kept,
+///   a_recent_or_open_model_is_kept_and_agent_data_is_only_shown,
+///   a_model_goes_with_its_own_files_and_leaves_the_shared_ones
 pub const MODEL_NEEDED: CheckDecl = CheckDecl {
     id: "model_needed",
     applies: Applies::Chosen,
@@ -429,7 +640,25 @@ pub const MODEL_NEEDED: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// Files in a build folder that no build makes again: a finished package, a tracked or unignored file, a repository inside.
+/// Reads: git, in the folder's repo or worktree: whether it ignores the folder and tracks anything in
+///   it. Then, only when nothing else keeps it, the whole folder: git repos inside (a clean Swift package
+///   checkout doesn't count), local files no build makes again (a `.env`, a key, names the user added),
+///   and finished packages. For a worktree's build folder, also whether the worktree is locked.
+/// Applies to: repos' build folders and the build folders of worktrees that stay.
+/// Finds: values: build_local_files and release_files, named. Review: not_ignored (git doesn't ignore
+///   it, or listing what it tracks failed), tracked_files, nested_repo (a repo inside may hold
+///   commits), wt_locked. wt_changes_stay and wt_session_stays are declared as values, but the provider
+///   writes them as facts that say what stays, and they keep nothing.
+/// Couldn't look: build_unread_unknown, when part of the folder couldn't be read; release_files_unknown,
+///   when the search for packages couldn't finish.
+/// Tested by: tests/caches.rs locked_tracked_unignored_or_holding_a_repo_keeps_the_build_folder,
+///   a_build_named_folder_that_git_tracks_is_kept,
+///   a_repos_build_folder_is_judged_by_what_is_in_it_and_by_its_own_use,
+///   a_build_folder_with_a_finished_package_is_kept_and_names_it,
+///   a_worktree_build_folder_with_a_finished_package_is_kept,
+///   a_clean_downloaded_package_copy_does_not_keep_the_build_folder_but_work_in_it_does,
+///   build_folder_of_an_old_repo_goes_to_the_trash_and_comes_back;
+///   tests/cases.rs what_cant_be_read_is_an_unknown_holding
 pub const WORK: CheckDecl = CheckDecl {
     id: "work",
     applies: Applies::Chosen,
@@ -438,7 +667,16 @@ pub const WORK: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// The session that made a scratch folder.
+/// Reads: every holder's records of sessions: the ids of those running, and of those an app lists as
+///   open and not archived. A scratch folder is a session's when a session id names it
+///   (`<project>/<session id>`), or when it lies under `s/`.
+/// Applies to: agents' scratch folders.
+/// Finds: uses. temp_session_open: the session that made it runs. temp_session_idle: an app still lists
+///   that session as open. A session that ended, or a folder no session id names, is said as a fact,
+///   and keeps nothing.
+/// Couldn't look: temp_sessions_unknown, on every scratch folder, when a list of running or open
+///   sessions is there and couldn't be read.
+/// Tested by: tests/tools.rs an_agents_scratch_folder_goes_only_when_nothing_uses_it_and_it_is_old
 pub const TEMP_SESSION: CheckDecl = CheckDecl {
     id: "temp_session",
     applies: Applies::Chosen,
@@ -447,7 +685,16 @@ pub const TEMP_SESSION: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// The lists of sessions a worktree's build folder could be named in.
+/// Reads: the lists of sessions a worktree's build folder could be named in: what the worktree's own
+///   look found there and couldn't read, as the worktree keeps it (`kept_by`).
+/// Applies to: the build folders of worktrees that stay.
+/// Finds: none: everything it gives is unknown.
+/// Couldn't look: unread_sessions, unread_desktop or unread_chat, when a holder's list of running
+///   sessions, of worktree leases or of conversations couldn't be read; wt_session_unread, when the
+///   session a lease names couldn't be read. Each goes on every build folder of the worktree: a folder
+///   is offered on being quiet, which can't be told without the list.
+/// Tested by: tests/caches.rs build_folders_of_a_dirty_worktree_held_by_a_quiet_session_go_and_come_back;
+///   tests/worktrees.rs a_desktop_session_file_that_cannot_be_read_keeps_its_worktree
 pub const TREE_SESSION: CheckDecl = CheckDecl {
     id: "tree_session",
     applies: Applies::Chosen,
@@ -456,7 +703,20 @@ pub const TREE_SESSION: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// Who started a process, and whether it can come back.
+/// Reads: for a dev server, an MCP server or a shell, the system's list of services and its program's
+///   name; for an emulator, whether what started it still runs. For an agent session, its own record,
+///   whether an app has it open to start it again, and whether its conversation is on disk.
+/// Applies to: the processes stopped (`provider::STOP`). Not to a booted simulator: no source tells who
+///   booted it.
+/// Finds: proc_parent, a use: a hidden emulator whose starter still runs. Review: proc_server_yours, a
+///   server people also start for themselves and leave on; session_elsewhere, a session no app starts
+///   again; session_unsaved, one whose conversation isn't on disk; session_no_record, one whose agent
+///   keeps no record of when it last worked, which is shown and asked nothing more.
+/// Couldn't look: proc_launchd_unknown, when the list of services can't be read.
+/// Tested by: src/procs.rs what_keeps_a_process, an_emulator_with_a_window_stays,
+///   a_server_people_leave_on_is_theirs_to_decide, a_quiet_session_is_told_from_one_with_work_in_it,
+///   an_idle_server_whose_starter_ended_can_be_stopped;
+///   tests/sessions.rs only_a_quiet_session_that_can_come_back_is_offered
 pub const PROC_MADE_BY: CheckDecl = CheckDecl {
     id: "proc_made_by",
     applies: Applies::Chosen,
@@ -465,7 +725,12 @@ pub const PROC_MADE_BY: CheckDecl = CheckDecl {
     look: Look::Recorded,
 };
 
-/// Uncommitted changes in a worktree.
+/// Reads: `git status --porcelain` in the worktree.
+/// Applies to: worktrees.
+/// Finds: tree_dirty, review, with the number of changed and untracked files.
+/// Couldn't look: tree_dirty_unknown, when git status fails.
+/// Tested by: tests/worktrees.rs untracked_file_blocks_removal,
+///   changes_after_the_scan_are_caught_by_the_recheck, merged_clean_worktree_is_removed_and_logged
 pub const TREE_CHANGES: CheckDecl = CheckDecl {
     id: "tree_changes",
     applies: Applies::Chosen,
@@ -474,7 +739,17 @@ pub const TREE_CHANGES: CheckDecl = CheckDecl {
     look: Look::Worktree,
 };
 
-/// Programs working in a worktree.
+/// Reads: every process's working folder and the machine's open files, sparekit's own left out, and
+///   the running sessions whose records say they work in the worktree.
+/// Applies to: worktrees.
+/// Finds: all review. tree_proc: a process works in it. tree_proc_open: a program has a file of it
+///   open. tree_proc_desktop: a session the desktop app started. tree_proc_claude: an agent's session,
+///   named by its record.
+/// Couldn't look: tree_procs_unknown, when either list couldn't be read. With process checks turned
+///   off the question is off, and keeps it too.
+/// Tested by: tests/worktrees.rs process_working_inside_blocks_removal,
+///   process_that_starts_after_the_scan_blocks_removal, a_file_of_the_worktree_open_elsewhere_blocks_removal,
+///   running_claude_code_session_is_named
 pub const TREE_PROCESSES: CheckDecl = CheckDecl {
     id: "tree_processes",
     applies: Applies::Chosen,
@@ -483,7 +758,14 @@ pub const TREE_PROCESSES: CheckDecl = CheckDecl {
     look: Look::Worktree,
 };
 
-/// Running Claude Code sessions.
+/// Reads: each holder's records of the sessions running now; asked once for each holder whose records
+///   sparekit reads.
+/// Applies to: worktrees.
+/// Finds: none: a session running in the worktree is a process in it (tree_processes).
+/// Couldn't look: unread_sessions, when a holder's list of running sessions is there and couldn't be
+///   read: any of them may work in this worktree, so it keeps every one.
+/// Tested by: tests/worktrees.rs a_worktree_that_may_go_answered_every_question_with_nothing;
+///   src/evidence.rs every_reason_a_worktree_stays_belongs_to_a_question
 pub const TREE_SESSIONS: CheckDecl = CheckDecl {
     id: "tree_sessions",
     applies: Applies::Chosen,
@@ -492,7 +774,20 @@ pub const TREE_SESSIONS: CheckDecl = CheckDecl {
     look: Look::Worktree,
 };
 
-/// Sessions of the Claude app.
+/// Reads: each holder's records of the sessions that hold worktrees (the desktop app's leases), and the
+///   session each lease names; asked once for each holder whose leases sparekit reads.
+/// Applies to: worktrees.
+/// Finds: all review, for every open session that holds it, not only the one that worked last.
+///   tree_held_desktop: it holds it, with the days since it worked. tree_quiet_desktop: the same,
+///   quiet seven days or more, and held all the same. tree_held_desktop_nodays: when it worked isn't
+///   known. An archived session holds nothing.
+/// Couldn't look: unread_desktop, when a holder's lease records couldn't be read or are in a version
+///   sparekit doesn't know; wt_session_unread, when the session a lease names couldn't be read.
+/// Tested by: tests/worktrees.rs open_desktop_session_holds_its_worktree_however_old,
+///   archived_desktop_session_releases_its_worktree, unknown_registry_schema_keeps_the_worktree,
+///   a_desktop_session_file_that_cannot_be_read_keeps_its_worktree,
+///   every_session_that_holds_a_worktree_is_in_its_evidence_not_only_the_last;
+///   tests/safety.rs a_registry_that_is_there_and_cannot_be_opened_keeps_the_worktree
 pub const TREE_DESKTOP: CheckDecl = CheckDecl {
     id: "tree_desktop",
     applies: Applies::Chosen,
@@ -501,7 +796,19 @@ pub const TREE_DESKTOP: CheckDecl = CheckDecl {
     look: Look::Worktree,
 };
 
-/// Conversations an agent has open in a worktree.
+/// Reads: each holder's lists of the conversations an agent has open, and the folder each works in;
+///   asked once for each holder whose conversations sparekit reads.
+/// Applies to: worktrees.
+/// Finds: all review, for every open conversation that works in it. tree_held_chat: with the days
+///   since it was active. tree_quiet_chat: quiet seven days or more, and held all the same.
+///   tree_held_chat_nodays: when it was active isn't known. An archived conversation holds nothing.
+/// Couldn't look: unread_chat, when a holder's list of conversations is there and couldn't be read, or
+///   is in a version sparekit doesn't know: it keeps every worktree.
+/// Tested by: tests/worktrees.rs an_open_codex_thread_holds_its_worktree_and_an_archived_one_does_not,
+///   an_open_antigravity_conversation_holds_its_worktree_and_an_archived_one_does_not,
+///   an_open_cursor_chat_holds_its_worktree_and_an_archived_one_does_not,
+///   an_unreadable_codex_record_is_reported_and_keeps_every_worktree,
+///   chats_of_a_cursor_sparekit_does_not_read_keep_every_worktree
 pub const TREE_CHAT: CheckDecl = CheckDecl {
     id: "tree_chat",
     applies: Applies::Chosen,
@@ -510,7 +817,13 @@ pub const TREE_CHAT: CheckDecl = CheckDecl {
     look: Look::Worktree,
 };
 
-/// Recent work in a worktree.
+/// Reads: the dates of the worktree's folder and of its git index, HEAD and HEAD reflog.
+/// Applies to: worktrees no holder's record covers: a record says whether a session uses it, and
+///   recent work counts only without one. The limit is the settings' recent days; no days turns it off.
+/// Finds: tree_held_recent, review: worked on within the limit.
+/// Couldn't look: none. With no date read at all, nothing is said, and it isn't held.
+/// Tested by: tests/worktrees.rs recently_touched_worktree_counts_as_held,
+///   a_worktree_that_may_go_answered_every_question_with_nothing
 pub const TREE_RECENT: CheckDecl = CheckDecl {
     id: "tree_recent",
     applies: Applies::Chosen,
@@ -519,7 +832,15 @@ pub const TREE_RECENT: CheckDecl = CheckDecl {
     look: Look::Worktree,
 };
 
-/// Commits on no branch, or a lock.
+/// Reads: git's list of worktrees (a lock and its reason, a detached HEAD, the commit), and whether the
+///   worktree's commit is in the default branch.
+/// Applies to: worktrees.
+/// Finds: all review. tree_locked, or tree_locked_reason with the reason git keeps: the worktree is
+///   locked. tree_detached: commits on no branch, its HEAD detached and not known to be merged.
+///   tree_no_head: git names no commit for it.
+/// Couldn't look: none.
+/// Tested by: tests/worktrees.rs locked_worktree_is_kept, detached_head_with_own_commits_is_kept,
+///   merged_clean_worktree_is_removed_and_logged
 pub const TREE_GIT: CheckDecl = CheckDecl {
     id: "tree_git",
     applies: Applies::Chosen,
@@ -528,7 +849,23 @@ pub const TREE_GIT: CheckDecl = CheckDecl {
     look: Look::Worktree,
 };
 
-/// Files removing a worktree would lose.
+/// Reads: `git status --ignored` in the worktree: ignored files outside its build folders, and packages
+///   git lists one by one inside one. Then, only when nothing else keeps it, its build folders: local
+///   files no build makes again, git repos inside, and finished packages.
+/// Applies to: worktrees. When something else keeps one, its build folders aren't read, and the
+///   question says it skipped them.
+/// Finds: all review. tree_ignored: ignored files that aren't build output and can't be copied out
+///   (over the save limit, or not measured); smaller ones are copied out and come back on restore.
+///   tree_release: finished packages. wt_nested_repo: a repo in a build folder, which may hold commits.
+/// Couldn't look: wt_ignored_unlisted, when git couldn't list the ignored files; wt_build_unreadable,
+///   when a build folder couldn't be read in full; tree_release_unknown, when the search for packages
+///   couldn't finish.
+/// Tested by: tests/worktrees.rs ignored_files_too_large_to_copy_keep_the_worktree,
+///   ignored_files_that_are_not_build_output_are_copied_out_and_restored,
+///   a_finished_package_in_a_build_folder_keeps_the_worktree,
+///   a_repo_inside_a_build_folder_keeps_the_worktree, ignored_build_output_does_not_block;
+///   tests/safety.rs a_build_folder_that_cannot_be_read_keeps_the_worktree,
+///   a_package_ignored_on_its_own_in_a_build_folder_keeps_the_worktree
 pub const TREE_FILES: CheckDecl = CheckDecl {
     id: "tree_files",
     applies: Applies::Chosen,
@@ -537,7 +874,14 @@ pub const TREE_FILES: CheckDecl = CheckDecl {
     look: Look::Worktree,
 };
 
-/// A kind the user turned off, on a resource of it.
+/// Reads: the kinds the user turned off in the settings.
+/// Applies to: every resource, of every kind, the worktree too. Asked as the evidence is settled: at
+///   the scan, and again right before acting. The scan says it of a worktree itself.
+/// Finds: kind_off, a use, put first: the user keeps it, as with "always keep". The rows of a kind
+///   turned off are left out once everything is decided; what would take one along is kept by `inside`.
+/// Couldn't look: none.
+/// Tested by: tests/cases.rs a_kind_that_is_off_is_not_listed_offered_or_acted_on;
+///   tests/providers.rs a_kind_turned_off_changes_only_its_own_rows_and_what_holds_them
 pub const OFF: CheckDecl = CheckDecl {
     id: "off",
     applies: Applies::Every,

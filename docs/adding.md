@@ -328,8 +328,8 @@ test, and the documentation test fails when a named test doesn't exist.
 
 | The module is | The comment |
 |---|---|
-| a file of its own (a provider, a holder, a platform) | `//!` at the top |
-| a named item (a function, a const, a check) | `///` above it |
+| a file of its own (a provider, a platform) | `//!` at the top |
+| a named item (a function, a const, a check, a holder: several share a file) | `///` above it |
 | a line in a list (a kind in its provider's `kinds`) | `//` above the line: `///` there is a warning (`unused_doc_comments`) and reaches no docs |
 
 **What a kind loses is said in three parts**, in its declared words, not in the comment:
@@ -369,12 +369,12 @@ Kind { id: "xcode-derived", .. },
 **A holder**
 
 ```rust
-//! Program: its name, and how its processes are told (program names, packages).
-//! Records: which ones (its sessions, its worktrees), their format, and the versions it
-//!   knows. Where they are on each system is the platform's, not written here.
-//! Not read: what reads as unreadable (closed, broken, a version it doesn't know, elsewhere).
-//! Processes under a session: what is Own, what is Asked; the rest is Unknown.
-//! Tested by: fixture records, read, broken, absent and elsewhere, each by name.
+/// Program: its name, and how its processes are told (program names, packages).
+/// Records: which ones (its sessions, its worktrees), their format, and the versions it
+///   knows. Where they are on each system is the platform's, not written here.
+/// Not read: what reads as unreadable (closed, broken, a version it doesn't know, elsewhere).
+/// Processes under a session: what is Own, what is Asked; the rest is Unknown.
+/// Tested by: fixture records, read, broken, absent and elsewhere, each by name.
 ```
 
 What it reads its records into, and where the program makes worktrees and scratch

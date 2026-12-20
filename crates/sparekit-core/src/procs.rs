@@ -1,4 +1,4 @@
-//! Processes nobody is using any more: emulators and simulators left running, and dev
+//! Processes nobody is using any more — emulators and simulators left running, and dev
 //! servers, MCP servers and agents' shells whose starter has ended.
 //!
 //! Stopping one is a separate action from removing files: its own list, its own command
@@ -7,6 +7,23 @@
 //!
 //! Command lines can hold passwords and keys, so none is ever saved or shown: only the
 //! program's name, and the name of the script it runs.
+//!
+//! Source: the system's list of processes (on macOS `ps`, on Linux /proc), their network
+//!   connections, and the services the system runs (on macOS `launchctl`); on macOS,
+//!   `xcrun simctl list devices booted` for the simulators that run.
+//! Source absent: with no simctl (Linux) no simulator is found, and that kind has no source.
+//! Source unreadable: when the processes can't be listed nothing is found, and the scan says
+//!   it couldn't read the running processes. Connections that can't be read keep every
+//!   process, and services that can't be read keep every one but emulators, as unknown. A
+//!   simctl that fails gives no simulator, and the scan doesn't say so.
+//! Doesn't see: another user's processes; one whose starter still runs, that the system runs
+//!   as a service, or whose program is in a system or app folder; Gradle's and Kotlin's
+//!   daemons (java), which end by themselves; programs it can't tell as a dev server, an MCP
+//!   server or an agent's shell, and code given on the command line; processes in a
+//!   container. Agent sessions are found by `sessions`, not by this provider's look.
+//! Tested by: src/procs.rs an_idle_server_whose_starter_ended_can_be_stopped, what_keeps_a_process,
+//!   never_listed, names, a_simulator_no_sign_holds_is_offered
+//!   tests/providers.rs every_kind_has_a_resource_on_the_made_up_machine
 
 use crate::config::Config;
 use crate::items::fact_en;
@@ -549,11 +566,43 @@ pub const WORDS: &[(&str, &str)] = &[
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "processes",
     kinds: &[
+        // Found from: a process of the user's whose program is qemu-system-* and whose command line
+        //   names an emulator after -avd, whatever started it.
+        // The owner's word: none.
+        // Tested by: src/procs.rs an_emulator_with_a_window_stays,
+        //   an_emulator_someone_talks_to_stays_and_adb_alone_is_no_one
         crate::provider::Kind { id: "proc-emulator", name: "Android emulator", action: crate::provider::Action::Stop, checks: crate::provider::STOP, loses: &["proc_state", "proc_device_state"], comes_back: &["cb_proc", "cb_proc_device"], gone: &["gone_memory"] },
+        // Found from: on macOS, `simctl list devices booted`; its processes are the tree under the
+        //   launchd_sim whose command line names its UDID.
+        // The owner's word: who booted it isn't asked, since no source tells; who holds it now is
+        //   (2026-12-20).
+        // Tested by: src/procs.rs a_simulator_no_sign_holds_is_offered, a_simulator_a_process_names_is_kept,
+        //   a_simulator_used_lately_is_kept_whatever_its_boot
         crate::provider::Kind { id: "proc-simulator", name: "iOS simulator", action: crate::provider::Action::Stop, checks: crate::provider::SIMULATOR, loses: &["proc_state", "proc_device_state"], comes_back: &["cb_proc", "cb_proc_device"], gone: &["gone_memory"] },
+        // Found from: a process of the user's whose starter has ended (its parent is pid 1), not a
+        //   service and not in a system folder: a known dev tool (vite, next, flask…), a runtime
+        //   running one, or a package manager running a dev script (dev, start, serve…).
+        // The owner's word: none.
+        // Tested by: src/procs.rs an_idle_server_whose_starter_ended_can_be_stopped, names,
+        //   a_server_people_leave_on_is_theirs_to_decide
         crate::provider::Kind { id: "proc-dev", name: "dev server", action: crate::provider::Action::Stop, checks: crate::provider::STOP, loses: &["proc_state", "proc_device_state"], comes_back: &["cb_proc", "cb_proc_device"], gone: &["gone_memory"] },
+        // Found from: as a dev server, its starter ended, but a program or script that has mcp as a
+        //   word of its name.
+        // The owner's word: none.
+        // Tested by: src/procs.rs names
         crate::provider::Kind { id: "proc-mcp", name: "MCP server", action: crate::provider::Action::Stop, checks: crate::provider::STOP, loses: &["proc_state", "proc_device_state"], comes_back: &["cb_proc", "cb_proc_device"], gone: &["gone_memory"] },
+        // Found from: as a dev server, its starter ended, but a shell that runs one of Claude Code's
+        //   shell snapshots (/.claude/shell-snapshots/).
+        // The owner's word: none.
+        // Tested by: src/procs.rs names
         crate::provider::Kind { id: "proc-shell", name: "agent's shell", action: crate::provider::Action::Stop, checks: crate::provider::STOP, loses: &["proc_state", "proc_device_state"], comes_back: &["cb_proc", "cb_proc_device"], gone: &["gone_memory"] },
+        // Found from: not by this provider's look: `sessions` reads each running agent and its
+        //   holder's record, and the scan adds them to the list.
+        // The owner's word: a person may stop a quiet session of the Claude app (2026-12-17); when a
+        //   process started helps tell its role, never proves it (2026-12-20).
+        // Tested by: tests/sessions.rs only_a_quiet_session_that_can_come_back_is_offered,
+        //   only_a_person_stops_it_and_only_while_it_is_still_quiet
+        //   src/procs.rs a_quiet_session_is_told_from_one_with_work_in_it
         crate::provider::Kind { id: "proc-session", name: "agent session", action: crate::provider::Action::Stop, checks: crate::provider::STOP, loses: &["session_loses"], comes_back: &["cb_session"], gone: &["gone_session"] },
     ],
     words: WORDS,

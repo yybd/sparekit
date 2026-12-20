@@ -1,6 +1,6 @@
 //! Simulators, emulators, the images and runtimes they boot from, and VMs.
 //!
-//! What may be removed, and how:
+//! What may be removed, and how —
 //! - iOS simulators (`simctl delete`) and Android emulators (to the Trash): only when not
 //!   running and not used in the last N days. They hold apps and data, and the cost says so.
 //! - Simulator runtimes (`simctl runtime delete`) and Android system images (to the Trash):
@@ -8,6 +8,26 @@
 //!   used recently; an image is kept while an emulator uses it.
 //! - VMs (Colima, Lima, Docker Desktop, OrbStack, Podman, Parallels, UTM): shown, never removed. Their disk
 //!   holds every image, container and volume, and no outside look can tell what matters.
+//!
+//! Source: on macOS, `xcrun simctl`'s lists of devices and runtimes, for simulators; the
+//!   emulators' folder (ANDROID_AVD_HOME, or ~/.android/avd) and its .ini files; the Android
+//!   SDK's system-images; the running processes, for emulators; each VM tool's own disk
+//!   folder (Colima, Lima, Podman; on macOS Docker Desktop, OrbStack, Parallels and UTM; on
+//!   Linux libvirt's images).
+//! Source absent: nothing found. With no simctl (Linux) the scan says iOS simulators aren't
+//!   on this machine, and those kinds have no source; a missing emulators', SDK or VM folder
+//!   is named as not on this machine.
+//! Source unreadable: a simctl that fails gives no simulator and no runtime; the scan says it
+//!   couldn't read them, the notes give simctl's error, and the other sources go on. When the
+//!   processes can't be listed the scan says so, and an emulator whose lock file names no
+//!   live process is kept as unknown. A folder that can't be read gives nothing, unsaid.
+//! Doesn't see: emulators outside the emulators' folder, or a folder whose config.ini isn't
+//!   an emulator's; system images with no package.xml or source.properties; simulators of
+//!   simctl's other sets (Previews, tests), shown as caches; VMs of tools not on its list.
+//! Tested by: tests/items.rs a_broken_simctl_is_reported_and_keeps_nothing_else_from_working,
+//!   simulators_are_not_acted_on_where_the_system_has_none, devices_off_finds_none,
+//!   a_folder_that_is_not_an_emulator_is_never_listed_as_one, vms_are_shown_and_never_removed
+//!   tests/providers.rs every_kind_has_a_resource_on_the_made_up_machine, the_linux_layout_answers_the_same
 
 use crate::config::Config;
 use crate::model::{Fact, Resource, Source};
@@ -100,10 +120,37 @@ pub const DEVICE_WORDS: &[(&str, &str)] = &[
 pub const DEVICES: crate::provider::Provider = crate::provider::Provider {
     id: "devices",
     kinds: &[
+        // Found from: on macOS, `simctl list devices`, one entry per device with its data folder; its
+        //   last use is the newest of simctl's boot and use dates and of its device.plist.
+        // The owner's word: none.
+        // Tested by: tests/items.rs
+        //   simulator_shut_down_goes_with_simctl_delete_and_one_with_apps_is_the_users_to_decide,
+        //   simulator_running_or_booted_after_the_scan_is_kept
         crate::provider::Kind { id: "sim-device", name: "iOS simulator", action: crate::provider::Action::Vendor, checks: &["device_running", "recent", "device_needed"], loses: &["device_apps", "device_empty"], comes_back: &["cb_device"], gone: &["gone_device", "gone_settings"] },
+        // Found from: on macOS, `simctl runtime list`, with its size and last use; the devices simctl
+        //   lists tell which simulators run on each.
+        // The owner's word: none.
+        // Tested by: tests/items.rs runtime_is_kept_while_its_simulators_have_apps_or_run_and_removed_when_not,
+        //   runtime_used_recently_is_kept src/items.rs runtime_names
         crate::provider::Kind { id: "sim-runtime", name: "simulator runtime", action: crate::provider::Action::Vendor, checks: &["device_running", "recent", "device_needed"], loses: &["downloaded_only", "runtime_devices"], comes_back: &["cb_runtime"], gone: &["gone_nothing"] },
+        // Found from: the emulators' folder (ANDROID_AVD_HOME, or ~/.android/avd): each .ini and the
+        //   folder it points to, and .avd folders no .ini names; only a folder whose config.ini is an
+        //   emulator's counts. It runs when its lock file or a command line names it.
+        // The owner's word: none.
+        // Tested by: tests/items.rs emulator_used_recently_is_kept_and_an_old_one_goes_with_its_ini,
+        //   running_emulator_is_kept_by_command_line_and_by_lock_file,
+        //   a_folder_that_is_not_an_emulator_is_never_listed_as_one
         crate::provider::Kind { id: "android-avd", name: "Android emulator", action: crate::provider::Action::Trash, checks: &["device_running", "recent"], loses: &["avd_data"], comes_back: &["cb_avd"], gone: &["gone_avd"] },
+        // Found from: the Android SDK's system-images, a folder per API level, tag and ABI holding a
+        //   package.xml or source.properties; each emulator's config.ini names the image it boots.
+        // The owner's word: none.
+        // Tested by: tests/items.rs unused_android_image_goes_to_the_trash_used_one_is_kept
         crate::provider::Kind { id: "android-image", name: "Android system image", action: crate::provider::Action::Trash, checks: &["recent", "device_needed"], loses: &["downloaded_only"], comes_back: &["cb_android_image"], gone: &["gone_nothing"] },
+        // Found from: each tool's disk folder; one VM per instance folder (Colima, Lima, Podman), per
+        //   bundle (on macOS Parallels' .pvm and .macvm, UTM's .utm), else the whole folder as one.
+        // The owner's word: none.
+        // Tested by: tests/items.rs vms_are_shown_and_never_removed,
+        //   parallels_and_utm_machines_are_listed_one_by_one_and_never_removed
         crate::provider::Kind { id: "vm", name: "virtual machine", action: crate::provider::Action::Show, checks: &[], loses: &["vm_everything", "vm_computer"], comes_back: &["cb_none"], gone: &["gone_vm"] },
     ],
     words: DEVICE_WORDS,

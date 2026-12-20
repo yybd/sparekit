@@ -5,6 +5,21 @@
 //! - Conversations and app data of agents, and Ollama's store: shown, never removed. Nothing
 //!   brings a conversation back, and Ollama shares files between models, so its own command
 //!   has to remove them.
+//!
+//! Source: the tools' own folders. Hugging Face's hub (`HF_HUB_CACHE` or `HF_HOME` when set),
+//!   LM Studio's models, Whisper's; the data folders each agent's holder declares, with
+//!   AnythingLLM's storage and Ollama's model store. Which process has a model file open
+//!   comes from the system (`lsof`, or `/proc` on Linux).
+//! Source absent: a folder that isn't there gives nothing, and the scan names it as not on
+//!   this machine.
+//! Source unreadable: a folder there that can't be listed gives nothing, and the scan still
+//!   says it was read. When open files can't be listed, the scan says so and every model
+//!   is kept by an unknown holding.
+//! Doesn't see: models other tools keep elsewhere; in Whisper's folder, files not ending in
+//!   `.pt`; in the hub, folders not named `models--`, `datasets--` or `spaces--`; in LM
+//!   Studio, anything not two levels down. Ollama's models only as its one store, shown.
+//! Tested by: tests/tools.rs a_model_goes_with_its_own_files_and_leaves_the_shared_ones,
+//!   a_recent_or_open_model_is_kept_and_agent_data_is_only_shown, an_unknown_hugging_face_layout_is_kept
 
 use crate::config::Config;
 use crate::hosts::{open_files, CwdProc};
@@ -49,7 +64,20 @@ pub const WORDS: &[(&str, &str)] = &[
 /// Models of local AI tools, and what the agents keep on disk.
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "ai",
-    kinds: &[crate::provider::Kind { id: "ai-model", name: "AI model", action: crate::provider::Action::Trash, checks: &["model_open", "recent", "model_needed"], loses: &["downloaded_only", "model_setup"], comes_back: &["cb_hf", "cb_lms", "cb_model_file"], gone: &["gone_nothing"] }, crate::provider::Kind { id: "ai-data", name: "agent data", action: crate::provider::Action::Show, checks: &[], loses: &["ai_chats", "downloaded_only", "ai_app_data"], comes_back: &["cb_none", "cb_ollama"], gone: &["gone_chats"] }],
+    kinds: &[
+        // Found from: Hugging Face's hub, one per repo; LM Studio's models, one per model folder;
+        //   Whisper's folder, one per `.pt` file.
+        // The owner's word: none.
+        // Tested by: tests/tools.rs a_model_goes_with_its_own_files_and_leaves_the_shared_ones,
+        //   a_recent_or_open_model_is_kept_and_agent_data_is_only_shown;
+        //   tests/safety.rs a_model_read_three_weeks_ago_is_kept_by_its_own_longer_rule
+        crate::provider::Kind { id: "ai-model", name: "AI model", action: crate::provider::Action::Trash, checks: &["model_open", "recent", "model_needed"], loses: &["downloaded_only", "model_setup"], comes_back: &["cb_hf", "cb_lms", "cb_model_file"], gone: &["gone_nothing"] },
+        // Found from: the data folders each agent's holder declares, AnythingLLM's storage and
+        //   Ollama's model store, one item per folder that is there.
+        // The owner's word: none.
+        // Tested by: tests/tools.rs a_recent_or_open_model_is_kept_and_agent_data_is_only_shown
+        crate::provider::Kind { id: "ai-data", name: "agent data", action: crate::provider::Action::Show, checks: &[], loses: &["ai_chats", "downloaded_only", "ai_app_data"], comes_back: &["cb_none", "cb_ollama"], gone: &["gone_chats"] },
+    ],
     words: WORDS,
     needs: &[],
     on: |cfg| cfg.ai,

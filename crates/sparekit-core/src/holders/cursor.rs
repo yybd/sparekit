@@ -5,6 +5,21 @@ use crate::sqlite::rows as sqlite_rows;
 use crate::util::canon;
 use std::path::{Path, PathBuf};
 
+/// Program: Cursor, told by its program `cursor-agent`, its app names `Cursor` and `Grok Build`,
+///   and a program under `/cursor-agent/versions/` (the `node` its command brings).
+/// Records: its chats, in `User/globalStorage/state.vscdb`, the `composerHeaders` table (name,
+///   folder, isArchived, isWorktree, times) with each chat's `composerData` in `cursorDiskKV`
+///   for the worktree it works in or keeps. An untitled chat's folder is not counted. Where they
+///   are on each system is the platform's, not written here.
+/// Not read: chats kept the older way, in `cursorDiskKV` with no `composerHeaders` (version); a
+///   database the query fails on, or an open chat in a worktree that names none (broken). No
+///   database is absent; one with no chats at all is read, empty.
+/// Processes under a session: none told by it; the rest is Unknown.
+/// Tested by: src/holders/mod.rs records_not_there_are_absent_and_broken_ones_are_unreadable;
+///   tests/worktrees.rs an_open_cursor_chat_holds_its_worktree_and_an_archived_one_does_not,
+///   chats_of_a_cursor_sparekit_does_not_read_keep_every_worktree;
+///   src/holders/shown.rs agents_are_known_by_program_and_by_script,
+///   a_process_is_named_by_the_nearest_agent_or_app_above_it
 pub const AGENT: Holder = Holder {
     id: "cursor",
     name: "Cursor",

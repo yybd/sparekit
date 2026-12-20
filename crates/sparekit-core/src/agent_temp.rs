@@ -7,6 +7,18 @@
 //! `recent_days` after the last change anywhere in it. A folder named by a number sparekit
 //! can't tie to a session goes by the last change alone, and says so. What goes moves to
 //! the Trash, so `restore` brings it back until the Trash is emptied.
+//!
+//! Source: the scratch folder each agent's holder declares under the system's temp folder,
+//!   read two levels down; the holders' session records, to tie a folder to its session;
+//!   and the system's list of open files, for a process working inside.
+//! Source absent: no declared folder there gives nothing, and the scan names each one as
+//!   not on this machine.
+//! Source unreadable: a folder that can't be listed gives nothing, and the scan still says
+//!   it was read. Session records that can't be read, or open files that can't be listed,
+//!   keep every folder by an unknown holding.
+//! Doesn't see: agents whose holder declares no scratch folder; folders other than
+//!   `s/<number>` and `<project>/<session id>`; files lying loose in the temp folder.
+//! Tested by: tests/tools.rs an_agents_scratch_folder_goes_only_when_nothing_uses_it_and_it_is_old
 
 use crate::config::Config;
 use crate::hosts::CwdProc;
@@ -45,7 +57,14 @@ pub const WORDS: &[(&str, &str)] = &[
 /// The scratch folders agents leave in the temp folder, one a session.
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "agent-temp",
-    kinds: &[crate::provider::Kind { id: KIND, name: "agent scratch folder", action: crate::provider::Action::Trash, checks: &["proc_inside", "temp_session", "temp_recent"], loses: &["temp_files"], comes_back: &["cb_temp"], gone: &["gone_temp"] }],
+    kinds: &[
+        // Found from: one per session folder in each agent's scratch folder, `s/<number>` or
+        //   `<project>/<session id>`.
+        // The owner's word: not on the list a policy may remove: one may hold the user's own
+        //   draft, which nothing makes again (2026-12-20). A person may still remove one.
+        // Tested by: tests/tools.rs an_agents_scratch_folder_goes_only_when_nothing_uses_it_and_it_is_old
+        crate::provider::Kind { id: KIND, name: "agent scratch folder", action: crate::provider::Action::Trash, checks: &["proc_inside", "temp_session", "temp_recent"], loses: &["temp_files"], comes_back: &["cb_temp"], gone: &["gone_temp"] },
+    ],
     words: WORDS,
     needs: &[],
     on: |cfg| cfg.ai && !cfg.agent_temp_dirs.is_empty(),

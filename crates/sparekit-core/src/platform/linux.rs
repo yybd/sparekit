@@ -1,7 +1,29 @@
-//! Linux: enough to scan, and no more. What is a file under `/proc` or `/etc` is read in
-//! `procfs`, which has the tests; this file says where those are, and answers the rest.
-//! A scan was compared with the system's own tools on a real machine (docs/linux.md), and
-//! one kind is removed here so far: `ONLY_KINDS`.
+//! Linux. What is a file under `/proc` or `/etc` is read in `procfs`, which has the tests;
+//! this file says where those are, and answers the rest. A scan was compared with the
+//! system's own tools on a real machine (docs/linux.md), and every kind is removed here.
+//!
+//! System: Linux. Every step of the order in docs/systems.md is open (6, stopping processes,
+//!   as far as it can): `ONLY_KINDS` is empty, by the owner's word of 2026-12-19.
+//! Facts it gives: processes, open files, sockets, services (systemd) and memory from
+//!   `/proc`; this computer from `/etc/machine-id`; the disk. Unknown: the bytes a file
+//!   shares on btrfs, XFS, ZFS or bcachefs, so what a removal frees there. Not there:
+//!   property lists, local snapshots (counted as none), reading a folder in one call.
+//!   Programs keep their records where XDG says, `{app}` `XDG_CONFIG_HOME` (`.config`),
+//!   `{caches}` `XDG_CACHE_HOME` (`.cache`), `{data}` `XDG_DATA_HOME` (`.local/share`);
+//!   the temp folder is `/tmp`, sparekit's own files under `XDG_STATE_HOME`; the trash is
+//!   the desktop's, in `{data}/Trash`.
+//! Methods it carries out: all but `simctl`'s, which are review (no simulators here). It
+//!   brings back what went to the trash and a worktree; what `rustup` deleted and a stopped
+//!   process don't come back.
+//! Tested by: src/platform/linux.rs only_the_button_that_does_it_is_a_yes,
+//!   a_place_is_where_the_user_set_it_or_the_usual_one,
+//!   a_thing_in_the_desktops_trash_has_its_note_and_loses_it_when_it_comes_back;
+//!   src/platform/procfs.rs processes_are_read_whole_whatever_they_call_themselves,
+//!   open_files_name_the_folder_a_process_works_in, sockets_services_and_memory;
+//!   src/platform/mod.rs every_method_has_an_answer_on_every_system;
+//!   tests/cases.rs a_kind_with_no_source_here_is_not_shown,
+//!   a_method_the_system_cant_carry_out_is_review_and_shown, restore_refuses_where_the_system_cant_bring_back;
+//!   tests/providers.rs every_kind_has_a_resource_on_the_made_up_machine
 
 use super::{procfs, Mem, Open, Places, Process, Socket};
 use crate::memory::Memory;

@@ -6,6 +6,22 @@ use crate::util::canon;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+/// Program: Antigravity, told by its program `agy`, and by a `language_server…` program whose
+///   path has `/Antigravity` in it (what runs its own window's agents). No app name is listed.
+/// Records: its conversations, in a `conversation_summaries.db` of its app, of `agy` and of its
+///   editor (conversation_id, title, workspace_uris as a JSON list of file addresses,
+///   last_modified_time); archived marks come from its `conversations_fts` table, and without
+///   that table every conversation counts as open. A conversation one list archives and another
+///   shows going on after is open. Where they are on each system is the platform's, not
+///   written here.
+/// Not read: a list the query fails on, or whose workspace_uris isn't a JSON list (broken).
+///   None of the three there is absent.
+/// Processes under a session: none told by it; the rest is Unknown.
+/// Tested by: src/holders/mod.rs records_not_there_are_absent_and_broken_ones_are_unreadable;
+///   tests/worktrees.rs
+///   an_open_antigravity_conversation_holds_its_worktree_and_an_archived_one_does_not;
+///   tests/evidence.rs conflicting_antigravity, antigravity_equal_instants_with_different_offsets;
+///   src/holders/shown.rs agents_are_known_by_program_and_by_script
 pub const AGENT: Holder = Holder {
     id: "antigravity",
     name: "Antigravity",

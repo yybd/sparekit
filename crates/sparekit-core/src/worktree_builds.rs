@@ -37,7 +37,15 @@ pub const WORDS: &[(&str, &str)] = &[
     ("wt_locked", "its worktree is locked in git"),
 ];
 
-/// The kind, found by the worktrees provider: one source, git.
+/// Found from: the build folders inside each worktree the scan keeps, found by the worktrees
+///   provider: one source, git. Listed only while caches are on.
+/// The owner's word: a worktree kept for uncommitted work, or by an open session quiet for 7
+///   days, keeps its git-ignored build folders no more (2026-12-15); a Swift package its
+///   package manager downloaded, clean, is the one repo allowed inside (2026-12-15); a policy
+///   may remove it (2026-12-18).
+/// Tested by: tests/caches.rs build_folders_of_a_dirty_worktree_held_by_a_quiet_session_go_and_come_back,
+///   a_worktree_that_can_go_whole_does_not_list_its_build_folders,
+///   a_clean_downloaded_package_copy_does_not_keep_the_build_folder_but_work_in_it_does
 pub const KIND_DECL: crate::provider::Kind = crate::provider::Kind { id: KIND, name: "build folder of a worktree", action: crate::provider::Action::Trash, checks: &["proc_inside", "tree_session", "tree_build_recent", "work"], loses: &["build_output"], comes_back: &["cb_build"], gone: &["gone_nothing"] };
 
 /// The build folders inside the worktrees that stay, and the source they are listed under.
