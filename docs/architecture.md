@@ -113,9 +113,11 @@ Every resource is a `Resource` (`model.rs`), whoever found it: its id, kind, nam
 fingerprint, its place on the disk or its memory, the holdings found on it and by which
 check, its method and its answer.
 
-- **`key`** names it for good: a path, a simulator's UDID, a process's pid and start time.
+- **`key`** finds it again: a path, a simulator's UDID, a process's pid and start time. It
+  is where to look, not proof that it is the same thing: that is the fingerprint's.
 - **`id`** is a short hash of its kind and key.
-- **`fingerprint`** must be the same when it is acted on as when it was shown.
+- **`fingerprint`** must be the same when it is acted on as when it was shown, and tells the
+  thing itself: one made again under the same key is another.
 
 The report (version 5) lists resources by what is done with them: worktrees, other
 resources on the disk, processes and sessions, all of the one structure.
@@ -124,7 +126,8 @@ resources on the disk, processes and sessions, all of the one structure.
 
 1. A **provider** finds it, of a kind it declared, with a source for every place it looked.
 2. The **core** admits it. A kind not declared, or a method its action doesn't allow,
-   makes it shown only. A resource of a kind that is off is dropped before the report.
+   makes it shown only. A resource of a kind that is off stays in every step below, so it
+   keeps protecting what contains it; it is left out of the list only at the end.
 3. Each **holder** reads its records into states. Records that can't be read are kept as
    such, never as an empty list.
 4. The **core** asks every **check** that applies to it: those that apply to every

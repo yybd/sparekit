@@ -105,13 +105,14 @@ pub const PROVIDER: Provider = Provider {
     ],
     needs: &[],
     discover,
-    find: |_, old| one(Path::new(&old.key)),
+    // Conda's list says which environments there are: one no longer in it is gone, even
+    // when its folder is still there.
+    find: |look, old| listed(look).ok()?.iter().any(|l| l == &old.key).then(|| one(Path::new(&old.key)))?,
 };
 
 fn discover(look: &mut Look) -> Found {
-    let list = look.cfg.conda_list.clone();
-    let text = match std::fs::read_to_string(&list) {
-        Ok(t) => t,
+    let lines = match listed(look) {
+        Ok(l) => l,
         Err(e) => {
             // Not there: conda isn't used here. There and unreadable: said, and nothing found.
             let state = if e.kind() == std::io::ErrorKind::NotFound { "not on this machine" } else { "couldn't be read" };
@@ -120,20 +121,28 @@ fn discover(look: &mut Look) -> Found {
         }
     };
     look.sources.push(Source::new("conda", "conda-env", "s_conda", &[], "conda's list: read".into()));
-    text.lines().filter_map(|l| one(Path::new(l.trim()))).map(|r| { let d = r.path.clone(); (r, d) }).collect()
+    lines.iter().filter_map(|l| one(Path::new(l))).map(|r| { let d = r.path.clone(); (r, d) }).collect()
+}
+
+/// Conda's own list of environments, one path a line.
+fn listed(look: &Look) -> std::io::Result<Vec<String>> {
+    let text = std::fs::read_to_string(&look.cfg.conda_list)?;
+    Ok(text.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect())
 }
 
 /// One environment as it is now, by its key; None when it is gone.
 fn one(dir: &Path) -> Option<Resource> {
-    let m = std::fs::metadata(dir.join("conda-meta")).ok()?;
+    // `conda-meta` says it is an environment; the identity is the environment's own folder.
+    std::fs::metadata(dir.join("conda-meta")).ok()?;
+    let m = crate::platform::meta(&std::fs::symlink_metadata(dir).ok()?);
     let key = dir.to_string_lossy().into_owned();
     Some(Resource {
         id: id_for(Path::new(&format!("conda-env:{key}"))),
         kind: "conda-env".into(),
         name: dir.file_name()?.to_string_lossy().into_owned(),
-        // The folder itself (its device and inode) and when it last changed: a folder made
-        // again at the same path is another resource.
-        fingerprint: format!("{}:{}|{:?}", m.dev(), m.ino(), m.modified().ok()),
+        // The folder itself (its device and inode, from the platform) and when it last
+        // changed: a folder made again at the same path is another resource.
+        fingerprint: format!("{}:{}|{:?}", m.dev, m.ino, m.modified),
         path: Some(dir.to_path_buf()),
         method: Method::None,          // a kind that only shows has no method
         key,
@@ -244,7 +253,8 @@ fn read_threads(dir: &Path, running: bool) -> Read<Vec<State>> {
         }
         let v: Option<serde_json::Value> = std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice(&b).ok());
         // One file that can't be read may name any folder: the records are unread.
-        let Some(cwd) = v.as_ref().and_then(|v| v["cwd"].as_str()) else {
+        // It must name a whole path: an empty or relative one names no folder.
+        let Some(cwd) = v.as_ref().and_then(|v| v["cwd"].as_str()).filter(|c| Path::new(c).is_absolute()) else {
             return Read::Unreadable { place: e.path(), how: "broken" };
         };
         // An empty or unknown value doesn't say it is archived.
@@ -297,7 +307,7 @@ The one way in with no code is a claim, and a claim only keeps.
 |---|---|---|---|---|
 | Add | a line in its provider's `kinds` | `src/<name>.rs`, `provider::ALL`, `mod` in `lib.rs` | once, where many kinds need it; listed in each kind's `checks`, or applying to every resource | `src/holders/<name>.rs` or a line in `others.rs`; `holders::ALL` |
 | Words | `kind_`, `kinds_`, `f_`, `s_` in ten languages | the same, for each kind | `f_` for each holding, `ev_q_` in ten languages | none |
-| Take out | the user's switch (`skip_kinds`); in code, delete the line | delete it and its kinds | the owner's word | delete it; its records stop being read |
+| Take out | the user's switch (`skip_kinds`); in code, delete the line and add its id to the retired ids | delete it and its kinds, their ids retired | the owner's word | the owner's word; the same fixture before and after, every newly offered resource named |
 | Keep working | its words; the checks it chooses exist | a changed source finds nothing until fixed | every failure says "couldn't look" | a changed format reads as `unknown` |
 | Test | its provider's, in a temp dir; `tests/providers.rs` | real files in a temp dir; `tests/providers.rs` | finds the holding; a failure is `unknown` | read, broken, absent, elsewhere |
 | Owner's word | to let it act | to let its kinds act | to take out or weaken | none to read records; a `child` that lets more be stopped needs it |

@@ -145,10 +145,12 @@ On Windows the platform carries out moving to the Trash with the Recycle Bin
 4. The Recycle Bin, moving to it and bringing back.
 5. Kinds that come back by themselves: build folders, then caches.
 6. Android and WSL disks, then agents' worktrees, last of the kinds.
-7. Stopping processes, once there is a way to ask one to end.
+7. Stopping processes, once there is a way to ask one to end. Until then the platform says
+   it can't, and a stop is refused: in the shared cases that refusal is the right answer.
+8. The app's installer and its notification-area icon.
 
-This follows the order every system opens in ([systems.md](systems.md)).
-5. The app's installer and its notification-area icon.
+This follows the order every system opens in ([systems.md](systems.md)). The tests where
+one way of finding who works in a folder fails and the other runs are planned with step 2.
 
 **WSL is a system of its own.** Agents that run inside it keep their worktrees on its Linux
 disk, where the Linux build runs ([linux.md](linux.md)).

@@ -181,9 +181,9 @@ then three hard parts of its own: who works inside a folder, paths, and the Recy
 | 1 (done) | S1 to S3 on macOS | the suite passes and a real scan says what it said before |
 | 2 (done) | Linux answers, scan only | a real scan on a Linux machine, compared by hand with `du`, `ps` and `free` |
 | 3 | S4 to S7 | CI green on macOS and Linux |
-| 4 (done) | Linux removes, stops and brings back every kind | a person removes a worktree and stops a process at a terminal on a real machine |
+| 4 (done) | Linux removes and stops every kind, and brings back what its method lets come back | a person removes a worktree and stops a process at a terminal on a real machine |
 | 5 | Windows answers, scan only | as stage 2 |
-| 6 | Windows removes | as stage 4 |
+| 6 | Windows removes and brings back, method by method | a person removes a build folder to the Recycle Bin and brings it back on a real machine; stopping waits for its own step |
 | 7 | The app on each system | Linux: a `.deb` today ([linux.md](linux.md#what-macos-has-and-linux-doesnt-yet)) |
 
 ## Decisions that are the owner's

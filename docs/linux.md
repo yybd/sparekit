@@ -10,6 +10,10 @@ not what a vendor's tool deleted, nor a stopped process), from the
 command line, through an agent, by a policy and in the app. Not on Linux: what only macOS
 has (Xcode, simulators, iPhone backups, the Claude app).
 
+That the platform can stop a process is not that a given one may be stopped: that is the
+checks'. A quiet session of the Claude app may be stopped only where the app runs, so never
+on Linux.
+
 The platform ([model.md](model.md#7-core)) is how sparekit looks and acts on each system.
 `platform/procfs.rs` reads a folder shaped like `/proc`, and has tests on a made-up one;
 `platform/linux.rs` points it at the real one and answers the rest. Shared with macOS in
@@ -38,6 +42,10 @@ choose. It is read from `/proc` directly: `lsof` is not installed by default (*s
   one in another machine's VM.
 - **If not one process's working folder can be read**, `open_files` fails, and every
   resource with a place on the disk has an unknown holding.
+- **A process whose working folder can be read but whose open files can't** (its `fd`
+  folder) is a partial answer: by the model, an unknown holding on every resource it could
+  be using. **Not so in the code yet:** `open_files` skips that `fd` folder without a word,
+  and the process is listed with its working folder only.
 
 ## Processes
 

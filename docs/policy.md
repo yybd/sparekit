@@ -129,19 +129,20 @@ it, install it again. To stop it, `sudo rm` it.
 
 1. Read the policy. If it doesn't count, say why and stop. On a machine where sparekit only
    looks, stop too.
-2. Scan the policy's folders, as a scan for a person does, with the rules for recent use
+2. On a machine with no trash, delete what has waited `hold_days` in sparekit's own trash,
+   as any removal there does. This comes before the scan, and happens even when nothing new
+   goes.
+3. Scan the policy's folders, as a scan for a person does, with the rules for recent use
    raised to the policy's age where it is longer.
-3. Keep what is a `candidate`, of the policy's kinds, under its folders and old enough. Sort
+4. Keep what is a `candidate`, of the policy's kinds, under its folders and old enough. Sort
    oldest first.
-4. For each, in turn, until the cap: the core removes it, as for a person. It looks again
+5. For each, in turn, until the cap: the core removes it, as for a person. It looks again
    through the provider (the same key, the same fingerprint, every check asked again),
    takes the policy as the person's approval, carries out the method, and writes the log
    line before and after. A resource that has a holding now is kept, and the reason is
    given.
-5. On a machine with no trash, also delete what has waited `hold_days` in sparekit's own
-   trash, as any removal there does.
 
-`--dry-run` does 1 to 3 and says what would go. It removes nothing.
+`--dry-run` does 1, 3 and 4 and says what would go. It removes nothing.
 
 sparekit adds no timer of its own. Run it from whatever the machine already uses to run
 things on time: launchd, cron, the CI's own schedule.

@@ -232,7 +232,9 @@ removal:
 - **Not holdings here**: uncommitted changes and an open, quiet session (safety rule 4).
   Neither is touched, and the session builds or installs again. Both are named on the
   resource, so the person deciding sees them.
-- The build folders of a worktree that can go whole aren't listed, as they go with it. The
+- The build folders of a worktree that can go whole aren't listed, as they go with it. They
+  are left out only after the core has decided, so leaving a row out never drops a
+  holding: a build folder of a kind that is off keeps its worktree, which says why. The
   totals count a listed folder once, as itself and not again in its worktree. Taking a
   folder out leaves its parent's date as it was, so it doesn't pass for work on the worktree.
 
@@ -443,6 +445,9 @@ These checks apply to every resource, and no kind can refuse them
 ([model.md](model.md#4-check)). Removing or weakening one needs the owner's word
 ([model.md](model.md#8-rules)), and a test fails when one changes.
 
+- **A kind the user turned off** (use: the user keeps it): a resource of that kind, and any
+  resource whose action would reach one, is kept. When what an action reaches can't be
+  told (a source inside it couldn't be read), that is an unknown holding.
 - **A file open in it** (use): one look at the machine's open files per scan, a fresh one per
   recheck (safety rule 11).
 - **On the user's `keep` list** (use): places, not spelling (safety rule 12). Nothing in

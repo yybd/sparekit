@@ -156,10 +156,16 @@ In the settings, the kinds that are off, by their ids:
 { "skip_kinds": ["ios-backup"] }
 ```
 
+**Not built yet:** the settings don't read `skip_kinds` today, and refuse it as a key they
+don't know ([model.md](model.md#where-the-code-doesnt-match-yet)).
+
 - **An id no kind has is an error in the settings**, which stops every removal until it is
-  fixed.
-- **A resource of a kind that is off is not listed, not offered and not acted on.** The
-  report names the kinds that are off.
+  fixed: a mistyped id would otherwise leave on a kind the user meant to turn off. **A
+  retired id** (of a kind taken out of the code, kept in the core's list) is not an error:
+  the kind is gone, and the setting stays valid.
+- **A resource of a kind that is off is still found and checked**, so it keeps protecting
+  what contains it; it is not listed, not offered and not acted on. The report names the
+  kinds that are off.
 - **Turning one off keeps more, and is saved at once. Turning one on offers more**, and is
   saved only after a yes in a dialog of the system. Either change is written to the log
   first.

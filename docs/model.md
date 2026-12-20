@@ -19,7 +19,7 @@ Seven, and nothing else:
 
 | Concept | What it is | In one line |
 |---|---|---|
-| **Resource** | one thing one action frees | what may go |
+| **Resource** | one thing sparekit finds and shows, that one action may free | what may go, or is only shown |
 | **Kind** | a family of resources under one rule | what is done with it, and what is checked |
 | **Provider** | code that finds resources of its kinds, from one source | where they are |
 | **Check** | code that looks at one thing and finds holdings | why they stay |
@@ -52,9 +52,10 @@ fingerprint tells the thing itself, so one made again under the same key is anot
 - **A process's memory is what it takes, not what stopping it frees.** Its resident size
   counts the pages it shares in every program that shares them, and on macOS its
   compressed memory and its swap are counted together.
-- **Not a resource:** an amount of memory; what takes room that no action frees (the RAM's
-  wired part, the system's cached files, what is inside a VM); a program sparekit may not
-  stop.
+- **Not a resource:** what isn't one thing that sparekit finds and could free by one
+  action: an amount of memory; the RAM's wired part; the system's cached files; what is
+  inside a VM (the VM itself is a resource that only shows); a program in the memory bar
+  that sparekit doesn't find as a resource.
 
 ## 2. Kind
 
@@ -66,8 +67,9 @@ fingerprint tells the thing itself, so one made again under the same key is anot
 - **what is lost and how it comes back**, in words, in all ten languages.
 
 **A kind is the unit the user turns on and off.** `skip_kinds` in the settings lists the
-kinds that are off. A resource of a kind that is off is not listed, not offered and not
-acted on, and a removal or a stop refuses one turned off since the scan. The report names
+kinds that are off. A resource of a kind that is off is still found and checked, so it
+keeps protecting what contains it; it is only left out of the list after the core has
+decided, never offered and never acted on, and a removal or a stop refuses one turned off since the scan. The report names
 the kinds that are off. **An off kind is kept from indirect removal too**: an action that
 would remove one inside what it reaches is kept, by a holding of type use (the user keeps
 it), as "always keep" does; an action that doesn't reach it goes by its other checks
@@ -107,6 +109,10 @@ the holdings there are — or says it couldn't look.** Only checks find holdings
   may live with its provider; it is still a check, and the core asks it as any other.
 - **Every check starts as not looked at.** Only its answer changes that. A check that
   wasn't asked, couldn't look, was cut off or is turned off is an `unknown` holding.
+- **A partial answer is an unknown answer** wherever what is missing could change the
+  decision: a process whose working folder was read but whose open files couldn't be is
+  an `unknown` holding on every resource it could be using. A process known to have ended,
+  or one outside what the check is meant to see, is not.
 - **What a check is meant to see bounds it.** Another user's processes are outside what
   any check sees, on every system: that is said in the scan, not held.
 
@@ -153,7 +159,11 @@ read them. Claude Code and the Claude app are two programs, so two holders.
 
 ## 7. Core
 
-**The core decides and acts. It finds no holding and knows no kind and no program.** For
+**The core decides and acts. It finds no holding and knows no kind and no program.** It
+works in one order, so that what is shown never changes what is protected: providers find
+every resource, a kind that is off included; it knows what each action would reach; it
+asks the checks; it decides; and only then it leaves out of the list what is off, and a
+row inside another that already goes (a build folder in a worktree that goes whole). For
 every resource it:
 
 1. **asks** every check that applies to it;
@@ -312,7 +322,9 @@ the shared tests of each platform.
 | A removal cut off part way | the log shows what was done; `restore` brings back what can come back | yes for removal; a stop has no first line |
 | The first action reached what the person needed | nothing more is offered only because it may go | no: there is no goal yet ([design.md](design.md)) |
 | A file is open in a resource | the resource is kept (use) | yes on macOS and Linux |
-| Something needed can't be read on this system | an unknown holding | yes on macOS and Linux |
+| Something needed can't be read on this system | an unknown holding | yes on macOS and Linux when nothing can be read |
+| A process's working folder is read but its open files can't be | an unknown holding on what it could be using | no on Linux: the open files are skipped without a word (`procfs.rs`) |
+| A worktree holds a build folder of a kind that is off | the worktree is kept, and says why | no: there is no switch per kind yet |
 | The system can't carry out the kind's method | a review holding: shown, not offered | in part: `no_trash`, `not_here` give missing |
 | A process under a session whose role can't be told | the stop is kept | no: the three-minute rule |
 | Bringing back to a path something now holds | refused, nothing overwritten | yes (`restore.rs`) |
@@ -338,6 +350,9 @@ the shared tests of each platform.
   resource.
 - **There is no list of retired kind ids.**
 - **A policy's cap counts a resource of unknown size as nothing**; by the model it is left.
+- **A partial read of a process's open files on Linux counts as read.** `open_files` in
+  `procfs.rs` skips a process's `fd` folder that can't be listed, and the process stays in
+  the list with only its working folder: a file it holds open there is not seen.
 - **The platform doesn't answer per method.** It has `can_change` (every action or none)
   and `ONLY_KINDS` (a whole kind), and whether there is a trash folder; it doesn't say
   whether it can stop a process or bring something back.
