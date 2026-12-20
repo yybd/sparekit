@@ -87,7 +87,7 @@ open one.
 | **Disk** (`#space`, the first) | what can be removed, at least; free space and the disk's size | the disk's bar (can go, in the Trash, used); the Trash's line, or sparekit's own trash and its days; **What can go**: a search box, groups by kind or by project, each resource with its tick, and the one button; **What stays, and why**: one line a reason; notes of the scan |
 | **Memory & processes** (`#mem`) | what stopping would give back, at most; free memory and its total | the RAM's bar by its parts, the swap's meter, running VMs; **What can be stopped**: a search box, forgotten processes with ticks, the one button; **What runs**: agent sessions with their memory and what they started, then processes kept and why |
 | **History** (`#hist`) | | every removal, stop and restore: when, what, what was checked then, the measured space, and whether it came back, with the way back |
-| **Rules** (`#rules`) | | **Your rules**: every threshold with its value, its default and whether it was changed; "Advanced", off until ticked, to change them; where the file is. **How each kind is judged**: for each group, where the last scan looked and what it couldn't check, a row for each kind (when it is offered, how it goes, how it comes back, its switch), then what always stays |
+| **Rules** (`#rules`) | | **Your rules**: every threshold with its value, its default and whether it was changed; "Advanced", off until ticked, to change them; where the file is. **How each kind is judged**: for each group, where the last scan looked and what it couldn't check, a row for each kind (when it is offered, how it goes, how it comes back, its switch), then what always stays. **Modules**, off until ticked: every kind, provider, check, holder and the platform, as declared and as the last scan found it ([below](#the-modules-view)) |
 | **AI agent & terminal** (`#agent`) | | the sentence to give an agent; which agents are connected, and the command for one that isn't; the command for a terminal |
 
 - **The header's status** says when the last scan was and when the next is, "scanning…"
@@ -114,6 +114,33 @@ open one.
 | A request ended | what went and what stayed, each with why, where it was asked, with the way back |
 | A resource changed since the scan | at the dialog it is left out and named; after, it is under what stayed |
 | The app isn't running (the MCP's own page) | the same page, served by the MCP server |
+
+### The modules view
+
+For whoever keeps sparekit working: every module, with what it declares and how it did in
+the last scan. On the Rules screen, under "Modules", off until ticked. It is there to show
+the failures that break toward keeping and so stay quiet: a holder whose records changed
+format reads as unknown and keeps everything; a provider whose source moved finds nothing;
+a check that always fails never lets anything be offered.
+
+| Module | From its declaration | From the last scan |
+|---|---|---|
+| **Kind** | its action, the checks it chooses with their parameters, what is lost, what comes back and what can't, whether it frees disk or memory, its switch | how many were found, how many are offered, how many stay and by which holdings |
+| **Provider** | its source and its kinds | the source read, absent or unreadable, and why; how long it took |
+| **Check** | whether it applies to every resource or to the kinds that choose it; the holdings it can find | how many resources it answered for, how many it found a holding on, how many it couldn't look at, and why |
+| **Holder** | the program, how its processes are told, which records it reads | each record's reading: read, absent, closed, broken, a version it doesn't know, elsewhere; how many states it read; how many processes under its sessions were own, asked and unknown |
+| **Platform** | the system, and its step in the order a system opens in | which facts it gave and which it couldn't; which methods it can carry out here |
+
+- **A module that didn't do its work is first in its list and marked**: a source not read,
+  records unreadable, a check that couldn't look, a method the system can't carry out.
+  When there is one, the Rules screen says so in one line above "Modules", ticked or not.
+- **Everything here comes from the declarations in the code and from the report.** Nothing
+  is written by hand in the page, so nothing here can fall behind the code.
+- **It is read-only**, but for what a person can already change: a kind's switch and the
+  thresholds. A check, a holder or a provider can't be turned off here: that is a change
+  to the code, with the owner's word where it lets more go ([model.md](model.md#8-rules)).
+- **No path of a secret and no command line**: a record's place is named as its holder
+  declares it, and a process by its program's name.
 
 ### What the page asks of its server
 
@@ -357,6 +384,7 @@ Windows is not part of this; what it needs is in [windows.md](windows.md).
 | `restore [id…]` | with no id, lists what can come back; with ids, puts them back | `--json` |
 | `receipt` | every removal: what was checked then, the measured space, whether it came back | `--json` |
 | `rules` | every threshold, its default and what was changed; the kinds that are off | |
+| `modules` | every kind, provider, check, holder and the platform, as declared and as the last scan found it; those that didn't do their work first | `--json` |
 | `held` | on a machine with no trash: what sparekit holds and when each is deleted | `--empty` (asks, from a terminal only); `--json` |
 | `run-policy` | removal by a policy installed beforehand ([policy.md](policy.md)) | `--dry-run`; `--json` |
 | `serve` | the page on `127.0.0.1`, with a scan every few minutes | `--port`; `--every MINUTES`; `--no-open` |
@@ -383,6 +411,9 @@ command that connects it, and edits no agent's settings itself.
 | `stop` | stops forgotten processes by id; an agent session is refused | `ids`; `dry_run` | destructive |
 | `restore` | with no ids, lists what can come back; with ids, puts them back | `ids` | not destructive |
 
+- **A scan's result names every module that didn't do its work**, in one line each ("Codex's
+  records couldn't be read: nothing they could name is offered"), so an agent can say why
+  less is offered than the user expects. It has no tool that changes a module.
 - **Every scan returns the link to the page**, and the agent is told to give it to the
   user: what the model says is a summary, the page is the whole of it.
 - **It asks through elicitation** when the client supports it, and otherwise through a
@@ -413,6 +444,7 @@ another machine's, isn't read.
 | `rules`, `keep`, `skipped`, `local_files` | the settings this scan decided by |
 | `settings_file`, `settings_error` | where they are read from, and why they couldn't be |
 | `prunable`, `local_snapshots` | worktree records with no folder; Time Machine's snapshots |
+| `modules` | how each provider, check and holder did in this scan: read or not and why, and its counts. What a module declares is not in the report: it is in the code, and the page gets it with its state |
 
 Every resource carries: `id`, `kind`, `name`, `key`, `path`, `project`; `size_bytes`,
 `frees_bytes`, `mem_bytes`, `swap_bytes`, `last_used`; its answer (`outcome`), the line

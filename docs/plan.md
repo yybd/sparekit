@@ -466,7 +466,11 @@ and updates.
    reads what it shows.
 6. **The CLI and the MCP result**: `scan` and `rules` name the kinds that are off;
    `explain` lists every check with its answer by the new names.
-7. **The look**: the page is read against the rule (no framed cards, pills or accent
+7. **The modules view** ([interface.md](interface.md#the-modules-view)): the report's
+   `modules` (how each provider, check and holder did in the scan); the declarations given
+   to the page with its state; "Modules" on the Rules screen; `sparekit modules`; the line
+   in the MCP's scan result for a module that didn't do its work.
+8. **The look**: the page is read against the rule (no framed cards, pills or accent
    stripes), and what breaks it is changed.
 
 **Tests that end it:**
@@ -481,6 +485,12 @@ and updates.
 - [ ] `no_interface_takes_a_path`, `no_tool_confirms`, `no_tool_writes_the_settings`
       (they hold today; they are named here so they stay);
 - [ ] `no_interface_shows_a_command_line`;
+- [ ] `every_module_is_in_the_modules_view`: every kind, provider, check and holder of the
+      code's lists is there, with nothing written by hand;
+- [ ] `a_holder_whose_records_are_broken_is_first_and_marked`, and the same for a source
+      not read and a check that couldn't look, in the page, in `sparekit modules` and in
+      the MCP's scan result;
+- [ ] `the_modules_view_changes_nothing_but_a_switch_and_a_threshold`;
 - [ ] by hand, in the app, in a browser and through an agent: one removal, one stop and
       one restore of fixture resources in a temp dir, in English and in Hebrew;
 - [ ] by hand: the page with a screen reader, and at a narrow width;

@@ -70,6 +70,9 @@ Where an interface doesn't yet do what [interface.md](interface.md) says.
 - **The states of a screen and the three interfaces saying the same** are not held by a
   test, and the table of states in interface.md was not checked against the page line by
   line.
+- **There is no modules view**: the Rules screen has a row for each kind and the sources,
+  not the checks, the holders or the platform; the report carries the sources, not how
+  each holder's records read or what each check answered; there is no `sparekit modules`.
 - **The app doesn't restore**, start at login or update itself.
 
 ## Cases not held yet
