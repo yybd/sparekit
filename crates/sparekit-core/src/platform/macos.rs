@@ -22,7 +22,27 @@ pub fn processes() -> Result<Vec<Process>, String> {
     let names = ps("pid=,comm=")?;
     let names: HashMap<i32, &str> = names.lines().filter_map(|l| l.trim_start().split_once(' ')).filter_map(|(p, n)| Some((p.parse().ok()?, n.trim()))).collect();
     let all = ps("pid=,ppid=,uid=,stat=,pcpu=,time=,tty=,etime=,lstart=,command=")?;
-    let v: Vec<Process> = all.lines().filter_map(|l| parse_ps(l, &names)).collect();
+    let mut v: Vec<Process> = all.lines().filter_map(|l| parse_ps(l, &names)).collect();
+    // One that started between the two looks has no name yet: a third look, at those
+    // alone, names it; one not there any more has ended.
+    let unnamed: Vec<String> = v.iter().filter(|p| p.name.is_empty()).map(|p| p.pid.to_string()).collect();
+    if !unnamed.is_empty() {
+        let out = Command::new("ps").args(["-ww", "-o", "pid=,comm=", "-p", &unnamed.join(",")]).env("LC_ALL", "C").output().map_err(|e| format!("ps: {e}"))?;
+        let again = String::from_utf8_lossy(&out.stdout).into_owned();
+        let late: HashMap<i32, String> = again.lines().filter_map(|l| l.trim_start().split_once(' ')).filter_map(|(p, n)| Some((p.parse().ok()?, n.trim().to_string()))).collect();
+        v.retain_mut(|p| {
+            if !p.name.is_empty() {
+                return true;
+            }
+            match late.get(&p.pid) {
+                Some(n) => {
+                    p.name = n.clone();
+                    true
+                }
+                None => false,
+            }
+        });
+    }
     if v.is_empty() {
         return Err("ps gave nothing".into());
     }
