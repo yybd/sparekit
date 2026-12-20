@@ -953,3 +953,16 @@ Windows is not part of this; what it needs is in [windows.md](windows.md).
   skews it, and APFS can release blocks a little later.
 - Simulators: Xcode recreates its default simulators on some updates. Should empty ones (no
   apps, never booted) be grouped so they don't crowd the list?
+- **Starting from what is needed.** sparekit lists what may go. It could start from what
+  the machine needs: how much space the disk lacks, or whether the memory is under pressure
+  (macOS's memory pressure; on Linux, PSI where the kernel has it). Then it would say how
+  much is still missing, and offer nothing more once that is reached.
+- **Freed now and freed later.** Moving to the Trash on the same disk frees nothing until
+  the Trash is emptied. The result says so; the main number could too, by showing what
+  frees space now apart from what frees it later.
+- **A stop's result after the machine settles.** Whether the processes ended, and how the
+  memory pressure changed, rather than the memory they took before.
+- **The scan's own cost.** One look at the machine shared by every provider, cheap
+  measures apart from costly checks, and the scan's time, disk reads and peak memory
+  measured on a fixed set of projects. The safety checks are made again before every
+  action whatever is shared.

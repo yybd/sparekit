@@ -27,8 +27,12 @@ good.**
 | What it is | a folder or a set of files, a worktree, a simulator, a runtime, a toolchain | a running process with what it started |
 | Its key | a path, a UDID, a toolchain's name | the pid and the start time |
 | Freed by | moving to the Trash, deleting by the tool that made it, removing a worktree | stopping it |
-| What freeing gives back | the bytes on the disk, measured after | its resident memory and its swap, said before |
+| What freeing gives back | the bytes on the disk, measured after | at most its resident memory and its swap, said before |
 
+- **A process's memory is what it takes, not what stopping it frees.** Its resident size
+  counts the pages it shares with other programs in each of them, and on macOS its
+  compressed memory and its swap are counted together. So what stopping it gives back is at
+  most that, and is said as "takes", never as a promise.
 - **Its kind** says which action it may take and which holdings are checked on it.
 - **Its fingerprint** is what must be unchanged between the scan and the removal.
 - **Not a resource:** an amount of memory in the RAM; what takes room that no action frees
@@ -129,6 +133,11 @@ running, idle or busy; the app's say which worktree it keeps.
 - **A holder only adds.** A holder that says it holds nothing frees nothing, and a
   holder's records that can't be read are an `unknown` holding on everything they could
   name, never an empty list.
+- **Records not found are not a program not running.** `Read::Absent` is only for
+  records absent while nothing of the program they describe runs. When a process of it runs
+  and its records aren't where the holder looks (it may keep them elsewhere, as Claude Code
+  does under `CLAUDE_CONFIG_DIR`), they are records that couldn't be read: an `unknown`
+  holding on everything they could name.
 - **A holder describes records, never a running instance.** A session of Claude Code
   running now is a resource; its holder is how sparekit reads what that session holds.
 - **A holder also says where what it describes keeps what it makes**: the folder it makes
@@ -150,7 +159,9 @@ resource it:
 
 1. **gathers** the holdings of its kind, of the general holder, and of every holder that
    names it;
-2. **treats what couldn't be read as a holding** of type unknown;
+2. **treats what wasn't read as a holding** of type unknown: a check that couldn't be
+   read, a check no one answered, and a check turned off. Every check the resource's kind
+   and action ask starts as not read, and only an explicit answer changes that;
 3. **decides**: the resource may go only when it has no holding of any type;
 4. **removes**, and is the only part that does: it looks again through the provider (the
    same key, the same fingerprint, every holding gathered again), matches a person's
@@ -169,8 +180,8 @@ A kind chooses from them; adding to either needs the owner's word.
 | the general holder (a file open in it, "always keep", a claim) | the core |
 | a holder (a conversation open in a folder) | the holder reads the records it describes; the core applies what it found to every resource it names |
 
-**Verifying catches an omission, not a mistake.** When a provider doesn't answer a
-question, the core sees it unread and the resource is kept. When a provider answers wrongly
+**Verifying catches an omission, not a mistake.** Every check starts as not read. When a
+provider doesn't answer one, it stays not read and the resource is kept. When a provider answers wrongly
 ("no file open", having looked in the wrong folder), the core sees an answer that was read
 and found nothing. So a check that applies to every resource, or to many kinds, is written
 once and run by the core: one implementation, tested once. A provider checks only what its
@@ -289,8 +300,10 @@ fn read_sessions(cfg: &Config) -> Read<Vec<State>> {
     // The folder is there and can't be opened: not an empty list, but "unknown" on
     // everything the records could name
     //   → Read::Unreadable { place, how: "closed" }
-    // No folder at all: it doesn't run on this machine
+    // No folder, and no process of Claude Code runs: nothing of it is here
     //   → Read::Absent
+    // No folder while one runs: its records are elsewhere (CLAUDE_CONFIG_DIR)
+    //   → Read::Unreadable { place, how: "elsewhere" }
     // For each file:
     State::Session {
         pid, started,                                // names a process: its pid and start time
@@ -334,6 +347,21 @@ The fields `makes`, `records` and `child`, the types `State` and `Read`, and the
 this knowledge out of the providers don't exist in the code yet. Today a holder is a
 `Holder` with fields such as `running`, `chats` and `scratch`.
 
+## 8. Cases the model must hold
+
+Each is a test to be written. What the model requires, and whether the code holds it today.
+
+| Case | What the model requires | Today |
+|---|---|---|
+| A folder is removed and made again at the same path between the dry run and the approval | The fingerprint names the folder itself, not only its path, so the approval no longer matches | No: an item's fingerprint is its last use, not the folder's identity |
+| A process under a session is replaced by another, with the same number of processes | The approval names the processes shown, so it no longer matches | No: the approval names the session only (an open question below) |
+| Two sessions share one MCP server | Stopping one never ends what the other uses; when that can't be told, the stop isn't offered | Not checked |
+| A kind is off, and a resource of another kind contains it (a build folder inside a worktree) | An off kind is never acted on, also not through what contains it | Not stated by the model yet: to decide |
+| One holder's records can't be read, or their format changed | An `unknown` holding on what they could name, said why; resources they can't name stay offered | Yes for Claude Code's and the Claude app's records |
+| A folder and a folder inside it are chosen together, or two resources share data | No size is counted twice, and nothing is acted on twice | To check |
+| A removal is cut off part way | The log shows what was done and what wasn't, and `restore` brings back what can come back | Yes for removal (rule 6 in [design.md](design.md)); a stop has no first line |
+| The first action reached what the person needed | Nothing more is offered only because it may go | No: there is no goal yet (an open question in [design.md](design.md)) |
+
 ## Where the code doesn't match yet
 
 - **The general holder lives inside the core** (`ENGINE_ASKS`, `ENGINE_ANSWERS`), and it
@@ -347,6 +375,12 @@ this knowledge out of the providers don't exist in the code yet. Today a holder 
   `sessions` and `desktop`, which are Claude Code's and the Claude app's records. By the
   model these come from the holder and apply to whatever it names, as `chat` already does:
   it is asked once for each holder that has a list of conversations.
+- **A check no one answered counts as read.** The evidence set starts each question of a
+  kind as `read` (`evidence.rs`, `of_item`), so a provider that leaves a check out looks
+  like one that checked and found nothing. A check turned off (`off`) counts as clear too
+  (`Check::clear`); no setting turns one off today.
+- **Claude Code's records are read only from `~/.claude/sessions`.** `CLAUDE_CONFIG_DIR`
+  isn't followed, and no folder is taken as no Claude Code, even while one runs.
 - **There is no switch per kind yet**: only `skip`, for whole parts of the scan.
 - **There are no general checks yet.** Checks several kinds share, such as recent use,
   are written in each provider.
@@ -355,5 +389,17 @@ this knowledge out of the providers don't exist in the code yet. Today a holder 
 - **The memory bar's grouping by program is called `memory::Holder`**, and the page's
   memory texts say a program "holds" memory. Neither is a holder or a holding; both are to
   be renamed.
-- **[architecture.md](architecture.md)** still defines holding as a program's use only; it
-  is to follow this page.
+
+## Open questions for the owner
+
+- **The three-minute rule.** A process a session started within three minutes of itself
+  counts as its own (approved on 2026-12-17; `child` in section 7). An unknown process
+  started that early, such as a Python job, doesn't keep the session. Stricter: only a
+  process told positively (an MCP server by name, its own git) is its own, and any other
+  keeps the session. Safer, but most MCP servers are Python or Node processes with no
+  "mcp" in their name, so most sessions would be kept.
+- **What a stop's approval names.** It is made of the session's id, key, fingerprint and
+  method, not of the processes under it. Looking again still keeps a session with a new
+  process it was asked to run, but a new MCP server or its own git passes, and the stop
+  gathers the processes under it again. Naming the processes shown (pid, start time, role)
+  would make any change ask again.
