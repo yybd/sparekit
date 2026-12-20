@@ -249,6 +249,91 @@ provider knows how to check them.
 The fields `general` and `own`, the type `Check`, and the split between the core's checks
 and the provider's don't exist in the code yet.
 
+## 7. An example: a holder under the model
+
+An illustration, not code that exists: Claude Code's holder as this model would declare it.
+It is the fullest holder: records of sessions, of conversations and of scratch folders,
+with parts of what is known of it written in providers today (`procs.rs`, `discover.rs`),
+which move to it here.
+
+```rust
+Holder {
+    // Who it is. One place of records: the Claude app has a holder of its own.
+    id: "claude",
+    name: "Claude Code",
+
+    // How to tell its processes. This is telling them apart, not holding.
+    programs: &["claude"],
+    packages: &["@anthropic-ai/claude-code"],
+
+    // Where it keeps what it makes. Not a holding: providers use it to find those
+    // resources and say whose they are.
+    makes: Makes {
+        worktrees: Some(".claude/worktrees"),       // written in discover.rs today
+        scratch: Some(|| temp().join("claude-{uid}")),
+        data: &[("Claude Code", ".claude/projects", "chats")],
+    },
+
+    // Its records, and how to read them. Each reader gives states, or "not read".
+    records: &[
+        Records { place: "~/.claude/sessions/<pid>.json", read: read_sessions },
+        Records { place: "~/.claude/projects/", read: read_conversations },
+    ],
+
+    // How to tell a process of its own from one it was asked to run (from the proposal).
+    child: Some(child),
+}
+
+/// One session for each file. States only: what they mean is the general holder's.
+fn read_sessions(cfg: &Config) -> Read<Vec<State>> {
+    // The folder is there and can't be opened: not an empty list, but "unknown" on
+    // everything the records could name
+    //   → Read::Unreadable { place, how: "closed" }
+    // No folder at all: it doesn't run on this machine
+    //   → Read::Absent
+    // For each file:
+    State::Session {
+        pid, started,                                // names a process: its pid and start time
+        state: Idle { since } | Working | Unknown,   // from status and status_since
+        works_in: cwd,                               // names a folder
+        comes_back: Yes | No | Unknown,              // its conversation is in projects/<id>.jsonl
+        reopened_by: App | Elsewhere | Unknown,      // from entrypoint
+    }
+}
+
+/// For each process under a session: its own, asked for, or unknown.
+fn child(p: &Process) -> Child {
+    // a shell its tool ran (shell-snapshots)         → Asked
+    // its own git (protocol.ext.allow=never)         → Own
+    // an MCP server that started with it             → Own
+    // anything else: the general rule (over three minutes after it), the general holder's
+}
+```
+
+**What this holder doesn't do:**
+- **It doesn't decide.** It says "a session idle for 26 hours, working in folder X", never
+  "it may be stopped".
+- **It doesn't give a shared state its meaning.** "An open conversation holds its folder"
+  and "a working session holds itself and what it was asked to run" are written once, in
+  the general holder, for every holder.
+- **It doesn't take a holding away.** "I hold nothing here" frees nothing; records not read
+  are "unknown".
+- **It doesn't choose resources.** Its holdings apply to every resource it names, in every
+  provider.
+
+**What moves to it from the providers:** `.claude/worktrees` from `discover.rs`; from
+`procs.rs` the shell snapshots, its own git, `conversation_saved` and the test of
+`entrypoint == "claude-desktop"`.
+
+**The Claude app's holder, for comparison,** is a holder of its own, because its records
+are in another place and format: its registry `git-worktrees.json`, read only at schema
+version 2, and its list of sessions open in the app. What it makes: `vm_bundles`. The
+states it reports: "a worktree held by a session" and "a session open in the app".
+
+The fields `makes`, `records` and `child`, the types `State` and `Read`, and the move of
+this knowledge out of the providers don't exist in the code yet. Today a holder is a
+`Holder` with fields such as `running`, `chats` and `scratch`.
+
 ## Where the code doesn't match yet
 
 - **The general holder lives inside the core** (`ENGINE_ASKS`, `ENGINE_ANSWERS`), and it

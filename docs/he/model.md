@@ -231,6 +231,85 @@ Kind {
 השדות `general` ו-`own`, הטיפוס `Check`, וההבחנה בין הבדיקות של הליבה לאלה של הספק עוד לא
 קיימים בקוד.
 
+## 7. דוגמה: מחזיק לפי המודל
+
+המחשה, לא קוד שקיים: המחזיק של Claude Code כפי שהמודל הזה היה מצהיר עליו. הוא המחזיק המלא
+ביותר: רשומות של סשנים, של שיחות ושל תיקיות טיוטה. חלקים מהידע עליו כתובים היום בספקים
+(`procs.rs`, `discover.rs`), וכאן הם עוברים אליו.
+
+```rust
+Holder {
+    // הזהות. מקום רשומות אחד, ולכן לאפליקציית Claude יש מחזיק נפרד
+    id: "claude",
+    name: "Claude Code",
+
+    // איך לזהות את התהליכים שלו. זה זיהוי, לא החזקה
+    programs: &["claude"],
+    packages: &["@anthropic-ai/claude-code"],
+
+    // איפה הוא שומר את מה שהוא יוצר. זו לא החזקה:
+    // הספקים משתמשים בזה כדי למצוא משאבים ולומר של מי הם
+    makes: Makes {
+        worktrees: Some(".claude/worktrees"),       // היום כתוב ישירות ב-discover.rs
+        scratch: Some(|| temp().join("claude-{uid}")),
+        data: &[("Claude Code", ".claude/projects", "chats")],
+    },
+
+    // הרשומות שלו, ואיך קוראים אותן. כל קורא מחזיר מצבים, או "לא נקרא"
+    records: &[
+        Records { place: "~/.claude/sessions/<pid>.json", read: read_sessions },
+        Records { place: "~/.claude/projects/", read: read_conversations },
+    ],
+
+    // איך להבחין בין תהליך שלו לבין מה שביקשו ממנו להריץ (מההצעה)
+    child: Some(child),
+}
+
+/// סשן אחד לכל קובץ. מצבים בלבד: מה הם אומרים, זה של המחזיק הכללי
+fn read_sessions(cfg: &Config) -> Read<Vec<State>> {
+    // התיקייה קיימת ואי אפשר לפתוח אותה: לא רשימה ריקה,
+    // אלא "לא ידוע" על כל מה שהרשומות היו יכולות לנקוב בו
+    //   → Read::Unreadable { place, how: "closed" }
+    // אין תיקייה בכלל: הוא לא רץ במחשב הזה
+    //   → Read::Absent
+    // לכל קובץ:
+    State::Session {
+        pid, started,                                // נוקב בתהליך: pid וזמן התחלה
+        state: Idle { since } | Working | Unknown,   // מ-status ו-status_since
+        works_in: cwd,                               // נוקב בתיקייה
+        comes_back: Yes | No | Unknown,              // השיחה שמורה ב-projects/<id>.jsonl
+        reopened_by: App | Elsewhere | Unknown,      // מ-entrypoint
+    }
+}
+
+/// לכל תהליך מתחת לסשן: שלו, ביקשו ממנו, או לא ידוע
+fn child(p: &Process) -> Child {
+    // shell שהכלי שלו הריץ (shell-snapshots)         → Asked
+    // ה-git שלו (protocol.ext.allow=never)          → Own
+    // שרת MCP שהתחיל איתו                            → Own
+    // כל השאר: הכלל הכללי (יותר משלוש דקות אחריו), של המחזיק הכללי
+}
+```
+
+**מה המחזיק הזה לא עושה:**
+- **לא מחליט.** הוא אומר "סשן במנוחה מאז 26 שעות, עובד בתיקייה X", אף פעם לא "אפשר
+  לעצור".
+- **לא קובע משמעות למצב משותף.** "שיחה פתוחה מחזיקה את התיקייה שלה" ו"סשן שעובד מחזיק את
+  עצמו ואת מה שביקשו ממנו להריץ" נכתבים פעם אחת, במחזיק הכללי, לכל המחזיקים.
+- **לא מוריד החזקה.** "אין לי כאן כלום" לא משחרר דבר; רשומות שלא נקראו הן "לא ידוע".
+- **לא בוחר משאבים.** ההחזקות שלו חלות על כל משאב שהוא נוקב בו, בכל ספק.
+
+**מה עובר אליו מהספקים:** `.claude/worktrees` מ-`discover.rs`; מ-`procs.rs` ה-shell
+snapshots, ה-git שלו, `conversation_saved` והבדיקה של `entrypoint == "claude-desktop"`.
+
+**המחזיק של אפליקציית Claude, לשם השוואה,** הוא מחזיק נפרד, כי הרשומות שלו במקום ובפורמט
+אחרים: הרישום `git-worktrees.json`, שנקרא רק בגרסת סכמה 2, והרשימה של הסשנים הפתוחים
+באפליקציה. מה הוא יוצר: `vm_bundles`. המצבים שהוא מדווח: "worktree מוחזק על ידי סשן" ו"סשן
+פתוח באפליקציה".
+
+השדות `makes`, `records` ו-`child`, הטיפוסים `State` ו-`Read`, והמעבר של הידע הזה מהספקים
+עוד לא קיימים בקוד. היום מחזיק הוא `Holder` עם שדות כמו `running`, `chats` ו-`scratch`.
+
 ## איפה הקוד עוד לא תואם
 
 - **המחזיק הכללי יושב בתוך הליבה** (`ENGINE_ASKS`, `ENGINE_ANSWERS`), והוא כולל את "כמה
