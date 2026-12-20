@@ -422,13 +422,10 @@ works in it.
 
 ## The look
 
-The owner's rule for every screen and dialog:
+The owner's rules for every screen and dialog (the last five approved on 2026-12-20):
 
 - **Type, space and hairlines carry the structure.** No framed cards, no pills, no accent
   stripes.
-
-Proposed beside it, for the owner to confirm:
-
 - **Numbers are what the eye finds first**: sizes in one column, the same unit in a list.
 - **Colour means something or isn't there**: red only for a loss of the user's own.
 - **One button on a screen acts**, and says what it will do and how much.
