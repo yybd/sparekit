@@ -27,17 +27,20 @@ removal or carry one out.
               | and the answers        |                        v
  resource providers               resource holders          the disk, the
  worktrees · caches and builds    Claude · Codex · Cursor    processes
- AI models · agents' scratch      Antigravity · Xcode …      (by a method of
+ AI models · agents' scratch      Antigravity · Gemini …     (by a method of
  devices and VMs · worktree       claims: a file, no code    the closed list)
  builds · processes
 ```
 
-- A **resource** is anything that takes disk or memory: a folder, a simulator, a process,
-  a worktree. Every one has the same structure (`Resource`, `model.rs`).
+- A **resource** is what sparekit may free by one action: on the disk a folder, a worktree,
+  a simulator; in memory a running process. Every one has the same structure (`Resource`,
+  `model.rs`).
 - A **resource provider** finds resources of the kinds it declares, says what to check
   about each, and checks. In code, a `Provider`.
-- A **resource holder** is a program that uses resources, and says which. In code, a
-  `Holder`. A **claim** is a holder that declares itself in a file, with no code.
+- A **resource holder** is a kind of program sparekit knows how to ask what it holds. In
+  code, a `Holder`. A **claim** is a holder that declares itself in a file, with no code.
+  What *holding* is, on the disk and in memory, is in
+  [What each word means](#what-each-word-means-on-the-disk-and-in-memory).
 - The **core** decides whether a resource may go, and is the only part that removes.
 
 ### The core
@@ -85,8 +88,8 @@ is removed. It adds `Source`s for what it looked at. It never decides and never 
 
 ### Resource holders
 
-A resource holder is a program that uses resources: Claude, Codex, Xcode, a private tool
-(`holders::ALL`, one file each in `holders/`). Its file says how to tell it (the programs
+A resource holder is a kind of program that holds resources and can be asked which:
+Claude Code, Codex, Cursor, a private tool (`holders::ALL`, one file each in `holders/`). Its file says how to tell it (the programs
 and apps it runs as) and how to ask it what it uses. Every part is optional: where it makes
 worktrees, its list of conversations, a registry of the worktrees its sessions hold, its
 sessions running now, those not archived, its scratch folder.
@@ -201,10 +204,12 @@ One word for each thing, in code, documents and the page.
 
 | Word | What it is | Not |
 |---|---|---|
-| **resource** | Something that takes disk or memory: a folder, a simulator, a process, a worktree. `Resource` in code; on the page, where a person reads it, an "item" | thing, entry |
+| **resource** | What sparekit may free by one action: a folder, a worktree, a simulator, a running process. `Resource` in code; on the page, where a person reads it, an "item" | thing, entry; the memory itself |
 | **kind** | A family of resources under the same rules: `build-dir`, `sim-device` | category, type |
 | **resource provider** | Finds resources of the kinds it declares, says what to check, and checks. `Provider` in code; "provider" for short | module, scanner, source |
-| **resource holder** | A program that uses resources. `Holder` in code; "holder" for short | adapter; agent, except where it is one |
+| **hold** | A program's use of a resource that is a reason for it to stay | use |
+| **resource holder** | A kind of program sparekit knows how to ask what it holds. `Holder` in code; "holder" for short. Never a running instance of it | adapter; agent, except where it is one; any program that uses memory |
+| **program** | Anything running, as the page names it, holder or not | |
 | **claim** | A holder that declares itself in a file, with no code | lock |
 | **interface** | How sparekit is talked to: the page, the CLI, the MCP server | link, connection |
 | **action** | What may be done with a kind: show, trash, vendor, stop, worktree | method |
@@ -215,9 +220,57 @@ One word for each thing, in code, documents and the page.
 | **verdict** | The core's decision on an evidence set | |
 | **source** | What a provider looked at in a scan | scope |
 
+## What each word means on the disk and in memory
+
+The words above mean one thing each. This is what each one is on the disk and in memory,
+so that nothing built on them has to guess.
+
+**Holding.** A program *holds* a resource when its use of it is a reason the resource must
+stay. Using is not holding: every program uses memory, and a program that reads a folder
+now and then doesn't hold it. Holding is only what sparekit can see and name: a file open
+in it, a conversation that works in a folder, a session's record, a claim, a process that
+started another and still runs. A program can hold without being a holder: a terminal holds
+its shell, and the processes provider checks that itself.
+
+**A holder is a kind of program, never a running one.** It is a file in `holders/`, or a
+claim: how to tell the program, and how to ask it what it holds. Claude Code is a holder. A
+session of Claude Code running now is not: it is a resource, and the holder's file is how
+sparekit reads what that session holds. A program sparekit has no file for is not a
+holder, however much it uses: Chrome is not one.
+
+**A resource is what sparekit may free by one action, and has a key that names it for
+good.** What takes room but no action of the closed list frees is not a resource: the RAM's
+wired part, the files the system caches, the images inside a VM.
+
+| | Disk | Memory |
+|---|---|---|
+| **Resource** | a folder or a set of files, a worktree, a simulator, a runtime, a toolchain | a running process with what it started: an emulator, a simulator, a forgotten server, a session. Not the memory itself |
+| **Its key** | a path, a UDID, a toolchain's name | the pid and the start time |
+| **Freed by** | `trash`, `simctl-delete`, `simctl-runtime-delete`, `rustup-uninstall`, `worktree` | `terminate`, `simctl-shutdown`: stopping it |
+| **What it frees** | the bytes on the disk, measured after | its resident memory and its swap, said before and not measured |
+| **What holds it** | a program with a file open in it; a holder whose conversation, session or registry names it; a claim | the process that started it, while that runs: a session holds what it was asked to run, a terminal its shell, Xcode a simulator, Android Studio its emulator. A **forgotten** process is one nothing holds: what started it has ended |
+| **What a holder says** | its worktrees, conversations, registry and scratch folders | its sessions running now (Claude Code's only, today) |
+| **A claim** | names paths, and keeps what is at, under or holding them | none: a claim names paths only |
+| **Its providers** | worktrees, caches and builds, AI models and agents' data, agents' scratch, devices and VMs, worktree builds | processes (`procs.rs`) |
+
+**One process, two words.** A session is a resource (kind `proc-session`): it may be
+stopped. Its program is a holder: what the session holds is read through that holder's
+file. Both are true at once and mean two different things: the holder is the program's
+declaration, the resource is the instance running now.
+
+**A program that uses memory and that sparekit may not stop is a program, and no more**:
+not a resource and not a holder. The memory bar names the programs that take most of each
+part of the RAM. There they are programs, and decide nothing.
+
 ## Not built yet
 
 So that this page says what is, not what will be:
 
 - A worktree's facts are worded with the core's, not in its provider's file: some need more
   than a template can say.
+- The memory bar's grouping by program is `memory::Holder` in code: it shares the word and
+  is no holder. It is to be renamed, and the page's memory texts, which say a program
+  "holds" memory, are to say it takes it.
+- What makes a session stoppable is written in `procs.rs` for Claude Code alone, not read
+  from its holder's file: a proposal, not approved,
+  [proposal-process-holders.md](proposal-process-holders.md).
