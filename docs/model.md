@@ -196,6 +196,59 @@ checks, never kinds.
 - **A new holder whose holdings would let something be stopped or removed that wasn't
   before** needs the owner's word, as the general holder does.
 
+## 6. An example: a kind under the model
+
+An illustration, not code that exists: Xcode's DerivedData (`xcode-derived`) as it would be
+declared by this model. Today it is one line in the caches provider,
+`to_trash("xcode-derived", "Xcode DerivedData", &["use", "recent"])`, and its checks are
+written in the provider's code.
+
+```rust
+Kind {
+    // Who it is: the id is also its key in the switch (`skip_kinds`), the report and the page.
+    id: "xcode-derived",
+    name: "Xcode DerivedData",
+
+    // Its action, from the core's closed list; the action says which methods are allowed.
+    action: Action::Trash,
+
+    // General checks: the kind only chooses them and sets their parameters. The core runs them.
+    general: &[
+        // Recent use: was any of these paths touched within `tool_days` (7 by default)?
+        Check::Recent {
+            days: Rule::ToolDays,
+            paths: &[".", "info.plist", "Logs/Build", "Index.noindex", "Build/Products"],
+        },
+        // A process running from inside it, such as Xcode building.
+        Check::ProcessInside,
+    ],
+
+    // Checks only this kind needs: the provider runs them, in its own code.
+    own: &[],   // DerivedData has none.
+
+    // What is lost and how it comes back: words, in all ten languages.
+    loses: "derived_data",      // the project's build products, logs and index
+    comes_back: "cb_derived",   // the next Xcode build (a full build and re-index)
+}
+```
+
+**Not in the declaration, because it always applies:** the general holder (a file open in
+it, "always keep", a claim), and every holder whose records name the folder.
+
+**In the provider (`caches.rs`), because it is code, not a declaration:** `discover` walks
+`~/Library/Developer/Xcode/DerivedData`, one resource for each folder in it, keyed by its
+path and named from `WorkspacePath` in its `info.plist`; the facts shown that are not
+holdings ("for project X", "for X, which is no longer there", "shared by every project");
+and `find`, which finds it again before it is removed.
+
+**A kind with checks of its own:** a build folder (`build-dir`) chooses the same general
+checks, and adds in `own` a finished package in it (`.dmg`, `.ipa`, `.aab`) and a file no
+build makes (`.env`, a signing key). Both are holdings of type value, and only its
+provider knows how to check them.
+
+The fields `general` and `own`, the type `Check`, and the split between the core's checks
+and the provider's don't exist in the code yet.
+
 ## Where the code doesn't match yet
 
 - **The general holder lives inside the core** (`ENGINE_ASKS`, `ENGINE_ANSWERS`), and it
