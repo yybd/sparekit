@@ -67,6 +67,13 @@ fingerprint tells the thing itself, so one made again under the same key is anot
 - **the checks it chooses**, with their parameters ("used in the last 7 days");
 - **what is lost and how it comes back**, in words, in all ten languages.
 
+**A kind frees disk or memory, and its action says which**: stopping frees memory, every
+other action frees disk. It is not declared apart, so the two can't disagree. The page's
+screen for memory, a policy never touching memory, and what is offered toward a goal all
+go by it. Nothing else in the model is split by it: one holder serves a program's folders
+and its processes, a check says by its own rule what it applies to, and the core treats
+both alike.
+
 **A kind is the unit the user turns on and off** (`skip_kinds`; every rule of the setting
 is in [providers.md](providers.md#turning-a-kind-off-skip_kinds)):
 
