@@ -67,7 +67,7 @@ pub type AgentSession = Resource;
 
 /// One agent, app or session with a claim on a folder.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
-pub struct Holder {
+pub struct User {
     /// Cursor, Codex, Claude Code, Terminal…; empty when the process has no known app above it.
     pub who: String,
     /// process, session or thread.
@@ -201,7 +201,7 @@ pub struct Totals {
 }
 
 /// Raised whenever a reader of an older report would get a newer one wrong.
-pub const REPORT_VERSION: u32 = 7;
+pub const REPORT_VERSION: u32 = 8;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ScanReport {
@@ -406,9 +406,9 @@ pub struct Resource {
     /// and what it found. It may go only when all were read and found nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence: Vec<Answer>,
-    /// For build output: everyone who works in its checkout or has it on record, by name.
+    /// Its users: everyone who works in it (for build output, in its checkout) or has it on record, by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub holders: Vec<Holder>,
+    pub users: Vec<User>,
     /// candidate, protected, missing (sparekit couldn't check something) or review.
     #[serde(default)]
     pub outcome: String,

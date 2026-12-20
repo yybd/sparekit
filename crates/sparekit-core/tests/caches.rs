@@ -792,7 +792,7 @@ fn with_no_trash_a_build_folder_is_held_then_deleted() {
     assert_eq!(codes(fx.item(&s, "build-dir", &nm)), ["no_trash"], "neither a trash nor a holding folder: it stays");
 
     let held = fx.base.join("state/held");
-    fx.cfg.held_dir = Some(held.clone());
+    fx.cfg.own_trash_dir = Some(held.clone());
     fx.cfg.hold_days = 3;
     let s = fx.scan();
     let it = fx.item(&s, "build-dir", &nm).clone();
@@ -817,7 +817,7 @@ fn with_no_trash_a_build_folder_is_held_then_deleted() {
     // It comes back, and the folder it waited in goes at the next removal.
     sparekit_core::restore(&fx.cfg, std::slice::from_ref(&it.id), "test").unwrap();
     assert!(nm.join("pkg/index.js").is_file());
-    assert!(sparekit_core::held::expire(&fx.cfg).is_empty());
+    assert!(sparekit_core::own_trash::expire(&fx.cfg).is_empty());
     assert!(slots().is_empty(), "an emptied folder is cleared away");
 
     // Removed again, and old enough: only a folder that carries a removal's name, and a
@@ -827,7 +827,7 @@ fn with_no_trash_a_build_folder_is_held_then_deleted() {
     let it = fx.item(&s, "build-dir", &nm).clone();
     let rep = remove(&fx.cfg, std::slice::from_ref(&it.id), false, "test").unwrap();
     assert_eq!(rep.results[0].outcome, "removed", "{:?}", rep.results[0].reason);
-    assert!(sparekit_core::held::expire(&fx.cfg).is_empty(), "held for less than its days");
+    assert!(sparekit_core::own_trash::expire(&fx.cfg).is_empty(), "held for less than its days");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     let old = held.join(format!("{}-7", now - 3 * 86_400 - 5));
     fs::rename(slots().remove(0), &old).unwrap();
@@ -839,7 +839,7 @@ fn with_no_trash_a_build_folder_is_held_then_deleted() {
     fs::create_dir_all(held.join(format!("{}-9/keep", now + 9 * 86_400))).unwrap();
     fs::create_dir_all(held.join(format!("{}-10/keep", now - 2 * 86_400))).unwrap();
 
-    assert_eq!(sparekit_core::held::expire(&fx.cfg), vec![old.clone()]);
+    assert_eq!(sparekit_core::own_trash::expire(&fx.cfg), vec![old.clone()]);
     assert!(!old.exists());
     assert!(precious.join("work/thesis.txt").is_file(), "a link in the holding folder is never followed");
     assert_eq!(slots().len(), 4, "{:?}", slots());

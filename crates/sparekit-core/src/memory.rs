@@ -78,7 +78,7 @@ pub fn memory_now() -> Option<Memory> {
 /// processes added up. A program is the app it runs from, when it runs from one (an app's
 /// helpers are the app), else its file's name.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
-pub struct Holder {
+pub struct ProgramShare {
     pub name: String,
     pub processes: u32,
     /// Its processes, so the page can point to one the scan offers to stop.
@@ -98,30 +98,30 @@ pub struct Holder {
 /// The largest holders of each part, from one look at every process. Asked for when the
 /// person opens a part, not at every refresh. It changes nothing.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
-pub struct Holders {
-    pub ram: Vec<Holder>,
+pub struct ProgramShares {
+    pub ram: Vec<ProgramShare>,
     /// Empty where the system doesn't say it per process.
-    pub compressed: Vec<Holder>,
+    pub compressed: Vec<ProgramShare>,
     /// Empty where the system doesn't say it apart from what is compressed (macOS).
-    pub swap: Vec<Holder>,
+    pub swap: Vec<ProgramShare>,
     /// How many processes were read.
     pub processes: usize,
 }
 
 /// How many holders each list keeps.
-pub const HOLDERS: usize = 10;
+pub const SHOWN: usize = 10;
 
 /// None when the system couldn't be asked.
-pub fn holders() -> Option<Holders> {
+pub fn shares() -> Option<ProgramShares> {
     let shares = crate::platform::memory_of_all()?;
     let names: HashMap<i32, String> = crate::platform::processes().ok()?.into_iter().map(|p| (p.pid, p.name)).collect();
-    Some(group(&shares, &names, HOLDERS))
+    Some(group(&shares, &names, SHOWN))
 }
 
 /// Adds up each program's processes, and keeps the `n` largest of each part. A process that
 /// `ps` doesn't name (it ended between the two looks) is left out.
-pub(crate) fn group(shares: &[Share], names: &HashMap<i32, String>, n: usize) -> Holders {
-    let mut by: Vec<Holder> = Vec::new();
+pub(crate) fn group(shares: &[Share], names: &HashMap<i32, String>, n: usize) -> ProgramShares {
+    let mut by: Vec<ProgramShare> = Vec::new();
     let mut read = 0;
     for s in shares {
         let Some(path) = names.get(&s.pid) else { continue };
@@ -131,7 +131,7 @@ pub(crate) fn group(shares: &[Share], names: &HashMap<i32, String>, n: usize) ->
         }
         read += 1;
         let i = by.iter().position(|h| h.name == name).unwrap_or_else(|| {
-            by.push(Holder { vm: vms(crate::util::program_path(path)).into_iter().next(), name, ..Default::default() });
+            by.push(ProgramShare { vm: vms(crate::util::program_path(path)).into_iter().next(), name, ..Default::default() });
             by.len() - 1
         });
         let h = &mut by[i];
@@ -142,13 +142,13 @@ pub(crate) fn group(shares: &[Share], names: &HashMap<i32, String>, n: usize) ->
         h.compressed_bytes = add(h.compressed_bytes, s.compressed);
         h.swap_bytes = add(h.swap_bytes, s.swap);
     }
-    let largest = |key: fn(&Holder) -> u64| {
-        let mut v: Vec<Holder> = by.iter().filter(|h| key(h) > 0).cloned().collect();
+    let largest = |key: fn(&ProgramShare) -> u64| {
+        let mut v: Vec<ProgramShare> = by.iter().filter(|h| key(h) > 0).cloned().collect();
         v.sort_by(|a, b| key(b).cmp(&key(a)).then_with(|| a.name.cmp(&b.name)));
         v.truncate(n);
         v
     };
-    Holders {
+    ProgramShares {
         ram: largest(|h| h.ram_bytes),
         compressed: largest(|h| h.compressed_bytes.unwrap_or(0)),
         swap: largest(|h| h.swap_bytes.unwrap_or(0)),
@@ -239,7 +239,7 @@ mod tests {
         let s = |pid, ram, c| Share { pid, ram, compressed: Some(c), swap: None };
         let h = group(&[s(1, 300, 10), s(2, 200, 50), s(3, 400, 500), s(4, 1, 0), s(9, 999, 999)], &names, 2);
         assert_eq!(h.processes, 4, "pid 9 has no name: it ended");
-        let names = |v: &[Holder]| v.iter().map(|h| (h.name.clone(), h.ram_bytes, h.compressed_bytes, h.processes)).collect::<Vec<_>>();
+        let names = |v: &[ProgramShare]| v.iter().map(|h| (h.name.clone(), h.ram_bytes, h.compressed_bytes, h.processes)).collect::<Vec<_>>();
         assert_eq!(names(&h.ram), [("Claude".into(), 500, Some(60), 2), ("com.apple.Virtualization.VirtualMachine".into(), 400, Some(500), 1)]);
         assert_eq!(h.compressed[0].vm.as_deref(), Some("apple"));
         assert_eq!(h.ram[0].pids, [1, 2]);
@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn this_machine_names_its_holders() {
-        let h = holders().unwrap();
+        let h = shares().unwrap();
         assert!(h.processes > 20 && !h.ram.is_empty());
     }
 

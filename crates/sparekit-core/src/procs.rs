@@ -377,7 +377,7 @@ type Child = Option<crate::holders::Tells>;
 
 /// The holder of an agent by the name it is shown by.
 fn child_of(agent: &str) -> Child {
-    crate::holders::ALL.iter().find(|h| h.name == agent).and_then(|h| h.child)
+    crate::holders::every().find(|h| h.name == agent).and_then(|h| h.child)
 }
 
 fn roles(root: &P, all: &[&P], child: Child) -> HashMap<i32, Role> {

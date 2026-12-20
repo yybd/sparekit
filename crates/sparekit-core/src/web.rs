@@ -406,7 +406,7 @@ fn handle(
                 "trash": crate::trash::look(&bin.0),
                 // Set on a machine with no trash: what is removed waits in sparekit's own
                 // folder this many days, and is then deleted.
-                "held_days": bin.1.then_some(cfg.hold_days),
+                "own_trash_days": bin.1.then_some(cfg.hold_days),
                 // What this system is called and asks with, for the texts that name them.
                 "system": {"os": crate::platform::OS, "lists_open": crate::platform::LISTS_OPEN, "services": crate::platform::LISTS_SERVICES},
                 "agents": crate::interfaces::mcp::links(&home(), &mcp_server()),
@@ -434,7 +434,7 @@ fn handle(
         // Which programs hold each part of the memory, when the person opens one. It reads
         // every process, so it needs the header too: no other page can make it run.
         ("GET", "/api/memory") if marked => {
-            let body = json!({ "now": now_secs(), "holders": crate::memory::holders() });
+            let body = json!({ "now": now_secs(), "programs": crate::memory::shares() });
             respond(&mut s, "200 OK", "application/json", body.to_string())
         }
         // Shows it in Finder, and nothing else: emptying it is the person's to do.
@@ -486,7 +486,7 @@ fn mail(via: &str) -> serde_json::Value {
 /// Where removed things wait, and whether that is sparekit's own holding folder: the
 /// user's trash where there is one. No folder at all when the system has neither.
 fn bin(cfg: &Config) -> (std::path::PathBuf, bool) {
-    crate::held::bin(cfg).map(|(d, held)| (d.to_path_buf(), held)).unwrap_or_default()
+    crate::own_trash::bin(cfg).map(|(d, held)| (d.to_path_buf(), held)).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -637,7 +637,7 @@ mod tests {
         let (code, body) = http(&p, "GET", "/api/memory", &[("X-Sparekit", "1")], "");
         assert_eq!(code, 200);
         let v: Value = serde_json::from_str(&body).unwrap();
-        assert!(v["holders"]["ram"].as_array().is_some_and(|r| !r.is_empty()), "{v}");
+        assert!(v["programs"]["ram"].as_array().is_some_and(|r| !r.is_empty()), "{v}");
     }
 
     #[test]

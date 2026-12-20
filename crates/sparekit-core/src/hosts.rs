@@ -55,7 +55,7 @@ pub struct HostData {
 pub fn load(cfg: &Config) -> HostData {
     let mut h = HostData::default();
     h.desktop.state = "off".into();
-    for a in crate::holders::ALL {
+    for a in crate::holders::every() {
         for r in a.records {
             let Some(place) = (r.place)(cfg) else {
                 h.looked.push((a.name.into(), r.what, "absent"));

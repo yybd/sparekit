@@ -154,7 +154,7 @@ pub fn run(cfg: &Config, path: &Path, owner: u32, dry_run: bool) -> Result<Run, 
     let p = read(path, owner, now)?;
     // What waited its days in the holding folder goes, also in a run that removes nothing.
     if !dry_run {
-        crate::held::expire(cfg);
+        crate::own_trash::expire(cfg);
     }
     // What the user's settings leave out of a scan, a run leaves out too.
     let mut look = Config { measure_size: true, ..cfg.clone() };

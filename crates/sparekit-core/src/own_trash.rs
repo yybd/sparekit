@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 pub fn bin(cfg: &Config) -> Option<(&Path, bool)> {
     match cfg.trash_dir.as_deref().filter(|d| d.is_dir()) {
         Some(d) => Some((d, false)),
-        None => cfg.held_dir.as_deref().map(|d| (d, true)),
+        None => cfg.own_trash_dir.as_deref().map(|d| (d, true)),
     }
 }
 
@@ -181,7 +181,7 @@ mod tests {
         let mut cfg = Config::isolated(t.path().join("state"));
         fs::create_dir_all(&cfg.state_dir).unwrap();
         let dir = t.path().join("held");
-        cfg.held_dir = Some(dir.clone());
+        cfg.own_trash_dir = Some(dir.clone());
         cfg.hold_days = 10;
         let since = now_secs() - 86_400;
         let slot = dir.join(format!("{since}-7"));

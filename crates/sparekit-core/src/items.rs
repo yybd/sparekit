@@ -901,12 +901,12 @@ pub fn explain_item(it: &Resource) -> String {
     for x in &it.facts {
         line(format!("  note:    {}", fact_en(x)));
     }
-    if !it.holders.is_empty() {
+    if !it.users.is_empty() {
         line("  depends on its checkout:".into());
-        if let Some(m) = crate::holders::mixed_en(&it.holders) {
+        if let Some(m) = crate::holders::mixed_en(&it.users) {
             line(format!("    {m}"));
         }
-        for h in &it.holders {
+        for h in &it.users {
             line(format!("    - {}", crate::holders::en(h)));
         }
     }
@@ -967,11 +967,11 @@ pub fn trash_plan(cfg: &Config, it: &Resource) -> Result<Vec<(PathBuf, PathBuf)>
     if it.method != "trash" {
         return Ok(vec![]);
     }
-    let trash = match crate::held::bin(cfg).ok_or("no Trash folder")? {
+    let trash = match crate::own_trash::bin(cfg).ok_or("no Trash folder")? {
         (dir, false) => dir.to_path_buf(),
         // A folder of its own for each removal, named by its time: that is what says when
         // it may be deleted.
-        (dir, true) => crate::held::slot(dir),
+        (dir, true) => crate::own_trash::slot(dir),
     };
     let mut plan: Vec<(PathBuf, PathBuf)> = Vec::new();
     let path = it.path.as_ref().ok_or("no path")?;
@@ -993,7 +993,7 @@ fn to_trash(from: &Path, to: &Path) -> Result<(), String> {
         return Err(format!("{} appeared in the Trash just now", tilde(to)));
     }
     if let Some(slot) = to.parent().filter(|p| !p.exists()) {
-        crate::held::make(slot)?;
+        crate::own_trash::make(slot)?;
     }
     fs::rename(from, to).map_err(|e| format!("couldn't move {} to the Trash: {e}", tilde(from)))?;
     crate::platform::trashed(from, to);

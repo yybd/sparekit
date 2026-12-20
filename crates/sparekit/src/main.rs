@@ -218,7 +218,7 @@ fn main() -> ExitCode {
                 println!("{}  removed {}  {}  {}", r.id, r.time, kind_en(&r.kind), r.path.as_deref().map(tilde).unwrap_or(r.name.clone()));
                 match r.freed_bytes {
                     // Where it went is where this machine puts what it removes.
-                    _ if r.trashed => match sparekit_core::held::went(&cfg) {
+                    _ if r.trashed => match sparekit_core::own_trash::went(&cfg) {
                         (held @ "held by sparekit", then) => println!("  {held}: {then}"),
                         _ => println!("  in the Trash: its space comes back when you empty it"),
                     },
@@ -255,12 +255,12 @@ fn main() -> ExitCode {
             }
         }
         Cmd::Held { empty, json } => {
-            use sparekit_core::held;
-            let Some((dir, true)) = held::bin(&cfg) else {
+            use sparekit_core::own_trash;
+            let Some((dir, true)) = own_trash::bin(&cfg) else {
                 println!("This machine has a trash: what sparekit removes goes there, and emptying it is yours to do.");
                 return ExitCode::SUCCESS;
             };
-            let list = held::waiting(&cfg);
+            let list = own_trash::waiting(&cfg);
             if json && !empty {
                 println!("{}", serde_json::to_string_pretty(&list).unwrap());
                 return ExitCode::SUCCESS;
@@ -290,7 +290,7 @@ fn main() -> ExitCode {
                 println!("Nothing deleted.");
                 return ExitCode::SUCCESS;
             }
-            match held::empty(&cfg) {
+            match own_trash::empty(&cfg) {
                 Ok(gone) => println!("Deleted {} folder(s): {total} is free.", gone.len()),
                 Err(e) => return fail(&e),
             }
@@ -407,7 +407,7 @@ fn main() -> ExitCode {
                     let path = r.path.as_deref().map(tilde).unwrap_or_default();
                     match r.outcome.as_str() {
                         "removed" if !r.trashed.is_empty() => {
-                            let (went, frees) = sparekit_core::held::went(&cfg);
+                            let (went, frees) = sparekit_core::own_trash::went(&cfg);
                             println!("{went}  {}  {path}  ({}: {frees})", r.id, r.size_bytes.map(human).unwrap_or("its space".into()))
                         }
                         "removed" => {

@@ -189,30 +189,45 @@ pub const ALL: &[&Holder] = &[
     &others::COPILOT,
 ];
 
+/// A holder left out, by its id: only a test sets it, to see what taking that holder out
+/// of the code would offer.
+static LEFT_OUT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Leave the holder `id` out of everything that follows, or none.
+pub fn leave_out(id: Option<&str>) {
+    *LEFT_OUT.lock().unwrap() = id.map(String::from);
+}
+
+/// Every holder, as `ALL`, but for one a test left out.
+pub fn every() -> impl Iterator<Item = &'static Holder> {
+    let out = LEFT_OUT.lock().unwrap().clone();
+    ALL.iter().copied().filter(move |a| out.as_deref() != Some(a.id))
+}
+
 /// The holder of this id.
 pub fn by_id(id: &str) -> Option<&'static Holder> {
-    ALL.iter().copied().find(|a| a.id == id)
+    every().find(|a| a.id == id)
 }
 
 /// The name people know an agent by, from its id. An id nobody knows is shown as it is.
 pub fn name(id: &str) -> &str {
-    ALL.iter().find(|a| a.id == id).map_or(id, |a| a.name)
+    every().find(|a| a.id == id).map_or(id, |a| a.name)
 }
 
 /// The agent a program is, by its name or its whole path.
 pub fn of_program(path: &str) -> Option<&'static Holder> {
     let base = path.rsplit('/').next().unwrap_or(path);
-    ALL.iter().copied().find(|a| a.programs.contains(&base) || a.is.is_some_and(|f| f(path)))
+    every().find(|a| a.programs.contains(&base) || a.is.is_some_and(|f| f(path)))
 }
 
 /// The agent a script is, when the process itself is `node` or `python`.
 pub fn of_script(script: &str) -> Option<&'static Holder> {
-    of_program(script).or_else(|| ALL.iter().copied().find(|a| a.packages.iter().any(|p| script.contains(&format!("/node_modules/{p}/")))))
+    of_program(script).or_else(|| every().find(|a| a.packages.iter().any(|p| script.contains(&format!("/node_modules/{p}/")))))
 }
 
 /// The agent an app is, by the name of its bundle.
 pub fn of_app(app: &str) -> Option<&'static Holder> {
-    ALL.iter().copied().find(|a| a.apps.contains(&app))
+    every().find(|a| a.apps.contains(&app))
 }
 
 /// One conversation that isn't archived, and a folder it works in.
@@ -236,7 +251,7 @@ pub struct Thread {
 
 /// Where each agent keeps its conversations on this machine.
 pub fn chat_dirs(home: &Path) -> Vec<(String, PathBuf)> {
-    ALL.iter()
+    every()
         .flat_map(|a| a.records.iter().filter(|r| r.what == "chats" && !r.home.is_empty()).map(move |r| (a.id.to_string(), crate::platform::place(home, r.home))))
         .collect()
 }
@@ -248,23 +263,23 @@ pub(crate) fn chat_place(cfg: &Config, id: &str) -> Option<PathBuf> {
 
 /// Where each agent makes worktrees on this machine.
 pub fn worktree_dirs(home: &Path) -> Vec<(String, PathBuf)> {
-    ALL.iter().filter_map(|a| Some((a.id.to_string(), home.join(a.makes.worktrees?)))).collect()
+    every().filter_map(|a| Some((a.id.to_string(), home.join(a.makes.worktrees?)))).collect()
 }
 
 /// The holder that makes worktrees inside a repo where `path` is: Claude Code's
 /// `.claude/worktrees`.
 pub fn repo_worktree_maker(path: &Path) -> Option<&'static Holder> {
-    ALL.iter().copied().find(|a| a.makes.repo_worktrees.is_some_and(|w| crate::util::passes(path, &w.split('/').collect::<Vec<_>>())))
+    every().find(|a| a.makes.repo_worktrees.is_some_and(|w| crate::util::passes(path, &w.split('/').collect::<Vec<_>>())))
 }
 
 /// Where each holder's sessions make scratch folders on this machine.
 pub fn scratch_dirs() -> Vec<(String, PathBuf)> {
-    ALL.iter().filter_map(|a| Some((a.name.to_string(), (a.makes.scratch?)()))).collect()
+    every().filter_map(|a| Some((a.name.to_string(), (a.makes.scratch?)()))).collect()
 }
 
 /// What the agents keep on disk: title, folder, kind.
 pub fn data(home: &Path) -> Vec<(String, PathBuf, String)> {
-    ALL.iter().flat_map(|a| a.makes.data.iter()).map(|(t, p, w)| (t.to_string(), crate::platform::place(home, p), w.to_string())).collect()
+    every().flat_map(|a| a.makes.data.iter()).map(|(t, p, w)| (t.to_string(), crate::platform::place(home, p), w.to_string())).collect()
 }
 
 /// True when there is nothing at this path, as far as can be told: one that can't even be

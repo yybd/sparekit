@@ -4,7 +4,7 @@
 //! never decided by: the rules that keep or offer a folder are in `classify` and `caches`.
 
 use crate::classify::Ctx;
-use crate::model::Holder;
+use crate::model::User as Holder;
 use std::collections::HashMap;
 use std::path::Path;
 

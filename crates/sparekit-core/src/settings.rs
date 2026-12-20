@@ -162,13 +162,13 @@ pub const RANGE: std::ops::RangeInclusive<u64> = 1..=3650;
 
 /// Each threshold as the file says now, or its default.
 pub fn now(state_dir: &Path) -> Result<Vec<Rule>, String> {
-    now_on(state_dir, Config::from_env().held_dir)
+    now_on(state_dir, Config::from_env().own_trash_dir)
 }
 
-/// The same, on a machine that holds what it removes in `held_dir`, or has a trash (None).
-pub(crate) fn now_on(state_dir: &Path, held_dir: Option<PathBuf>) -> Result<Vec<Rule>, String> {
+/// The same, on a machine that holds what it removes in `own_trash_dir`, or has a trash (None).
+pub(crate) fn now_on(state_dir: &Path, own_trash_dir: Option<PathBuf>) -> Result<Vec<Rule>, String> {
     let mut cfg = Config::isolated(state_dir.to_path_buf());
-    cfg.held_dir = held_dir;
+    cfg.own_trash_dir = own_trash_dir;
     let d = |k: &str| rules(&cfg, &File::default()).iter().find(|r| r.key == k).map(|r| r.default).unwrap_or(0);
     let (device, tool) = (d("device_days"), d("tool_days"));
     let (recent, wt, build, model, hours, quiet, save, min) = (
@@ -354,7 +354,7 @@ fn rules(cfg: &Config, f: &File) -> Vec<Rule> {
         rule("min_build_mb", cfg.min_build_bytes / MB, 20, "MB", f.min_build_mb.is_some(), true),
     ];
     // Only where sparekit holds what it removes: with a trash, the person empties it.
-    if crate::held::bin(cfg).is_some_and(|(_, held)| held) {
+    if crate::own_trash::bin(cfg).is_some_and(|(_, held)| held) {
         all.push(rule("hold_days", cfg.hold_days as u64, 30, "days", f.hold_days.is_some(), true));
     }
     all

@@ -417,7 +417,7 @@ fn cache_item(tool: &str, dir: &Path, cmd: &str) -> Resource {
 /// It goes to the Trash: possible only when there is one, on the same disk.
 pub(crate) fn trash(cfg: &Config, it: &mut Resource) {
     it.method = crate::model::Method::Trash;
-    let dir = match crate::held::bin(cfg) {
+    let dir = match crate::own_trash::bin(cfg) {
         Some((dir, false)) => {
             it.facts.push(f("trash_note"));
             dir

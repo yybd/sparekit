@@ -286,7 +286,7 @@ impl Server {
                     .iter()
                     .map(|r| match r.outcome.as_str() {
                         "removed" if !r.trashed.is_empty() => {
-                            let (went, frees) = sparekit_core::held::went(&self.cfg);
+                            let (went, frees) = sparekit_core::own_trash::went(&self.cfg);
                             format!("{went} {} {} ({frees})", r.id, r.path.as_deref().map(tilde).unwrap_or_default())
                         }
                         "removed" => format!(

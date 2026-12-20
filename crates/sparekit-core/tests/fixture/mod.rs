@@ -157,7 +157,7 @@ impl Machine {
         p
     }
 
-    fn place(&self, what: &str) -> Option<String> {
+    pub fn place(&self, what: &str) -> Option<String> {
         self.layout.place(what).map(String::from)
     }
 

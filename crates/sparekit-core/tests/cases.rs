@@ -347,7 +347,7 @@ fn a_method_the_system_cant_carry_out_is_review_and_shown() {
     let mut m = Machine::full(here());
     // No trash, and nowhere to hold what goes.
     m.cfg.trash_dir = None;
-    m.cfg.held_dir = None;
+    m.cfg.own_trash_dir = None;
     let r = m.scan();
     let it = get(&m, &r, "build-dir", BUILD);
     assert!(!it.removable);

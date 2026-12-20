@@ -42,7 +42,7 @@ pub mod settings;
 mod size;
 mod state;
 mod tools;
-pub mod held;
+pub mod own_trash;
 pub mod trash;
 mod versions;
 pub mod util;
@@ -62,6 +62,18 @@ pub use remove::{remove, remove_approved, ItemResult, RemoveReport};
 pub use restore::{removed, restore, Removed, RestoreResult};
 pub use scan::{explain, frees_en, removal_summary, scan};
 pub use state::State;
+
+/// Leave one holder out of everything that follows, or none: for a test that weighs what
+/// taking it out of the code would offer.
+#[doc(hidden)]
+pub fn leave_out_holder(id: Option<&str>) {
+    holders::leave_out(id)
+}
+
+/// The ids of every holder.
+pub fn holder_ids() -> Vec<&'static str> {
+    holders::ALL.iter().map(|h| h.id).collect()
+}
 
 /// The id of every kind there is, whoever finds it: for a test that checks each has a
 /// resource of its own somewhere.

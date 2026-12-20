@@ -43,7 +43,7 @@ pub struct Config {
     pub trash_dir: Option<PathBuf>,
     /// sparekit's own holding folder, on a machine with no trash: what is removed waits
     /// there for `hold_days`, and is then deleted.
-    pub held_dir: Option<PathBuf>,
+    pub own_trash_dir: Option<PathBuf>,
     pub hold_days: u32,
     /// On Linux: ask in a dialog on an X11 screen too, where another program of the user
     /// could press its button. Off, a dialog is shown under Wayland only.
@@ -167,7 +167,7 @@ impl Config {
                 .map(|(n, p)| (n.to_string(), home.join(p)))
                 .chain(own.vm_dirs)
                 .collect(),
-            held_dir: (!own.trash.as_ref().is_some_and(|d| d.is_dir())).then(|| place("{data}/sparekit/held")),
+            own_trash_dir: (!own.trash.as_ref().is_some_and(|d| d.is_dir())).then(|| place("{data}/sparekit/held")),
             trash_dir: own.trash,
             hold_days: 30,
             dialog_on_x11: true,
@@ -279,7 +279,7 @@ impl Config {
             avd_home: None,
             vm_dirs: vec![],
             trash_dir: None,
-            held_dir: None,
+            own_trash_dir: None,
             hold_days: 30,
             dialog_on_x11: true,
             save_limit_bytes: 100 * 1024 * 1024,

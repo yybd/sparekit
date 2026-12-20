@@ -64,11 +64,11 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     // Who depends on each folder, by name. Shown, never decided by.
     let owners = if cfg.check_processes { crate::holders::Owners::load() } else { Default::default() };
     for w in worktrees.iter_mut() {
-        w.holders = crate::holders::of(&ctx, &owners, w.dir());
+        w.users = crate::holders::of(&ctx, &owners, w.dir());
     }
     for it in dev.items.iter_mut().filter(|i| i.kind == "build-dir" || i.kind == crate::worktree_builds::KIND) {
         if let Some(root) = it.path.as_deref().and_then(crate::holders::checkout) {
-            it.holders = crate::holders::of(&ctx, &owners, &crate::util::canon(root));
+            it.users = crate::holders::of(&ctx, &owners, &crate::util::canon(root));
         }
     }
     // The user's own "always keep" covers every kind of item that has a place on disk, and
@@ -359,12 +359,12 @@ pub fn explain(w: &Worktree) -> String {
     if let Some(t) = w.wt().last_touched {
         line(format!("  touched: {}", iso(t)));
     }
-    if !w.holders.is_empty() {
+    if !w.users.is_empty() {
         line("  depends on it:".into());
-        if let Some(m) = crate::holders::mixed_en(&w.holders) {
+        if let Some(m) = crate::holders::mixed_en(&w.users) {
             line(format!("    {m}"));
         }
-        for h in &w.holders {
+        for h in &w.users {
             line(format!("    - {}", crate::holders::en(h)));
         }
     }

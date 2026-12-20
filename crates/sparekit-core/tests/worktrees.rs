@@ -700,7 +700,7 @@ fn an_open_antigravity_conversation_holds_its_worktree_and_an_archived_one_does_
     let w = find(&r, &open);
     assert!(!w.removable && w.wt().source == "antigravity");
     assert!(w.why().iter().any(|b| b.contains("Fix the parser")), "{:?}", w.holdings);
-    assert!(w.holders.iter().any(|h| h.who == "Antigravity"), "{:?}", w.holders);
+    assert!(w.users.iter().any(|h| h.who == "Antigravity"), "{:?}", w.users);
     assert!(!find(&r, &second).removable);
     assert!(find(&r, &archived).removable, "{:?}", find(&r, &archived).holdings);
 
@@ -817,11 +817,11 @@ fn everyone_who_depends_on_a_worktree_is_named_and_done_is_told_from_working() {
     child.wait().ok();
     let w = r.worktrees.iter().find(|w| w.dir() == wt).unwrap();
     assert!(!w.removable);
-    let proc = w.holders.iter().find(|h| h.pid == Some(child.id() as i32)).expect("the process is a holder");
+    let proc = w.users.iter().find(|h| h.pid == Some(child.id() as i32)).expect("the process is a holder");
     assert_eq!((proc.what.as_str(), proc.state.as_str()), ("process", "working"));
-    let thread = w.holders.iter().find(|h| h.who == "Codex").expect("the thread is a holder");
+    let thread = w.users.iter().find(|h| h.who == "Codex").expect("the thread is a holder");
     assert_eq!((thread.state.as_str(), thread.days, thread.detail.as_deref()), ("quiet", Some(3), Some("Port the parser")));
-    assert_eq!(w.holders[0].state, "working", "working ones first: {:?}", w.holders);
+    assert_eq!(w.users[0].state, "working", "working ones first: {:?}", w.users);
     let text = r.explain_id(&w.id).unwrap();
     assert!(text.contains("depends on it:") && text.contains("Port the parser"), "{text}");
 }

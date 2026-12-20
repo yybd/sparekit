@@ -327,7 +327,7 @@ fn bring_back(
     let q = Question {
         title: w.ask_restore(ok.len()),
         // What comes back comes from where this machine puts what it removes.
-        note: match crate::held::bin(cfg) {
+        note: match crate::own_trash::bin(cfg) {
             Some((_, true)) => w.app.restore_note_held.to_string(),
             _ => w.app.restore_note.to_string(),
         },
@@ -424,7 +424,7 @@ fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], 
     let sessions: Vec<Resource> = scan.sessions.to_vec();
     // What can't be taken back comes first.
     let (mut now, mut wts, mut trash, mut ends) = (vec![], vec![], vec![], vec![]);
-    let held_days = ok
+    let own_trash_days = ok
         .iter()
         .filter_map(|id| scan.items.iter().find(|i| &i.id == id))
         .find_map(|i| i.facts.iter().find(|f| f.code == "held_note").and_then(|f| f.args.get("days").cloned()));
@@ -444,7 +444,7 @@ fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], 
     let groups = [
         Group::new(&w.app.g_now, vec![], now),
         Group::new(&w.app.g_worktrees, vec![], wts),
-        match held_days {
+        match own_trash_days {
             // A machine with no trash: sparekit holds it, and says for how long.
             Some(days) => Group::new(&w.app.g_held, vec![Line::new(w.app.g_held_note.replace("{days}", &days))], trash),
             None => Group::new(&w.app.g_trash, vec![Line::new(w.app.g_trash_note.clone())], trash),
