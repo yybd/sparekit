@@ -229,14 +229,41 @@ so that nothing built on them has to guess.
 stay. Using is not holding: every program uses memory, and a program that reads a folder
 now and then doesn't hold it. Holding is only what sparekit can see and name: a file open
 in it, a conversation that works in a folder, a session's record, a claim, a process that
-started another and still runs. A program can hold without being a holder: a terminal holds
-its shell, and the processes provider checks that itself.
+started another and still runs.
 
 **A holder is a kind of program, never a running one.** It is a file in `holders/`, or a
 claim: how to tell the program, and how to ask it what it holds. Claude Code is a holder. A
 session of Claude Code running now is not: it is a resource, and the holder's file is how
 sparekit reads what that session holds. A program sparekit has no file for is not a
 holder, however much it uses: Chrome is not one.
+
+**Holding is found in two ways, and the holder is for the second.**
+
+1. **From the resource's side, by signs any program leaves.** A file open in a folder, a
+   terminal, a window, a parent that still runs, an open connection. The system shows
+   these to anyone who asks, whoever the program is. The core asks one of them of every
+   resource (a file open in it), and each provider asks those of its kind. So a program
+   can hold without being a holder: a terminal holds its shell, an editor holds the folder
+   it has a file open in, and no file in `holders/` names either of them.
+2. **From the program's side, by its own records.** Some holding leaves no sign: a
+   worktree a Claude Code session works in, with no file open in it now, looks abandoned to
+   the system. Only Claude's own records say it is in use: its list of conversations, its
+   registry of worktrees, the status of each session. Reading them takes knowing where the
+   program keeps them and how they are written. That knowledge is the holder.
+
+**Why a holder is a file of its own, and not code in the providers.** What one program
+knows reaches many providers. Claude's records tell the worktrees provider which worktree
+a conversation works in, the scratch provider which folder belongs to a session still
+alive, the agents' data provider where Claude keeps its data, and the processes provider
+which process is a session. Written into each provider, every agent would be code in every
+provider, a new agent an edit to all of them, and one missed place a hole. As a holder it
+is written once, the core hands what it says to every provider, and a new agent is a new
+file.
+
+So a provider knows a kind of resource and asks who touches it by the signs; a holder
+knows a program and tells what it holds by its records; the core puts the two together and
+decides by one rule for every holder. A holder makes no rule: it is a source of facts, and
+there is one only for what no sign can show.
 
 **A resource is what sparekit may free by one action, and has a key that names it for
 good.** What takes room but no action of the closed list frees is not a resource: the RAM's
