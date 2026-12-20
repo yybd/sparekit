@@ -471,3 +471,21 @@ fn a_folder_that_is_not_an_emulator_is_never_listed_as_one() {
     let r = fx.scan();
     assert!(!r.items.iter().any(|i| i.path.as_deref() == Some(home.as_path())), "{:#?}", r.items);
 }
+
+/// A simulator whose apps folder is there but can't be read isn't taken for an empty one,
+/// nor is a runtime one of its simulators is on.
+#[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "simulators are macOS's: see simulators_are_not_acted_on_where_the_system_has_none")]
+fn a_simulator_whose_apps_cant_be_read_is_kept_as_unknown() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = fx();
+    device(&fx, "UDID-U", "Unread One", "com.apple.CoreSimulator.SimRuntime.iOS-27-0", "Shutdown", &["Hidden"]);
+    let apps = fx.base.join("sim/Devices/UDID-U/data/Containers/Bundle/Application");
+    fs::set_permissions(&apps, fs::Permissions::from_mode(0o000)).unwrap();
+    let r = fx.scan();
+    fs::set_permissions(&apps, fs::Permissions::from_mode(0o755)).unwrap();
+    let d = fx.item(&r, "sim-device", "UDID-U");
+    assert_eq!(codes(&d.holdings), ["device_unread"]);
+    assert_eq!(d.outcome, "missing");
+    assert!(!d.removable);
+}

@@ -416,7 +416,7 @@ pub const DEVICE_NEEDED: CheckDecl = CheckDecl {
     id: "device_needed",
     applies: Applies::Chosen,
     question: "needed",
-    finds: &[("device_yours", Type::Review), ("devices_with_apps", Type::Use), ("not_deletable", Type::Review), ("used_by_avds", Type::Use)],
+    finds: &[("device_yours", Type::Review), ("devices_with_apps", Type::Use), ("not_deletable", Type::Review), ("used_by_avds", Type::Use), ("device_unread", Type::Unknown), ("devices_unread", Type::Unknown)],
     look: Look::Recorded,
 };
 

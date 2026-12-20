@@ -443,6 +443,8 @@
     "f_proc_server_yours": "a server people also start for themselves and leave on; only you know if it is still needed",
     "f_model_recent": "downloaded, or last known to be read, {days} day(s) ago; a model is kept for {limit} days",
     "f_device_yours": "it holds apps or pictures someone put in it, and deleting a simulator can't be undone",
+    "f_device_unread": "couldn't read which apps or pictures it holds",
+    "f_devices_unread": "couldn't read which apps or pictures simulators on it hold: {names}",
     "f_device_hint": "to remove it yourself: `xcrun simctl delete {udid}`",
     "f_proc_orphan": "what started it has ended",
     "f_proc_running": "running in it: {names}",

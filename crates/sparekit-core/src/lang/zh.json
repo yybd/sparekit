@@ -443,6 +443,8 @@
     "f_proc_server_yours": "人们也会自己启动并一直开着的服务器；只有你知道它是否仍然需要",
     "f_model_recent": "{days} 天前下载，或最后已知被读取；模型会保留 {limit} 天",
     "f_device_yours": "其中有别人放进去的 App 或图片，而且删除模拟器无法撤销",
+    "f_device_unread": "无法读取其中有哪些应用或图片",
+    "f_devices_unread": "无法读取使用它的模拟器中有哪些应用或图片：{names}",
     "f_device_hint": "要自行移除：`xcrun simctl delete {udid}`",
     "f_proc_orphan": "启动它的程序已结束",
     "f_proc_running": "其中运行着：{names}",

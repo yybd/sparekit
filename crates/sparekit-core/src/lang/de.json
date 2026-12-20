@@ -443,6 +443,8 @@
     "f_proc_server_yours": "ein Server, den man auch für sich selbst startet und laufen lässt; nur du weißt, ob er noch gebraucht wird",
     "f_model_recent": "vor {days} Tg. geladen oder zuletzt gelesen; ein Modell bleibt {limit} Tage",
     "f_device_yours": "er enthält Apps oder Bilder, die jemand darauf gelegt hat, und das Löschen eines Simulators lässt sich nicht rückgängig machen",
+    "f_device_unread": "konnte nicht lesen, welche Apps oder Bilder er enthält",
+    "f_devices_unread": "konnte nicht lesen, welche Apps oder Bilder die Simulatoren darauf enthalten: {names}",
     "f_device_hint": "um ihn selbst zu entfernen: `xcrun simctl delete {udid}`",
     "f_proc_orphan": "was ihn gestartet hat, ist beendet",
     "f_proc_running": "darin läuft: {names}",

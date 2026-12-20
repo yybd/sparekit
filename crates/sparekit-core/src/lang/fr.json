@@ -443,6 +443,8 @@
     "f_proc_server_yours": "un serveur que l’on lance aussi pour soi et que l’on laisse allumé ; vous seul savez s’il sert encore",
     "f_model_recent": "téléchargé, ou lu pour la dernière fois, il y a {days} jour(s) ; un modèle est conservé {limit} jours",
     "f_device_yours": "il contient des apps ou des images que quelqu’un y a mises, et la suppression d’un simulateur est irréversible",
+    "f_device_unread": "impossible de lire quelles apps ou images il contient",
+    "f_devices_unread": "impossible de lire quelles apps ou images contiennent les simulateurs qui l’utilisent : {names}",
     "f_device_hint": "pour le supprimer vous-même : `xcrun simctl delete {udid}`",
     "f_proc_orphan": "ce qui l’a lancé s’est terminé",
     "f_proc_running": "tourne dedans : {names}",

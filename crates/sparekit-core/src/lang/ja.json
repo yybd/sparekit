@@ -443,6 +443,8 @@
     "f_proc_server_yours": "人が自分でも起動して動かしたままにするサーバです。まだ必要かどうかはあなたにしか分かりません",
     "f_model_recent": "{days} 日前にダウンロードされた、または最後に読み込まれたと分かっている時点。モデルは {limit} 日間残します",
     "f_device_yours": "誰かが入れたアプリや写真があり、シミュレータの削除は取り消せません",
+    "f_device_unread": "中のアプリや画像を読み取れませんでした",
+    "f_devices_unread": "これを使うシミュレータのアプリや画像を読み取れませんでした: {names}",
     "f_device_hint": "自分で削除するには：`xcrun simctl delete {udid}`",
     "f_proc_orphan": "起動元が終了しています",
     "f_proc_running": "中で動作中：{names}",

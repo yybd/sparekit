@@ -278,6 +278,8 @@ struct Device {
     available: bool,
     data: PathBuf,
     apps: Vec<String>,
+    /// Its apps or photos folder is there but couldn't be read: what it holds isn't known.
+    unread: bool,
     /// Pictures and videos beyond the samples every simulator comes with.
     photos: usize,
     last_used: Option<u64>,
@@ -303,14 +305,16 @@ fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Resource, Option<PathBuf
                 let at = |k: &str| d.get(k).and_then(Value::as_str).and_then(parse_iso);
                 let booted = at("lastBootedAt").max(at("lastUsedAt"));
                 let touched = newest_mtime([dir.join("device.plist").as_path()]);
+                let (apps, photos) = (sim_apps(&data), sim_photos(&data));
                 devices.push(Device {
                     udid: s("udid"),
                     name: s("name"),
                     state: s("state"),
                     runtime: rt.clone(),
                     available: d.get("isAvailable").and_then(Value::as_bool).unwrap_or(false),
-                    apps: sim_apps(&data),
-                    photos: sim_photos(&data),
+                    unread: apps.is_none() || photos.is_none(),
+                    apps: apps.unwrap_or_default(),
+                    photos: photos.unwrap_or_default(),
                     size: d.get("dataPathSize").and_then(Value::as_u64),
                     last_used: booted.max(touched),
                     data,
@@ -334,7 +338,10 @@ fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Resource, Option<PathBuf
         }
         it.holdings.extend(ctx.recent(d.last_used));
         // `simctl delete` is final, and only the user knows what an app in it holds.
-        if !d.apps.is_empty() || d.photos > 0 {
+        if d.unread {
+            // What wasn't looked at holds: a folder that couldn't be read isn't an empty one.
+            it.holdings.push(f("device_unread"));
+        } else if !d.apps.is_empty() || d.photos > 0 {
             it.holdings.push(f("device_yours"));
             it.facts.push(Fact::new("device_hint", &[("udid", d.udid.clone())]));
         }
@@ -384,6 +391,10 @@ fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Resource, Option<PathBuf
             if !booted.is_empty() {
                 it.holdings.push(Fact::new("devices_booted", &[("names", booted.join(", "))]));
             }
+            let unread: Vec<String> = on.iter().filter(|d| d.unread).map(|d| d.name.clone()).collect();
+            if !unread.is_empty() {
+                it.holdings.push(Fact::new("devices_unread", &[("names", unread.join(", "))]));
+            }
             if !with_apps.is_empty() {
                 it.holdings.push(Fact::new(
                     "devices_with_apps",
@@ -414,12 +425,20 @@ fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Resource, Option<PathBuf
     Ok(out)
 }
 
-/// The apps installed in a simulator, by bundle name.
-fn sim_apps(data: &Path) -> Vec<String> {
+/// A folder's entries: none when it isn't there, `None` when it is and can't be read.
+fn entries(p: &Path) -> Option<Vec<fs::DirEntry>> {
+    match fs::read_dir(p) {
+        Ok(rd) => rd.collect::<Result<Vec<_>, _>>().ok(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
+        Err(_) => None,
+    }
+}
+
+/// The apps installed in a simulator, by bundle name; `None` when they couldn't be read.
+fn sim_apps(data: &Path) -> Option<Vec<String>> {
     let mut apps = Vec::new();
-    let Ok(rd) = fs::read_dir(data.join("Containers/Bundle/Application")) else { return apps };
-    for e in rd.flatten() {
-        for a in fs::read_dir(e.path()).into_iter().flatten().flatten() {
+    for e in entries(&data.join("Containers/Bundle/Application"))? {
+        for a in entries(&e.path())? {
             let n = a.file_name().to_string_lossy().into_owned();
             if let Some(name) = n.strip_suffix(".app") {
                 apps.push(name.to_string());
@@ -428,16 +447,19 @@ fn sim_apps(data: &Path) -> Vec<String> {
     }
     apps.sort();
     apps.dedup();
-    apps
+    Some(apps)
 }
 
 /// How many samples Apple puts in a new simulator's photo library.
 const SAMPLE_PHOTOS: usize = 6;
 
-fn sim_photos(data: &Path) -> usize {
-    let dirs = fs::read_dir(data.join("Media/DCIM")).into_iter().flatten().flatten();
-    let n: usize = dirs.map(|d| fs::read_dir(d.path()).into_iter().flatten().flatten().count()).sum();
-    n.saturating_sub(SAMPLE_PHOTOS)
+/// The photos someone put in a simulator, past Apple's samples; `None` when they couldn't be read.
+fn sim_photos(data: &Path) -> Option<usize> {
+    let mut n = 0;
+    for d in entries(&data.join("Media/DCIM"))? {
+        n += entries(&d.path())?.len();
+    }
+    Some(n.saturating_sub(SAMPLE_PHOTOS))
 }
 
 /// `com.apple.CoreSimulator.SimRuntime.iOS-27-2` → iOS
@@ -724,6 +746,8 @@ pub fn fact_en(x: &Fact) -> String {
             a("limit")
         ),
         "device_yours" => "it holds apps or pictures someone put in it, and deleting a simulator can't be undone".into(),
+        "device_unread" => "couldn't read which apps or pictures it holds".into(),
+        "devices_unread" => format!("couldn't read which apps or pictures simulators on it hold: {}", a("names")),
         "used_by_avds" => format!("emulators boot from it: {}", a("names")),
         "devices_booted" => format!("simulators on it are running: {}", a("names")),
         "devices_with_apps" => format!("simulators on it have apps installed: {}", a("names")),
