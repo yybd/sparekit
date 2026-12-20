@@ -95,8 +95,9 @@ the holdings there are — or says it couldn't look.** Only checks find holdings
 
 - **A check applies in one of two ways:**
   - **to every resource**, and no kind can refuse it: a file open in it, the user's
-    "always keep", what programs' records say they hold, whether the action can be done
-    here, whether it frees enough;
+    "always keep", what programs' records say they hold, whether this system can carry out
+    the kind's method here (asked of the platform for that one method), whether it frees
+    enough;
   - **to the kinds that choose it**: recent use, a process running from it, uncommitted
     changes, a finished package in a build folder.
 - **A check says for each resource whether it applies**, by its own rule: a file open in it
@@ -174,9 +175,23 @@ every resource it:
   that is off. That list holds only kinds that come back by themselves, as a build makes
   them again; `agent-temp` is not one, since a scratch folder may hold the user's own
   draft (decided by the owner on 2026-12-20). A person may still remove one, when asked.
-- **The platform** is how the core looks and acts on each system: one method, such as
-  moving to the Trash, is carried out by the desktop's trash, the Recycle Bin, or
-  sparekit's own trash where there is none.
+- **The platform** is how the core looks and acts on each system. **The model is the same
+  on every system: the platform gives facts and carries out the methods it supports;
+  checks read the facts, and only the core decides. A fact it can't give, or a method it
+  doesn't support, never lets an action go.** It is part of the core, not a concept of its
+  own, and the only code that names a system (`platform/`; a test holds that line):
+  - **it gives facts**: who works inside a folder, the processes, the memory each takes,
+    where a program keeps its data, whether a person can be asked;
+  - **it says, for each method, whether it can carry it out here**: moving to the Trash,
+    stopping a process, bringing back. One it can't is a `review` holding on what would
+    need it; a fact it can't give is an `unknown` holding;
+  - **it carries out the methods**: one method, such as moving to the Trash, by the
+    desktop's trash, the Recycle Bin, or sparekit's own trash where there is none.
+  - **A kind whose source a system doesn't have** (simulators on Linux) is not found there,
+    so not shown. **A kind whose source it has, not opened there yet** (`ONLY_KINDS`), is
+    shown with a `review` holding. One holder serves a program on every system: the
+    platform says where its data is, and a difference in its records' format is the
+    holder's.
 
 ## 8. Rules
 
@@ -205,6 +220,13 @@ every resource it:
 | **Provider** | only for a new source: `discover` and `find` | delete it and its kinds | a source that changes finds nothing until fixed | real files in a temp dir; never a real worktree |
 | **Check** | free: it only keeps more | the owner's word | every failure says "couldn't look" | that it finds the holding, and that a failure is unknown |
 | **Holder** | one file for the program | the owner's word: what only its records held may be offered; the fixture before and after | a changed record format reads as unknown until the holder follows it | fixture records in a temp dir: read, broken, absent, elsewhere |
+| **Platform** (a system, part of the core) | one file in `platform/` that gives the facts and says which methods it can carry out; then kinds open in the order below, each only showing until the owner's word | its kinds go back to only showing | a fact that fails is unknown; a method it can't carry out is review | the shared cases (section 12) on that system, in a container and on a real machine, and tests of its own |
+
+**The order a system opens in**, each step only after the one before passed on a real
+machine of it: 1. scan only; 2. its facts checked: paths, who works inside a folder, the
+processes, compared by hand with the system's own tools; 3. moving to the Trash and bringing
+back; 4. kinds that come back by themselves; 5. worktrees and the other kinds that hold
+work; 6. stopping processes, as far as the system can.
 
 **The core's tests hold the rules for every module:** every kind's checks exist, every
 holding a module can find is declared and has words in every language, a check not
@@ -276,7 +298,8 @@ it makes `vm_bundles`.
 
 ## 12. Cases the model must hold
 
-Each is a test to be written.
+Each is a test to be written, and **every case runs on every system**: the same cases are
+the shared tests of each platform.
 
 | Case | What the model requires | Today |
 |---|---|---|
@@ -288,6 +311,11 @@ Each is a test to be written.
 | A folder and one inside it chosen together, or two resources sharing data | nothing counted twice, nothing acted on twice | to check |
 | A removal cut off part way | the log shows what was done; `restore` brings back what can come back | yes for removal; a stop has no first line |
 | The first action reached what the person needed | nothing more is offered only because it may go | no: there is no goal yet ([design.md](design.md)) |
+| A file is open in a resource | the resource is kept (use) | yes on macOS and Linux |
+| Something needed can't be read on this system | an unknown holding | yes on macOS and Linux |
+| The system can't carry out the kind's method | a review holding: shown, not offered | in part: `no_trash`, `not_here` give missing |
+| A process under a session whose role can't be told | the stop is kept | no: the three-minute rule |
+| Bringing back to a path something now holds | refused, nothing overwritten | yes (`restore.rs`) |
 
 ## Where the code doesn't match yet
 
@@ -310,6 +338,9 @@ Each is a test to be written.
   resource.
 - **There is no list of retired kind ids.**
 - **A policy's cap counts a resource of unknown size as nothing**; by the model it is left.
+- **The platform doesn't answer per method.** It has `can_change` (every action or none)
+  and `ONLY_KINDS` (a whole kind), and whether there is a trash folder; it doesn't say
+  whether it can stop a process or bring something back.
 - **There is no switch per kind**: only `skip`, for whole parts of the scan; a policy run
   turns `caches` and `ai` on whatever `skip` says.
 - **`worktree-builds` is a provider of its own**, though its source is the worktrees

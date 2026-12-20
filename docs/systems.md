@@ -116,8 +116,14 @@ machine, not only in tests:
 2. **Who works inside a folder** (`open_files`) passes its tests there, and a scan on a real
    machine is compared by hand with what the system's own tools say: sizes, processes,
    open folders.
-3. **Kinds that come back by themselves** (build output, caches), to the system's trash.
-4. **Worktrees**, last.
+3. **Moving to the Trash and bringing back**, with the system's trash (or sparekit's own).
+4. **Kinds that come back by themselves** (build output, caches).
+5. **Worktrees and the other kinds that hold work.**
+6. **Stopping processes**, as far as the system can.
+
+This is the order in [model.md](model.md#9-modules-adding-taking-out-keeping-testing); the
+cases in [model.md](model.md#12-cases-the-model-must-hold) are the tests every system
+passes.
 
 ## A machine with no trash
 

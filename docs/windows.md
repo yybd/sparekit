@@ -142,8 +142,12 @@ On Windows the platform carries out moving to the Trash with the Recycle Bin
 1. Paths to one form: `one_form` and `inside`, with tests on Windows.
 2. Who works inside a folder, with tests. Until it passes, only `scan` ships.
 3. The rest of the answers above.
-4. Kinds by step: agents' worktrees first, then build folders and the Recycle Bin, then
-   Android, caches and WSL disks.
+4. The Recycle Bin, moving to it and bringing back.
+5. Kinds that come back by themselves: build folders, then caches.
+6. Android and WSL disks, then agents' worktrees, last of the kinds.
+7. Stopping processes, once there is a way to ask one to end.
+
+This follows the order every system opens in ([systems.md](systems.md)).
 5. The app's installer and its notification-area icon.
 
 **WSL is a system of its own.** Agents that run inside it keep their worktrees on its Linux
