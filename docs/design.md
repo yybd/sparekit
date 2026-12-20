@@ -658,6 +658,8 @@ Windows is not part of this; what it needs is in [windows.md](windows.md).
   moment skews it, and APFS can release blocks a little later.
 - Simulators: Xcode recreates its default simulators on some updates. Should empty ones
   (no apps, never booted) be grouped so they don't crowd the list?
+- Processes through holders: what makes a session stoppable is written in `procs.rs` for
+  Claude alone. A proposal, not approved: [proposal-process-holders.md](proposal-process-holders.md).
 
 ## Build output and caches
 
