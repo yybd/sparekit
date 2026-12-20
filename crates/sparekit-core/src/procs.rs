@@ -226,15 +226,17 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
     }
     let Ok(procs) = ps() else { return vec![] };
     let tcp: Result<Vec<Tcp>, String> = crate::platform::sockets().map(|v| v.into_iter().map(|s| (s.pid, s.name, s.connected)).collect());
-    let named = crate::hosts::load(cfg).claude_procs;
+    let hosts = crate::hosts::load(cfg);
+    let named = &hosts.sessions;
     let claims = crate::claims::load(cfg);
     let dirs = if cfg.measure_size { crate::hosts::cwd_processes().unwrap_or_default() } else { vec![] };
-    let open = crate::holders::open_sessions(cfg).unwrap_or_default();
+    // A list of open sessions that can't be read says of none that it is open.
+    let open = if hosts.open_unread { Default::default() } else { hosts.open.clone() };
     let by_pid: HashMap<i32, &P> = procs.iter().map(|p| (p.pid, p)).collect();
     let uid = crate::platform::uid();
     let agent_of = |p: &P| -> Option<&'static str> {
-        if named.iter().any(|c| c.pid == p.pid) {
-            return Some("Claude Code");
+        if let Some(c) = named.iter().find(|c| c.pid == p.pid) {
+            return Some(crate::holders::name(c.holder));
         }
         crate::holders::agent(&p.exe, &p.args)
     };
@@ -269,11 +271,11 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
             .filter(|c| c != Path::new("/") && !crate::platform::APP_FOLDERS.iter().any(|d| c.starts_with(d)));
         let record = named.iter().find(|c| c.pid == p.pid);
         let sid = record.and_then(|c| c.session_id.as_deref()).unwrap_or_default();
-        let back = Back { saved: conversation_saved(cfg, sid), in_app: open.contains(sid) };
+        let back = Back { saved: record.is_some_and(|c| c.saved), in_app: open.contains(sid) };
         let me = std::process::id() as i32;
         let shared = tcp.as_ref().map(|t| shown_names(shared_with(t, &all, &procs).into_iter())).map_err(Clone::clone);
         let (mut holdings, quiet_secs) = keeps(agent, record, p, &all, back, now_secs(), cfg.session_quiet_hours, me, shared);
-        let role = roles(p, &all);
+        let role = roles(p, &all, child_of(agent));
         let reached = all
             .iter()
             .map(|c| crate::model::Reached {
@@ -324,16 +326,6 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
     out
 }
 
-/// Is the conversation on disk, where the agent reads it from to go on with it?
-fn conversation_saved(cfg: &Config, id: &str) -> bool {
-    if id.is_empty() || id.contains('/') || id.contains("..") {
-        return false;
-    }
-    let Some(dir) = cfg.claude_sessions_dir.as_ref().and_then(|d| d.parent()) else { return false };
-    let Ok(all) = std::fs::read_dir(dir.join("projects")) else { return false };
-    all.flatten().any(|e| std::fs::metadata(e.path().join(format!("{id}.jsonl"))).is_ok_and(|m| m.is_file() && m.len() > 0))
-}
-
 /// What it takes for a session to go on after a stop.
 #[derive(Clone, Copy)]
 struct Back {
@@ -368,17 +360,16 @@ impl Role {
 }
 
 /// The role a process tells by itself, if it tells one.
-fn told(c: &P) -> Option<Role> {
-    if c.args.iter().any(|a| a.contains("/shell-snapshots/")) {
-        return Some(Role::Asked);
+fn told(c: &P, child: Child) -> Option<Role> {
+    // What the session's holder says of it: its own, or one it was asked to run.
+    match child.and_then(|f| f(&c.args)) {
+        Some(crate::holders::Child::Asked) => return Some(Role::Asked),
+        Some(crate::holders::Child::Own) => return Some(Role::Own),
+        None => {}
     }
     // Another agent, or another session of the same one, under it: work it started.
     if crate::holders::agent(&c.exe, &c.args).is_some() {
         return Some(Role::Asked);
-    }
-    // Claude Code's own look at a repo's history, which it runs with this and a user doesn't.
-    if c.args.iter().any(|a| a.contains("protocol.ext.allow=never")) {
-        return Some(Role::Own);
     }
     match leftover(c).map(|l| l.0) {
         Some("proc-mcp") => Some(Role::Own),
@@ -395,17 +386,25 @@ fn wrapper(c: &P) -> bool {
 /// The role of each process under `root`. What a process tells passes to everything under
 /// it, from the top: a server's own helpers are its own. A wrapping shell is what it wraps:
 /// its own only when everything under it is.
-fn roles(root: &P, all: &[&P]) -> HashMap<i32, Role> {
+/// How a session's holder tells its children, if it does.
+type Child = Option<crate::holders::Tells>;
+
+/// The holder of an agent by the name it is shown by.
+fn child_of(agent: &str) -> Child {
+    crate::holders::ALL.iter().find(|h| h.name == agent).and_then(|h| h.child)
+}
+
+fn roles(root: &P, all: &[&P], child: Child) -> HashMap<i32, Role> {
     let by_pid: HashMap<i32, &P> = all.iter().map(|p| (p.pid, *p)).collect();
     let mut out = HashMap::new();
     fn under<'a>(all: &[&'a P], pid: i32) -> Vec<&'a P> {
         all.iter().filter(|p| p.ppid == pid).copied().collect()
     }
-    fn of(c: &P, all: &[&P], by_pid: &HashMap<i32, &P>, root: i32, depth: u32) -> Role {
+    fn of(c: &P, all: &[&P], by_pid: &HashMap<i32, &P>, root: i32, depth: u32, child: Child) -> Role {
         // A copy of its parent not yet replaced by what it starts (between fork and exec) is
         // its parent: of the session itself, its own.
         if let Some(parent) = by_pid.get(&c.ppid).filter(|p| p.exe == c.exe && p.args == c.args) {
-            return if parent.pid == root { Role::Own } else { of(parent, all, by_pid, root, depth + 1) };
+            return if parent.pid == root { Role::Own } else { of(parent, all, by_pid, root, depth + 1, child) };
         }
         // The topmost that tells, from just under the session down to this one.
         let mut chain = vec![c];
@@ -415,12 +414,12 @@ fn roles(root: &P, all: &[&P]) -> HashMap<i32, Role> {
             chain.push(p);
             up = p.ppid;
         }
-        if let Some(r) = chain.iter().rev().find_map(|p| told(p)) {
+        if let Some(r) = chain.iter().rev().find_map(|p| told(p, child)) {
             return r;
         }
         if wrapper(c) && depth < 8 {
             let kids = under(all, c.pid);
-            let rs: Vec<Role> = kids.iter().map(|k| of(k, all, by_pid, root, depth + 1)).collect();
+            let rs: Vec<Role> = kids.iter().map(|k| of(k, all, by_pid, root, depth + 1, child)).collect();
             if rs.contains(&Role::Asked) {
                 return Role::Asked;
             }
@@ -431,7 +430,7 @@ fn roles(root: &P, all: &[&P]) -> HashMap<i32, Role> {
         Role::Unknown
     }
     for c in all.iter().filter(|c| c.pid != root.pid) {
-        out.insert(c.pid, of(c, all, &by_pid, root.pid, 0));
+        out.insert(c.pid, of(c, all, &by_pid, root.pid, 0, child));
     }
     out
 }
@@ -460,7 +459,7 @@ fn shared_with<'a>(t: &[Tcp], all: &[&P], procs: &'a [P]) -> Vec<&'a P> {
 #[allow(clippy::too_many_arguments)]
 fn keeps(
     agent: &str,
-    record: Option<&crate::hosts::ClaudeProc>,
+    record: Option<&crate::hosts::Session>,
     root: &P,
     all: &[&P],
     back: Back,
@@ -471,7 +470,7 @@ fn keeps(
 ) -> (Vec<Fact>, Option<u64>) {
     let unknown = || (vec![Fact::new("session_no_record", &[("agent", agent.into())])], None);
     // The record's pid may have gone to another program since.
-    let same = |c: &&crate::hosts::ClaudeProc| {
+    let same = |c: &&crate::hosts::Session| {
         crate::holders::cli_agent(&root.exe) == Some(agent)
             && c.started.is_some_and(|s| s.abs_diff(now.saturating_sub(root.elapsed)) <= RECORD_SLACK)
     };
@@ -490,7 +489,7 @@ fn keeps(
     if quiet < limit.saturating_mul(3600) {
         no.push(Fact::new("session_recent", &[("hours", (quiet / 3600).to_string()), ("limit", limit.to_string())]));
     }
-    let role = roles(root, all);
+    let role = roles(root, all, child_of(agent));
     let names = |of: Role| {
         let run: Vec<&P> = all.iter().filter(|c| role.get(&c.pid) == Some(&of)).copied().collect();
         let mut names = shown_names(run.iter().copied());
@@ -517,7 +516,7 @@ fn keeps(
     if cpu >= BUSY {
         no.push(Fact::new("proc_busy", &[("cpu", format!("{cpu:.0}"))]));
     }
-    if !back.in_app || c.entrypoint.as_deref() != Some("claude-desktop") {
+    if !back.in_app || c.reopened_by.is_none() {
         no.push(f("session_elsewhere"));
     }
     if !back.saved {
@@ -1470,7 +1469,10 @@ mod tests {
     #[test]
     fn a_quiet_session_is_told_from_one_with_work_in_it() {
         let now = 100 * DAY;
-        let rec = crate::hosts::ClaudeProc {
+        let rec = crate::hosts::Session {
+            holder: "claude",
+            saved: true,
+            reopened_by: Some("claude-desktop"),
             pid: 10,
             cwd: "/w".into(),
             name: None,
@@ -1478,9 +1480,8 @@ mod tests {
             status: Some("idle".into()),
             status_since: Some(now - 2 * DAY),
             started: Some(now - 3 * DAY),
-            entrypoint: Some("claude-desktop".into()),
         };
-        let look = |rec: &crate::hosts::ClaudeProc, root: P, kids: Vec<P>| -> Vec<String> {
+        let look = |rec: &crate::hosts::Session, root: P, kids: Vec<P>| -> Vec<String> {
             let all: Vec<&P> = std::iter::once(&root).chain(&kids).collect();
             let back = Back { saved: true, in_app: true };
             keeps("Claude Code", Some(rec), &root, &all, back, now, 24, 1, Ok(vec![])).0.into_iter().map(|b| b.code).collect()
@@ -1502,7 +1503,7 @@ mod tests {
         // The record is of a program that had this pid before.
         assert_eq!(look(&rec, P { elapsed: DAY, ..root() }, vec![]), ["session_no_record"]);
         assert_eq!(look(&rec, p(10, 1, "/x/other", ""), vec![]), ["session_no_record"]);
-        let old = crate::hosts::ClaudeProc { status: None, ..rec.clone() };
+        let old = crate::hosts::Session { status: None, ..rec.clone() };
         assert_eq!(look(&old, root(), vec![]), ["session_no_record"]);
     }
 
@@ -1513,7 +1514,7 @@ mod tests {
         let root = p(10, 1, "/x/claude", "");
         let kid = P { elapsed: root.elapsed.saturating_sub(60), ..p(11, 10, "node", "/s/server.js") };
         let all = [&root, &kid];
-        assert_eq!(roles(&root, &all)[&11], Role::Unknown);
+        assert_eq!(roles(&root, &all, child_of("Claude Code"))[&11], Role::Unknown);
     }
 
     #[test]
@@ -1525,13 +1526,13 @@ mod tests {
         let mcp = p(13, 12, "/b/some-mcp", "");
         let helper = p(14, 13, "/usr/bin/caffeinate", "");
         let all = [&root, &sh, &npx, &mcp, &helper];
-        let r = roles(&root, &all);
+        let r = roles(&root, &all, child_of("Claude Code"));
         assert!([11, 12, 13, 14].iter().all(|p| r[p] == Role::Own), "{r:?}");
         // A wrapper of something no one names is not its own.
         let other = p(15, 10, "/bin/sh", "-c run-it");
         let what = p(16, 15, "/opt/tool", "");
         let all = [&root, &other, &what];
-        assert_eq!(roles(&root, &all)[&15], Role::Unknown);
+        assert_eq!(roles(&root, &all, child_of("Claude Code"))[&15], Role::Unknown);
     }
 
     #[test]
@@ -1540,7 +1541,7 @@ mod tests {
         let sh = p(11, 10, "/bin/zsh", "-c source /h/.claude/shell-snapshots/s.sh && make");
         let make = p(12, 11, "/usr/bin/make", "");
         let all = [&root, &sh, &make];
-        let r = roles(&root, &all);
+        let r = roles(&root, &all, child_of("Claude Code"));
         assert_eq!((r[&11], r[&12]), (Role::Asked, Role::Asked));
     }
 

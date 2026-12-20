@@ -139,3 +139,22 @@ fn the_words_retired_dont_come_back() {
     }
     assert!(found.is_empty(), "{found:#?}");
 }
+
+/// A holder says what is, never what may go: nothing in `holders/` makes a holding or names
+/// one of the codes a check finds.
+#[test]
+fn no_holder_finds_a_holding() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/holders");
+    let codes: Vec<&str> = crate::checks::ALL.iter().flat_map(|c| c.finds.iter().map(|f| f.0)).collect();
+    let mut found = vec![];
+    for e in std::fs::read_dir(&dir).unwrap().flatten() {
+        let text = std::fs::read_to_string(e.path()).unwrap();
+        let name = e.file_name().to_string_lossy().into_owned();
+        if text.contains("Fact") {
+            found.push(format!("{name} makes a holding"));
+        }
+        found.extend(codes.iter().filter(|c| text.contains(&format!("\"{c}\""))).map(|c| format!("{name} names {c}")));
+    }
+    assert!(codes.len() > 50, "the checks' codes weren't read");
+    assert!(found.is_empty(), "{found:#?}");
+}

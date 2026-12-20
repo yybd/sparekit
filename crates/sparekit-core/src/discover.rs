@@ -96,8 +96,10 @@ pub fn discover(cfg: &Config, roots: &[PathBuf]) -> (Vec<Found>, Vec<String>, us
             }
             let source = match agent {
                 Some((name, _)) => name.clone(),
-                None if crate::util::passes(&path, &[".claude", "worktrees"]) => "claude".into(),
-                None => "git".into(),
+                None => match crate::holders::repo_worktree_maker(&path) {
+                    Some(h) => h.id.into(),
+                    None => "git".into(),
+                },
             };
             found.push(Found {
                 path,
@@ -154,11 +156,7 @@ pub fn find_one(path: &Path) -> Result<Found, String> {
         .skip(1)
         .find(|e| canon(&e.path) == path)
         .ok_or("git no longer lists it as a worktree")?;
-    let source = if crate::util::passes(&path, &[".claude", "worktrees"]) {
-        "claude"
-    } else {
-        "git"
-    };
+    let source = crate::holders::repo_worktree_maker(&path).map_or("git", |h| h.id);
     Ok(Found {
         path,
         repo,

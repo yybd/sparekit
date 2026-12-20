@@ -118,7 +118,7 @@ fn days_ago(secs: u64) -> u64 {
 pub fn of(ctx: &Ctx, owners: &Owners, dir: &Path) -> Vec<Holder> {
     let mut out: Vec<Holder> = Vec::new();
     let me = std::process::id() as i32;
-    for c in ctx.hosts.claude_procs.iter().filter(|c| crate::util::inside(&c.cwd, dir)) {
+    for c in ctx.hosts.sessions.iter().filter(|c| crate::util::inside(&c.cwd, dir)) {
         out.push(Holder {
             who: "Claude Code".into(),
             what: "session".into(),

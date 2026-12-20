@@ -1,11 +1,12 @@
 //! Holders: the programs that use resources, one file a holder. A holder file says how to
-//! tell the program and how to ask it what it uses. Every part is optional: the programs it
-//! runs as, the folder it makes worktrees in, its list of conversations, a registry of the
-//! worktrees its sessions hold, the sessions running now, and its scratch folders.
+//! tell the program, where it makes things, and how to read its records. Every part is
+//! optional: a program with no records still has a holder, so its processes are told.
 //!
-//! **A holder's file says what it found. It never decides.** A conversation that is open
-//! holds the folder it works in, and a list that is there and can't be read keeps every
-//! worktree: both rules are the engine's (`classify`), the same for every holder. Another
+//! **A holder says what is, and never what may go.** Its records are read into states (a
+//! session running, a conversation open in a folder, a worktree a session holds, a session
+//! open in the app); what each state holds is decided once for every holder by the check on
+//! programs' records (`hosts`), and a record that is there and can't be read is an unknown
+//! holding on everything it could name. No code in this folder names a holding. Another
 //! holder is another file here and a line in `ALL`; no text in any language names it.
 //! How sparekit is talked to from a program (its MCP server) is not here: `interfaces`.
 //!
@@ -19,14 +20,8 @@ mod others;
 pub mod shown;
 pub use shown::{agent, checkout, cli_agent, en, mixed_en, of, Owners};
 
-use crate::model::{ChatRecord, Fact};
+use crate::config::Config;
 use std::path::{Path, PathBuf};
-
-/// Reads the ids of a holder's sessions that aren't archived.
-pub type Sessions = fn(&crate::config::Config) -> Result<std::collections::HashSet<String>, ()>;
-
-/// Reads an agent's list of conversations from its data folder.
-pub type Reader = fn(&Path) -> Chats;
 
 pub struct Holder {
     /// In codes and in the report: `codex`.
@@ -42,21 +37,12 @@ pub struct Holder {
     /// A process that is this agent and has none of the names above. Given the whole path
     /// of the program, or of the script `node` or `python` was given to run.
     pub is: Option<fn(&str) -> bool>,
-    /// Where it makes worktrees, under the home folder.
-    pub worktrees: Option<&'static str>,
-    /// Its data folder under the home folder, and how its list of conversations is read.
-    pub chats: Option<(&'static str, Reader)>,
-    /// What it keeps on disk, for the list of agents' data: title, folder under home, kind.
-    pub data: &'static [(&'static str, &'static str, &'static str)],
-    /// A registry of the worktrees its sessions hold, read into the machine's records.
-    pub registry: Option<fn(&crate::config::Config, &mut crate::hosts::HostData)>,
-    /// Its sessions running now, read into the machine's records.
-    pub running: Option<fn(&crate::config::Config, &mut crate::hosts::HostData)>,
-    /// The folder its sessions make scratch folders in, one a session.
-    pub scratch: Option<fn() -> PathBuf>,
-    /// The ids of its sessions that aren't archived, running or not: one with no process may
-    /// still be gone back to. An error when a record of them can't be read.
-    pub idle: Option<Sessions>,
+    /// Where it makes things: providers use it to find them and say whose they are.
+    pub makes: Makes,
+    /// Each place it keeps records, and how each is read.
+    pub records: &'static [Records],
+    /// What a process under one of its sessions is to it, when its command line tells.
+    pub child: Option<Tells>,
 }
 
 impl Holder {
@@ -67,14 +53,126 @@ impl Holder {
         packages: &[],
         apps: &[],
         is: None,
-        worktrees: None,
-        chats: None,
-        data: &[],
-        registry: None,
-        running: None,
-        scratch: None,
-        idle: None,
+        makes: Makes::NONE,
+        records: &[],
+        child: None,
     };
+}
+
+/// Where a holder makes things.
+pub struct Makes {
+    /// The folder it makes worktrees in, under the home folder.
+    pub worktrees: Option<&'static str>,
+    /// The folder it makes worktrees in, inside the repo they are of: `.claude/worktrees`.
+    pub repo_worktrees: Option<&'static str>,
+    /// The folder its sessions make scratch folders in, one a session.
+    pub scratch: Option<fn() -> PathBuf>,
+    /// What it keeps on disk, for the list of agents' data: title, folder under home, kind.
+    pub data: &'static [(&'static str, &'static str, &'static str)],
+}
+
+impl Makes {
+    pub const NONE: Makes = Makes { worktrees: None, repo_worktrees: None, scratch: None, data: &[] };
+}
+
+/// One place a holder keeps records.
+pub struct Records {
+    /// What they are: `sessions` (running now), `leases` (worktrees its sessions hold),
+    /// `chats` (its conversations) or `open` (its sessions open in its app).
+    pub what: &'static str,
+    /// Where they are by default, under the home folder (`{app}`: the system's folder of
+    /// apps' data). Empty: the settings say, through `place`.
+    pub home: &'static str,
+    /// Where they are on this machine, from the settings. None: not looked for here.
+    pub place: fn(&Config) -> Option<PathBuf>,
+    pub read: fn(&Path) -> Read,
+}
+
+/// What reading one place of records came to. `Read::Read` is the word the model uses.
+#[allow(clippy::enum_variant_names)]
+pub enum Read {
+    /// Nothing there, and the program doesn't run.
+    Absent,
+    /// Records there and not read. `how`: `closed` (couldn't open them), `broken` (couldn't
+    /// make sense of them), `version` (a format sparekit doesn't read) or `elsewhere` (not
+    /// found while the program runs). `version` names the one found; `read` is what could
+    /// be read beside them, which is still true.
+    Unreadable { place: Option<PathBuf>, how: &'static str, version: String, read: Vec<State> },
+    /// Read at `place`: `total` records, `open` of them not archived, and the states found.
+    Read { place: PathBuf, total: usize, open: usize, states: Vec<State> },
+}
+
+impl Read {
+    pub fn unreadable(place: Option<PathBuf>, how: &'static str) -> Read {
+        Read::Unreadable { place, how, version: String::new(), read: vec![] }
+    }
+}
+
+/// One thing a holder's records say is so now. Each names what it is about: a path, or a
+/// pid with its start time.
+#[derive(Clone, Debug)]
+pub enum State {
+    /// A session running now.
+    Session(Session),
+    /// A conversation, not archived, open in a folder.
+    Conversation(Talk),
+    /// A worktree a session holds.
+    Lease(Lease),
+    /// The id of a session open in the app, running or not: it may be gone back to.
+    Open(String),
+}
+
+/// A session running now, as its record says.
+#[derive(Clone, Debug)]
+pub struct Session {
+    /// The holder whose session it is; the core fills it in.
+    pub holder: &'static str,
+    pub pid: i32,
+    /// When it started, in unix seconds.
+    pub started: Option<u64>,
+    /// The folder it works in.
+    pub cwd: PathBuf,
+    pub name: Option<String>,
+    pub session_id: Option<String>,
+    /// What it says it is doing: `idle`, `busy`…
+    pub status: Option<String>,
+    /// Since when, in unix seconds.
+    pub status_since: Option<u64>,
+    /// Its conversation is on disk, where it is read from to go on with it.
+    pub saved: bool,
+    /// The holder whose app would open it again when written to, if one would.
+    pub reopened_by: Option<&'static str>,
+}
+
+/// A worktree a session holds: the session's id, and what its own record says.
+#[derive(Clone, Debug)]
+pub struct Lease {
+    /// The holder whose session holds it; the core fills it in.
+    pub holder: &'static str,
+    pub path: PathBuf,
+    pub session_id: String,
+    pub session: Option<SessionInfo>,
+    /// The session's file is there and couldn't be read: it may be open.
+    pub unread: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct SessionInfo {
+    pub title: Option<String>,
+    pub archived: bool,
+    pub last_activity_ms: Option<u64>,
+}
+
+/// How a holder tells a process under one of its sessions, from its arguments.
+pub type Tells = fn(&[String]) -> Option<Child>;
+
+/// What a process under a session is to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Child {
+    /// What the session runs for itself.
+    Own,
+    /// Something it was asked to run.
+    Asked,
 }
 
 /// Every agent sparekit knows. The order is the order they are shown in.
@@ -121,17 +219,6 @@ pub struct Talk {
     pub at: Option<u64>,
 }
 
-/// What reading an agent's list of conversations came to.
-pub enum Chats {
-    /// It keeps no list on this machine.
-    Absent,
-    /// A list is there and wasn't read. `how`: `closed` (couldn't open it), `broken`
-    /// (couldn't make sense of it) or `version` (a format sparekit doesn't read).
-    Unreadable { path: Option<PathBuf>, how: &'static str },
-    /// `total` conversations, `open` of them not archived, and where those work.
-    Read { path: PathBuf, total: usize, open: usize, talks: Vec<Talk> },
-}
-
 /// A conversation that isn't archived, with the agent it belongs to.
 #[derive(Clone, Debug)]
 pub struct Thread {
@@ -142,91 +229,37 @@ pub struct Thread {
     pub updated_secs: Option<u64>,
 }
 
-/// Every agent's list, read. `dirs` says where each one's data is: an agent with no folder
-/// there is `off`, which a test's machine is and a real one never.
-#[derive(Default)]
-pub struct Lists {
-    pub records: Vec<ChatRecord>,
-    pub threads: Vec<Thread>,
-    pub notes: Vec<String>,
-    pub sources: Vec<String>,
-    /// One for each list that is there and wasn't read. While any is here, no worktree is offered.
-    pub unread: Vec<Fact>,
-}
-
-pub fn lists(dirs: &[(String, PathBuf)]) -> Lists {
-    let mut out = Lists::default();
-    for a in ALL {
-        let Some((_, read)) = a.chats else { continue };
-        let mut r = ChatRecord { agent: a.id.into(), name: a.name.into(), state: "off".into(), ..Default::default() };
-        if let Some((_, dir)) = dirs.iter().find(|(id, _)| id == a.id) {
-            match read(dir) {
-                Chats::Absent => r.state = "absent".into(),
-                Chats::Unreadable { path, how } => {
-                    r.state = "unreadable".into();
-                    let at = path.as_deref().map(|p| format!(" ({})", crate::util::tilde(p))).unwrap_or_default();
-                    let what = match how {
-                        "version" => format!("{} keeps its conversations{at} in a format sparekit doesn't read", a.name),
-                        "closed" => format!("Couldn't open {}'s data{at}", a.name),
-                        _ => format!("Couldn't read {}'s conversation list{at}", a.name),
-                    };
-                    out.notes.push(format!(
-                        "{what}, so sparekit can't tell which worktrees its open conversations use: none is offered for removal."
-                    ));
-                    out.unread.push(Fact::new("unread_chat", &[("agent", a.name.to_string()), ("how", how.to_string())]));
-                    r.path = path;
-                }
-                Chats::Read { path, total, open, talks } => {
-                    r.state = "read".into();
-                    (r.threads, r.open) = (total, open);
-                    out.sources.push(format!(
-                        "{}'s conversation list ({}): {total} conversation(s), {open} not archived",
-                        a.name,
-                        crate::util::tilde(&path)
-                    ));
-                    r.path = Some(path);
-                    out.threads.extend(talks.into_iter().map(|t| Thread {
-                        agent: a.id,
-                        cwd: t.cwd,
-                        title: t.title.chars().take(80).collect(),
-                        updated_secs: t.at,
-                    }));
-                }
-            }
-        }
-        out.records.push(r);
-    }
-    out
-}
-
-/// Where each agent's data is on this machine, for `lists`.
+/// Where each agent keeps its conversations on this machine.
 pub fn chat_dirs(home: &Path) -> Vec<(String, PathBuf)> {
-    ALL.iter().filter_map(|a| Some((a.id.to_string(), crate::platform::place(home, a.chats?.0)))).collect()
+    ALL.iter()
+        .flat_map(|a| a.records.iter().filter(|r| r.what == "chats" && !r.home.is_empty()).map(move |r| (a.id.to_string(), crate::platform::place(home, r.home))))
+        .collect()
+}
+
+/// A holder's place of conversations, from the settings.
+pub(crate) fn chat_place(cfg: &Config, id: &str) -> Option<PathBuf> {
+    cfg.chat_dirs.iter().find(|(a, _)| a == id).map(|(_, d)| d.clone())
 }
 
 /// Where each agent makes worktrees on this machine.
 pub fn worktree_dirs(home: &Path) -> Vec<(String, PathBuf)> {
-    ALL.iter().filter_map(|a| Some((a.id.to_string(), home.join(a.worktrees?)))).collect()
+    ALL.iter().filter_map(|a| Some((a.id.to_string(), home.join(a.makes.worktrees?)))).collect()
 }
 
-/// The sessions of every holder that aren't archived. One record that can't be read is an
-/// error: any of them may be open.
-pub fn open_sessions(cfg: &crate::config::Config) -> Result<std::collections::HashSet<String>, ()> {
-    let mut out = std::collections::HashSet::new();
-    for f in ALL.iter().filter_map(|a| a.idle) {
-        out.extend(f(cfg)?);
-    }
-    Ok(out)
+/// The holder that makes worktrees inside a repo where `path` is: Claude Code's
+/// `.claude/worktrees`.
+pub fn repo_worktree_maker(path: &Path) -> Option<&'static Holder> {
+    ALL.iter().copied().find(|a| a.makes.repo_worktrees.is_some_and(|w| crate::util::passes(path, &w.split('/').collect::<Vec<_>>())))
 }
 
 /// Where each holder's sessions make scratch folders on this machine.
 pub fn scratch_dirs() -> Vec<(String, PathBuf)> {
-    ALL.iter().filter_map(|a| Some((a.name.to_string(), (a.scratch?)()))).collect()
+    ALL.iter().filter_map(|a| Some((a.name.to_string(), (a.makes.scratch?)()))).collect()
 }
 
 /// What the agents keep on disk: title, folder, kind.
 pub fn data(home: &Path) -> Vec<(String, PathBuf, String)> {
-    ALL.iter().flat_map(|a| a.data.iter()).map(|(t, p, w)| (t.to_string(), crate::platform::place(home, p), w.to_string())).collect()
+    ALL.iter().flat_map(|a| a.makes.data.iter()).map(|(t, p, w)| (t.to_string(), crate::platform::place(home, p), w.to_string())).collect()
 }
 
 /// True when there is nothing at this path, as far as can be told: one that can't even be
@@ -272,37 +305,51 @@ mod tests {
         }
     }
 
-    /// What holds for every agent that keeps a list, whatever its format: with nothing on the
-    /// machine there is no list, and a file in the list's place that isn't one is a list that
+    /// What holds for every place of records, whatever its format: with nothing on the
+    /// machine there are no records, and a file in their place that isn't one is records that
     /// couldn't be read. Neither is ever an empty list that was read.
     #[test]
-    fn a_list_that_is_not_there_is_absent_and_one_that_is_broken_is_unreadable() {
+    fn records_not_there_are_absent_and_broken_ones_are_unreadable() {
         for a in ALL {
-            let Some((_, read)) = a.chats else { continue };
-            let t = tempfile::tempdir().unwrap();
-            assert!(matches!(read(&t.path().join("none")), Chats::Absent), "{}", a.id);
-            assert!(matches!(read(t.path()), Chats::Absent), "{}: an empty folder", a.id);
-            // Every file the agent's reader would look for, with rubbish in it.
-            for f in broken_files(a.id) {
-                let p = t.path().join(f);
-                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-                std::fs::write(&p, "this is no database").unwrap();
+            for r in a.records {
+                let t = tempfile::tempdir().unwrap();
+                let at = format!("{}/{}", a.id, r.what);
+                // Absent, or elsewhere when the program runs on this machine now.
+                let none = (r.read)(&t.path().join("none"));
+                assert!(matches!(none, Read::Absent | Read::Unreadable { how: "elsewhere", .. }), "{at}");
+                assert!(!matches!((r.read)(t.path()), Read::Unreadable { .. }), "{at}: an empty folder");
+                // Every file the reader would look for, with rubbish in it.
+                for f in broken_files(a.id, r.what) {
+                    let p = t.path().join(f);
+                    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                    std::fs::write(&p, "this is no database").unwrap();
+                }
+                assert!(matches!((r.read)(t.path()), Read::Unreadable { how: "broken", .. }), "{at}: broken records");
+                // The core makes the holding, with the holder's name, and no worktree is offered.
+                let mut cfg = crate::config::Config::isolated(t.path().join("state"));
+                (cfg.claude_sessions_dir, cfg.claude_desktop_dir) = (Some(t.path().into()), Some(t.path().into()));
+                cfg.chat_dirs = vec![(a.id.to_string(), t.path().to_path_buf())];
+                let h = crate::hosts::load(&cfg);
+                if r.what == "open" {
+                    assert!(h.open_unread, "{at}");
+                } else {
+                    let f = h.unread.iter().find(|f| f.args.get("agent").map(String::as_str) == Some(a.name)).unwrap_or_else(|| panic!("{at}: {:?}", h.unread));
+                    assert_eq!(f.args["how"], "broken");
+                }
             }
-            assert!(matches!(read(t.path()), Chats::Unreadable { .. }), "{}: a broken list", a.id);
-            let l = lists(&[(a.id.to_string(), t.path().to_path_buf())]);
-            assert_eq!(l.unread.len(), 1, "{}", a.id);
-            assert_eq!(l.unread[0].args.get("agent").map(String::as_str), Some(a.name));
-            assert!(l.threads.is_empty());
         }
     }
 
     /// An agent with a reader names here the file a broken list is: a new agent has to say.
-    fn broken_files(id: &str) -> &'static [&'static str] {
-        match id {
-            "codex" => &["state_5.sqlite"],
-            "antigravity" => &["antigravity/conversation_summaries.db"],
-            "cursor" => &["User/globalStorage/state.vscdb"],
-            other => panic!("{other} reads a list of conversations: name the file it reads in `broken_files`"),
+    fn broken_files(id: &str, what: &str) -> &'static [&'static str] {
+        match (id, what) {
+            ("codex", _) => &["state_5.sqlite"],
+            ("antigravity", _) => &["antigravity/conversation_summaries.db"],
+            ("cursor", _) => &["User/globalStorage/state.vscdb"],
+            ("claude", "sessions") => &["1.json"],
+            ("claude-desktop", "leases") => &["git-worktrees.json"],
+            ("claude-desktop", "open") => &["claude-code-sessions/a/b/local_x.json"],
+            other => panic!("{other:?} reads records: name the file it reads in `broken_files`"),
         }
     }
 }

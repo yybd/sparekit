@@ -1,6 +1,6 @@
 //! Codex: the `codex` command and the Codex app.
 
-use super::{Chats, Holder, Talk};
+use super::{Read, State, Holder, Talk};
 use crate::util::canon;
 use std::path::Path;
 
@@ -9,18 +9,17 @@ pub const AGENT: Holder = Holder {
     name: "Codex",
     programs: &["codex"],
     packages: &["@openai/codex"],
-    worktrees: Some(".codex/worktrees"),
-    chats: Some((".codex", chats)),
-    data: &[("Codex", ".codex/sessions", "chats")],
+    makes: super::Makes { worktrees: Some(".codex/worktrees"), data: &[("Codex", ".codex/sessions", "chats")], ..super::Makes::NONE },
+    records: &[super::Records { what: "chats", home: ".codex", place: |cfg| super::chat_place(cfg, "codex"), read: chats }],
     ..Holder::NONE
 };
 
 /// Codex keeps its threads in `state_<n>.sqlite`: private data, not a published interface.
-fn chats(dir: &Path) -> Chats {
+fn chats(dir: &Path) -> Read {
     let rd = match std::fs::read_dir(dir) {
         Ok(rd) => rd,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Chats::Absent,
-        Err(_) => return Chats::Unreadable { path: Some(dir.into()), how: "closed" },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Read::Absent,
+        Err(_) => return Read::unreadable(Some(dir.into()), "closed"),
     };
     let newest = rd
         .flatten()
@@ -30,9 +29,9 @@ fn chats(dir: &Path) -> Chats {
             Some((v, e.path()))
         })
         .max_by_key(|(v, _)| *v);
-    let Some((_, db)) = newest else { return Chats::Absent };
+    let Some((_, db)) = newest else { return Read::Absent };
     let Some(rows) = crate::sqlite::rows(&db, "select cwd, title, updated_at, archived from threads") else {
-        return Chats::Unreadable { path: Some(db), how: "broken" };
+        return Read::unreadable(Some(db), "broken");
     };
     let talks: Vec<Talk> = rows
         .iter()
@@ -46,5 +45,5 @@ fn chats(dir: &Path) -> Chats {
             })
         })
         .collect();
-    Chats::Read { path: db, total: rows.len(), open: talks.len(), talks }
+    Read::Read { place: db, total: rows.len(), open: talks.len(), states: talks.into_iter().map(State::Conversation).collect() }
 }

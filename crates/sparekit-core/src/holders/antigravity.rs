@@ -1,6 +1,6 @@
 //! Antigravity: the app, its `agy` command, and its editor.
 
-use super::{file_uri, missing, Chats, Holder, Talk};
+use super::{file_uri, missing, Read, State, Holder, Talk};
 use crate::sqlite::rows as sqlite_rows;
 use crate::util::canon;
 use std::collections::{HashMap, HashSet};
@@ -12,9 +12,8 @@ pub const AGENT: Holder = Holder {
     programs: &["agy"],
     // What runs the agents of Antigravity's own window. Other editors have one of this name.
     is: Some(|path| path.rsplit('/').next().is_some_and(|n| n.starts_with("language_server")) && path.contains("/Antigravity")),
-    worktrees: Some(".gemini/antigravity/worktrees"),
-    chats: Some((".gemini", chats)),
-    data: &[("Gemini and Antigravity", ".gemini", "app")],
+    makes: super::Makes { worktrees: Some(".gemini/antigravity/worktrees"), data: &[("Gemini and Antigravity", ".gemini", "app")], ..super::Makes::NONE },
+    records: &[super::Records { what: "chats", home: ".gemini", place: |cfg| super::chat_place(cfg, "antigravity"), read: chats }],
     ..Holder::NONE
 };
 
@@ -24,13 +23,13 @@ pub const AGENT: Holder = Holder {
 /// The lists can disagree. One that marks a conversation archived is believed only while no
 /// other list shows the conversation going on after it: a conversation archived in the app
 /// and taken up again from the command is open.
-fn chats(dir: &Path) -> Chats {
+fn chats(dir: &Path) -> Read {
     let dbs: Vec<PathBuf> = ["antigravity", "antigravity-cli", "antigravity-ide"]
         .iter()
         .map(|d| dir.join(d).join("conversation_summaries.db"))
         .filter(|p| !missing(p))
         .collect();
-    let Some(first) = dbs.first().cloned() else { return Chats::Absent };
+    let Some(first) = dbs.first().cloned() else { return Read::Absent };
     let mut seen = HashMap::<String, (Vec<PathBuf>, String, Option<u64>)>::new();
     // For each conversation, when each list last saw it: the lists that call it archived, and
     // the ones that don't.
@@ -62,7 +61,7 @@ fn chats(dir: &Path) -> Chats {
             })
         });
         if !read {
-            return Chats::Unreadable { path: Some(db.clone()), how: "broken" };
+            return Read::unreadable(Some(db.clone()), "broken");
         }
         // Kept in its search table. Without it every conversation counts as open.
         let done = "select conversation_id id from conversations_fts group by 1 having max(cast(archived as integer)) = 1";
@@ -87,5 +86,5 @@ fn chats(dir: &Path) -> Chats {
         dirs.dedup();
         talks.extend(dirs.into_iter().map(|cwd| Talk { cwd, title: title.clone(), at }));
     }
-    Chats::Read { path: first, total, open, talks }
+    Read::Read { place: first, total, open, states: talks.into_iter().map(State::Conversation).collect() }
 }

@@ -163,7 +163,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     }
     // sparekit's own server stands where the agent that started it does: name the agent.
     w.wt_mut().in_use.sort_by_key(|x| x.command.starts_with("sparekit"));
-    for cp in ctx.hosts.claude_procs.iter().filter(|c| crate::util::inside(&c.cwd, p)) {
+    for cp in ctx.hosts.sessions.iter().filter(|c| crate::util::inside(&c.cwd, p)) {
         match w.wt_mut().in_use.iter_mut().find(|x| x.pid == cp.pid) {
             Some(x) => {
                 x.session = cp.name.clone();

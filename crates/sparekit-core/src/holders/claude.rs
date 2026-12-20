@@ -4,13 +4,10 @@
 //! published interface. sparekit reads it only at the schema version it was written against;
 //! any other version, or a file it can't parse, keeps every worktree and the scan says so.
 
-use super::Holder;
-use crate::config::Config;
-use crate::hosts::{ClaudeProc, HostData, Lease, SessionInfo};
-use crate::model::Fact;
+use super::{Child, Holder, Lease, Read, Records, Session, SessionInfo, State};
 use crate::util::{canon, pid_alive};
 use serde::Deserialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -19,9 +16,14 @@ pub const CODE: Holder = Holder {
     name: "Claude Code",
     programs: &["claude"],
     packages: &["@anthropic-ai/claude-code"],
-    data: &[("Claude Code", ".claude/projects", "chats")],
-    running: Some(load_running),
-    scratch: Some(|| crate::platform::temp().join(format!("claude-{}", crate::platform::uid()))),
+    makes: super::Makes {
+        repo_worktrees: Some(".claude/worktrees"),
+        scratch: Some(|| crate::platform::temp().join(format!("claude-{}", crate::platform::uid()))),
+        data: &[("Claude Code", ".claude/projects", "chats")],
+        ..super::Makes::NONE
+    },
+    records: &[Records { what: "sessions", home: "", place: |cfg| cfg.claude_sessions_dir.clone(), read: read_sessions }],
+    child: Some(child),
     ..Holder::NONE
 };
 
@@ -29,58 +31,45 @@ pub const DESKTOP: Holder = Holder {
     id: "claude-desktop",
     name: "Claude desktop app",
     apps: &["Claude"],
-    data: &[("Claude", "{app}/Claude/vm_bundles", "app")],
-    registry: Some(load_leases),
-    idle: Some(open_desktop_sessions),
+    makes: super::Makes { data: &[("Claude", "{app}/Claude/vm_bundles", "app")], ..super::Makes::NONE },
+    records: &[
+        Records { what: "leases", home: "", place: |cfg| cfg.claude_desktop_dir.clone(), read: read_leases },
+        Records { what: "open", home: "", place: |cfg| cfg.claude_desktop_dir.clone(), read: read_open },
+    ],
     ..Holder::NONE
 };
 
 const DESKTOP_SCHEMA: u64 = 2;
 
-/// A record of Claude's sessions that is on the machine and couldn't be read.
-fn unread(which: &str, how: &str, version: &str) -> Fact {
-    Fact::new(&format!("unread_{which}"), &[("how", how.to_string()), ("v", version.to_string())])
+/// What a process under a Claude Code session tells by its command line.
+fn child(args: &[String]) -> Option<Child> {
+    // A command of its shell tool, which runs from a snapshot of the user's shell.
+    if args.iter().any(|a| a.contains("/shell-snapshots/")) {
+        return Some(Child::Asked);
+    }
+    // Its own look at a repo's history, which it runs with this and a user doesn't.
+    if args.iter().any(|a| a.contains("protocol.ext.allow=never")) {
+        return Some(Child::Own);
+    }
+    None
 }
 
-/// The desktop app's leases into `h`.
-pub fn load_leases(cfg: &Config, h: &mut HostData) {
-    if let Some(dir) = &cfg.claude_desktop_dir {
-        load_desktop(dir, h);
-    }
-}
-
-/// The Claude Code sessions running now into `h`.
-pub fn load_running(cfg: &Config, h: &mut HostData) {
-    if let Some(dir) = &cfg.claude_sessions_dir {
-        match fs::read_dir(dir) {
-            Ok(_) => {}
-            // No list while Claude Code runs: it keeps it somewhere sparekit doesn't look.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                if claude_runs() {
-                    h.notes.push(format!(
-                        "Claude Code is running and its list of sessions isn't at {}: no worktree is offered for removal.",
-                        crate::util::tilde(dir)
-                    ));
-                    h.unread.push(unread("sessions", "elsewhere", ""));
-                }
-            }
-            Err(e) => {
-                h.notes.push(format!("Couldn't open the list of running Claude Code sessions ({e}): no worktree is offered for removal."));
-                h.unread.push(unread("sessions", "closed", ""));
-            }
+/// The Claude Code sessions running now, one `<pid>.json` each.
+fn read_sessions(dir: &Path) -> Read {
+    match fs::read_dir(dir) {
+        Ok(_) => {}
+        // No list while Claude Code runs: it keeps it somewhere sparekit doesn't look.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return if claude_runs() { Read::unreadable(Some(dir.into()), "elsewhere") } else { Read::Absent };
         }
-        let (procs, broken) = load_claude_procs(dir);
-        h.claude_procs = procs;
-        if broken {
-            h.notes.push("Couldn't read the file of a running Claude Code session: no worktree is offered for removal.".into());
-            h.unread.push(unread("sessions", "broken", ""));
-        }
-        h.sources.push(format!(
-            "Running Claude Code sessions ({}): {} found",
-            crate::util::tilde(dir),
-            h.claude_procs.len()
-        ));
+        Err(_) => return Read::unreadable(Some(dir.into()), "closed"),
     }
+    let (procs, broken) = load_claude_procs(dir);
+    let states: Vec<State> = procs.into_iter().map(State::Session).collect();
+    if broken {
+        return Read::Unreadable { place: Some(dir.into()), how: "broken", version: String::new(), read: states };
+    }
+    Read::Read { place: dir.into(), total: states.len(), open: states.len(), states }
 }
 
 /// Whether a Claude Code of this user's runs now. Not being able to tell counts as yes.
@@ -117,53 +106,21 @@ struct RegEntry {
     leased_by: Option<String>,
 }
 
-fn load_desktop(dir: &Path, h: &mut HostData) {
+/// The desktop app's registry of the worktrees its sessions hold.
+fn read_leases(dir: &Path) -> Read {
     let file = dir.join("git-worktrees.json");
     let text = match fs::read_to_string(&file) {
         Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            h.sources.push("Claude desktop app's worktree registry: not on this machine".into());
-            h.desktop.state = "absent".into();
-            return;
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Read::Absent,
         // There and closed to us (permissions, a folder in its place) is not absent.
-        Err(e) => {
-            h.notes.push(format!(
-                "Couldn't open the Claude desktop app's worktree registry ({e}), so sparekit \
-                 can't tell which worktrees its open sessions use: none is offered for removal."
-            ));
-            h.sources.push("Claude desktop app's worktree registry: unreadable".into());
-            h.desktop.state = "unreadable".into();
-            h.unread.push(unread("desktop", "closed", ""));
-            return;
-        }
+        Err(_) => return Read::unreadable(Some(file), "closed"),
     };
-    let reg: Registry = match serde_json::from_str(&text) {
-        Ok(r) => r,
-        Err(e) => {
-            h.notes.push(format!(
-                "Couldn't read the Claude desktop app's worktree registry ({e}), so sparekit \
-                 can't tell which worktrees its open sessions use: none is offered for removal."
-            ));
-            h.unread.push(unread("desktop", "broken", ""));
-            h.sources.push("Claude desktop app's worktree registry: unreadable".into());
-            h.desktop.state = "unreadable".into();
-            return;
-        }
-    };
+    let Ok(reg) = serde_json::from_str::<Registry>(&text) else { return Read::unreadable(Some(file), "broken") };
     if reg.schema_version != Some(DESKTOP_SCHEMA) {
-        h.notes.push(format!(
-            "The Claude desktop app's worktree registry is at schema version {:?}; sparekit \
-             reads version {DESKTOP_SCHEMA} only, so it can't tell which worktrees its open \
-             sessions use: none is offered for removal until sparekit reads this version.",
-            reg.schema_version
-        ));
-        h.unread.push(unread("desktop", "version", &format!("{:?}", reg.schema_version)));
-        h.sources.push("Claude desktop app's worktree registry: unknown version, not used".into());
-        h.desktop.state = "unknown-version".into();
-        return;
+        return Read::Unreadable { place: Some(file), how: "version", version: format!("{:?}", reg.schema_version), read: vec![] };
     }
     let session_dirs = session_dirs(dir);
+    let mut leases: HashMap<PathBuf, Lease> = HashMap::new();
     for e in reg.worktrees.into_values() {
         let (Some(path), Some(id)) = (e.path, e.leased_by) else { continue };
         if !path.exists() {
@@ -173,31 +130,11 @@ fn load_desktop(dir: &Path, h: &mut HostData) {
             Ok(s) => (s, false),
             Err(()) => (None, true),
         };
-        h.leases.insert(
-            canon(&path),
-            Lease {
-                session_id: id,
-                session,
-                unread,
-            },
-        );
+        let path = canon(&path);
+        leases.insert(path.clone(), Lease { holder: "", path, session_id: id, session, unread });
     }
-    let open = h
-        .leases
-        .values()
-        .filter(|l| l.session.as_ref().is_some_and(|s| !s.archived))
-        .count();
-    h.sources.push(format!(
-        "Claude desktop app's worktree registry ({}): {} worktree(s) leased, {open} by open sessions",
-        crate::util::tilde(&file),
-        h.leases.len()
-    ));
-    h.desktop = crate::model::DesktopRegistry {
-        state: "read".into(),
-        path: Some(file.clone()),
-        leased: h.leases.len(),
-        open,
-    };
+    let open = leases.values().filter(|l| l.session.as_ref().is_some_and(|s| !s.archived)).count();
+    Read::Read { place: file, total: leases.len(), open, states: leases.into_values().map(State::Lease).collect() }
 }
 
 /// `claude-code-sessions/<account>/<org>/` folders, each holding `local_<id>.json`.
@@ -248,31 +185,47 @@ fn find_session(dirs: &[PathBuf], id: &str) -> Result<Option<SessionInfo>, ()> {
 }
 
 /// The Claude Code ids of the desktop app's sessions that aren't archived: an idle session
-/// has no process, and the user can still go back to it. An error when one of their files
-/// can't be read. No desktop app is no ids.
-pub fn open_desktop_sessions(cfg: &Config) -> Result<HashSet<String>, ()> {
-    let mut out = HashSet::new();
-    let Some(dir) = &cfg.claude_desktop_dir else { return Ok(out) };
+/// has no process, and the user can still go back to it. Broken when one of their files
+/// can't be read.
+fn read_open(dir: &Path) -> Read {
+    if super::missing(&dir.join("claude-code-sessions")) {
+        return Read::Absent;
+    }
+    let mut out = Vec::new();
     for d in session_dirs(dir) {
-        for e in fs::read_dir(d).map_err(|_| ())? {
-            let p = e.map_err(|_| ())?.path();
+        let Ok(rd) = fs::read_dir(&d) else { return Read::unreadable(Some(d), "closed") };
+        for e in rd {
+            let Ok(e) = e else { return Read::unreadable(Some(d), "closed") };
+            let p = e.path();
             let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
             if !name.starts_with("local_") || !name.ends_with(".json") {
                 continue;
             }
-            let text = fs::read_to_string(&p).map_err(|_| ())?;
-            let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| ())?;
+            let Some(v) = fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else {
+                return Read::unreadable(Some(p), "broken");
+            };
             if v.get("isArchived").and_then(|x| x.as_bool()) == Some(true) {
                 continue;
             }
             out.extend(v.get("cliSessionId").and_then(|x| x.as_str()).map(str::to_string));
         }
     }
-    Ok(out)
+    Read::Read { place: dir.into(), total: out.len(), open: out.len(), states: out.into_iter().map(State::Open).collect() }
+}
+
+/// Is the conversation on disk, where Claude Code reads it from to go on with it? Its
+/// sessions folder is beside `projects`.
+fn conversation_saved(sessions: &Path, id: &str) -> bool {
+    if id.is_empty() || id.contains('/') || id.contains("..") {
+        return false;
+    }
+    let Some(dir) = sessions.parent() else { return false };
+    let Ok(all) = std::fs::read_dir(dir.join("projects")) else { return false };
+    all.flatten().any(|e| std::fs::metadata(e.path().join(format!("{id}.jsonl"))).is_ok_and(|m| m.is_file() && m.len() > 0))
 }
 
 /// The sessions running now, and whether the file of one that may be running is unreadable.
-fn load_claude_procs(dir: &Path) -> (Vec<ClaudeProc>, bool) {
+fn load_claude_procs(dir: &Path) -> (Vec<Session>, bool) {
     let (mut out, mut broken) = (Vec::new(), false);
     let Ok(rd) = fs::read_dir(dir) else { return (out, false) };
     for e in rd.flatten() {
@@ -297,15 +250,19 @@ fn load_claude_procs(dir: &Path) -> (Vec<ClaudeProc>, bool) {
         if !pid_alive(pid) {
             continue;
         }
-        out.push(ClaudeProc {
+        let session_id = v.get("sessionId").and_then(|x| x.as_str()).map(str::to_string);
+        out.push(Session {
+            holder: "",
             pid,
             cwd: canon(Path::new(cwd)),
             name: v.get("name").and_then(|x| x.as_str()).map(str::to_string),
-            session_id: v.get("sessionId").and_then(|x| x.as_str()).map(str::to_string),
+            saved: conversation_saved(dir, session_id.as_deref().unwrap_or_default()),
+            session_id,
             status: v.get("status").and_then(|x| x.as_str()).map(str::to_string),
             status_since: v.get("statusUpdatedAt").and_then(|x| x.as_u64()).map(|ms| ms / 1000),
             started: v.get("startedAt").and_then(|x| x.as_u64()).map(|ms| ms / 1000),
-            entrypoint: v.get("entrypoint").and_then(|x| x.as_str()).map(str::to_string),
+            // Opened from the app, it is opened again by the app when written to.
+            reopened_by: (v.get("entrypoint").and_then(|x| x.as_str()) == Some("claude-desktop")).then_some("claude-desktop"),
         });
     }
     (out, broken)

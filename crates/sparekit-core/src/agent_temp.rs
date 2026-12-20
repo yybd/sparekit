@@ -66,12 +66,12 @@ pub fn discover(cfg: &Config, now: u64) -> Vec<(Resource, Option<PathBuf>)> {
     let mut all = Vec::new();
     let open = if cfg.check_processes { crate::hosts::open_files() } else { Ok(vec![]) };
     let hosts = crate::hosts::load(cfg);
-    let idle = crate::holders::open_sessions(cfg);
+    let idle = if hosts.open_unread { Err(()) } else { Ok(hosts.open.clone()) };
     // A record of sessions that couldn't be read may name any of these folders.
     let unread = idle.is_err() || hosts.unread.iter().any(|f| f.code == "unread_sessions");
     let look = Look {
         open,
-        running: hosts.claude_procs.into_iter().filter_map(|p| p.session_id).collect(),
+        running: hosts.sessions.into_iter().filter_map(|p| p.session_id).collect(),
         idle: idle.unwrap_or_default(),
         unread,
     };

@@ -23,43 +23,18 @@ pub fn using<'a>(open: &'a [CwdProc], dir: &Path) -> Option<&'a CwdProc> {
     open.iter().find(|p| (crate::util::inside(&p.cwd, dir) || crate::util::inside(&p.cwd, &real)) && !p.ours())
 }
 
-#[derive(Clone, Debug)]
-pub struct ClaudeProc {
-    pub pid: i32,
-    pub cwd: PathBuf,
-    pub name: Option<String>,
-    pub session_id: Option<String>,
-    /// What it says it is doing: `idle`, `busy`…
-    pub status: Option<String>,
-    /// Since when, in unix seconds.
-    pub status_since: Option<u64>,
-    pub started: Option<u64>,
-    /// What it was opened from: `claude-desktop`, a terminal, an editor.
-    pub entrypoint: Option<String>,
-}
-
-#[derive(Clone, Debug)]
-pub struct SessionInfo {
-    pub title: Option<String>,
-    pub archived: bool,
-    pub last_activity_ms: Option<u64>,
-}
-
-#[derive(Clone, Debug)]
-pub struct Lease {
-    pub session_id: String,
-    pub session: Option<SessionInfo>,
-    /// The session's file is there and couldn't be read: it may be open.
-    pub unread: bool,
-}
-
-pub use crate::holders::Thread;
+pub use crate::holders::{Lease, Session, Thread};
 
 #[derive(Default)]
 pub struct HostData {
-    /// Canonical worktree path → lease.
+    /// Canonical worktree path → the session that holds it.
     pub leases: HashMap<PathBuf, Lease>,
-    pub claude_procs: Vec<ClaudeProc>,
+    /// Every holder's sessions running now.
+    pub sessions: Vec<Session>,
+    /// The ids of sessions open in an app, running or not.
+    pub open: std::collections::HashSet<String>,
+    /// A list of sessions open in an app is there and couldn't be read: any may be open.
+    pub open_unread: bool,
     pub notes: Vec<String>,
     /// What was read, in plain words, for the scan's list of sources.
     pub sources: Vec<String>,
@@ -72,22 +47,126 @@ pub struct HostData {
     pub chats: Vec<crate::model::ChatRecord>,
 }
 
+/// Every holder's records, read into states. What reading came to is decided here, the
+/// same for every holder: a holder only says what it found.
 pub fn load(cfg: &Config) -> HostData {
     let mut h = HostData::default();
     h.desktop.state = "off".into();
-    for r in crate::holders::ALL.iter().filter_map(|a| a.registry) {
-        r(cfg, &mut h);
-    }
-    let lists = crate::holders::lists(&cfg.chat_dirs);
-    h.chats = lists.records;
-    h.threads = lists.threads;
-    h.notes.extend(lists.notes);
-    h.sources.extend(lists.sources);
-    h.unread.extend(lists.unread);
-    for r in crate::holders::ALL.iter().filter_map(|a| a.running) {
-        r(cfg, &mut h);
+    for a in crate::holders::ALL {
+        for r in a.records {
+            let Some(place) = (r.place)(cfg) else {
+                if r.what == "chats" {
+                    h.chats.push(crate::model::ChatRecord { agent: a.id.into(), name: a.name.into(), state: "off".into(), ..Default::default() });
+                }
+                continue;
+            };
+            take(&mut h, a, r.what, &place, (r.read)(&place));
+        }
     }
     h
+}
+
+/// The code of the holding that records of this kind, unread, give.
+fn unread_code(what: &str) -> &'static str {
+    match what {
+        "sessions" => "unread_sessions",
+        "leases" => "unread_desktop",
+        _ => "unread_chat",
+    }
+}
+
+/// What a holder's records of `what` say, into `h`.
+fn take(h: &mut HostData, a: &'static crate::holders::Holder, what: &str, place: &Path, read: crate::holders::Read) {
+    use crate::holders::{Read, State};
+    use crate::util::tilde;
+    let name = a.name;
+    let mut chat = crate::model::ChatRecord { agent: a.id.into(), name: name.into(), state: "absent".into(), ..Default::default() };
+    let put = |h: &mut HostData, states: Vec<State>| {
+        for st in states {
+            match st {
+                State::Session(mut s) => {
+                    s.holder = a.id;
+                    h.sessions.push(s);
+                }
+                State::Lease(mut l) => {
+                    l.holder = a.id;
+                    h.leases.insert(l.path.clone(), l);
+                }
+                State::Conversation(t) => {
+                    h.threads.push(Thread { agent: a.id, cwd: t.cwd, title: t.title.chars().take(80).collect(), updated_secs: t.at })
+                }
+                State::Open(id) => {
+                    h.open.insert(id);
+                }
+            }
+        }
+    };
+    match read {
+        Read::Absent => match what {
+            "leases" => {
+                h.sources.push(format!("{name}'s worktree registry: not on this machine"));
+                h.desktop.state = "absent".into();
+            }
+            "sessions" => h.sources.push(format!("Running {name} sessions ({}): 0 found", tilde(place))),
+            _ => {}
+        },
+        Read::Unreadable { place: at, how, version, read } => {
+            put(h, read);
+            if what == "open" {
+                h.open_unread = true;
+            } else {
+                let shown = at.as_deref().map(tilde).unwrap_or_default();
+                let records = match what {
+                    "sessions" => "list of sessions",
+                    "leases" => "worktree registry",
+                    _ => "conversation list",
+                };
+                let said = match how {
+                    "version" if version.is_empty() => format!("{name} keeps its {records} ({shown}) in a format sparekit doesn't read"),
+                    "version" => format!("{name}'s {records} ({shown}) is at schema version {version}, which sparekit doesn't read"),
+                    "closed" => format!("Couldn't open {name}'s {records} ({shown})"),
+                    "elsewhere" => format!("{name} is running and its {records} isn't at {shown}"),
+                    _ => format!("Couldn't read {name}'s {records} ({shown})"),
+                };
+                h.notes.push(format!("{said}, so sparekit can't tell which worktrees its sessions use: none is offered for removal."));
+                let mut args = vec![("agent", name.to_string()), ("how", how.to_string())];
+                if what != "chats" {
+                    args.push(("v", version.clone()));
+                }
+                h.unread.push(crate::model::Fact::new(unread_code(what), &args));
+                match what {
+                    "leases" => {
+                        h.desktop.state = if how == "version" { "unknown-version" } else { "unreadable" }.into();
+                        h.sources.push(format!("{name}'s worktree registry: {}", if how == "version" { "unknown version, not used" } else { "unreadable" }));
+                    }
+                    "chats" => {
+                        chat.state = "unreadable".into();
+                        chat.path = at;
+                    }
+                    "sessions" => h.sources.push(format!("Running {name} sessions ({}): {} found", tilde(place), h.sessions.len())),
+                    _ => {}
+                }
+            }
+        }
+        Read::Read { place: at, total, open, states } => {
+            put(h, states);
+            match what {
+                "sessions" => h.sources.push(format!("Running {name} sessions ({}): {total} found", tilde(place))),
+                "leases" => {
+                    h.sources.push(format!("{name}'s worktree registry ({}): {total} worktree(s) leased, {open} by open sessions", tilde(&at)));
+                    h.desktop = crate::model::DesktopRegistry { state: "read".into(), path: Some(at), leased: total, open };
+                }
+                "chats" => {
+                    h.sources.push(format!("{name}'s conversation list ({}): {total} conversation(s), {open} not archived", tilde(&at)));
+                    (chat.state, chat.threads, chat.open, chat.path) = ("read".into(), total, open, Some(at));
+                }
+                _ => {}
+            }
+        }
+    }
+    if what == "chats" {
+        h.chats.push(chat);
+    }
 }
 
 type OpenFiles = Result<Vec<CwdProc>, String>;
