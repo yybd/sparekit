@@ -265,6 +265,16 @@ knows a program and tells what it holds by its records; the core puts the two to
 decides by one rule for every holder. A holder makes no rule: it is a source of facts, and
 there is one only for what no sign can show.
 
+**A holder only adds.** It adds reasons to keep, and never takes one away. A holder that
+says it holds nothing doesn't free what a provider found held by a sign, and a holder's
+list that can't be read isn't an empty one: it keeps everything. A wrong holder can only
+keep something that could have gone.
+
+**A holder also says where the program keeps what it makes**: the folder it makes
+worktrees in, the folder its sessions make scratch folders in, where its data is on the
+disk. That isn't holding. It lets providers find those resources and say whose they are:
+"a scratch folder of a Claude Code session", "a worktree an agent made".
+
 **A resource is what sparekit may free by one action, and has a key that names it for
 good.** What takes room but no action of the closed list frees is not a resource: the RAM's
 wired part, the files the system caches, the images inside a VM.
