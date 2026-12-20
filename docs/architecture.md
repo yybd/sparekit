@@ -7,7 +7,7 @@ lives in the code. This page doesn't define them again. The safety rules are in
 [design.md](design.md#safety-rules--every-module-keeps-them). Every format is in
 [providers.md](providers.md); adding, taking out, keeping and testing each module is in
 [adding.md](adding.md). Where the code doesn't match the model yet is listed in
-[model.md](model.md#where-the-code-doesnt-match-yet).
+[gaps.md](gaps.md).
 
 ## The rule
 
@@ -32,8 +32,8 @@ resource go, and none of them acts ([model.md](model.md#8-rules)).
  providers                         checks                       the disk, the processes
  worktrees · caches ·              to every resource:           (by one method of the
  AI · scratch · devices ·          an open file · always keep · closed list)
- worktree builds ·                 records · can be done here ·
- processes                         frees enough
+ worktree builds ·                 a kind turned off · records ·
+ processes                         can be done here · frees enough
                                    to kinds that choose them:
                                    recent use · a process inside ·
                                    uncommitted changes …
@@ -75,18 +75,9 @@ for. The format is in [providers.md](providers.md#a-holder).
 [model.md](model.md#7-core) says what it does. Where it is:
 
 - **The closed lists.** The actions (`Action`, `provider.rs`) and the methods that carry
-  them out (`Method`, `model.rs`). Each action allows only its own methods:
-
-  | Action | Methods |
-  |---|---|
-  | `show` | none: shown, never offered |
-  | `trash` | `trash` |
-  | `vendor` | `simctl-delete`, `simctl-runtime-delete`, `rustup-uninstall` |
-  | `stop` | `terminate`, `simctl-shutdown` |
-  | `worktree` | `worktree`: copy out the ignored files git doesn't keep, write the intent, `git worktree remove`, check what happened |
-
-  The kinds a policy may name are the third closed list (`policy.rs`). Adding to any needs
-  the owner's word.
+  them out (`Method`, `model.rs`); each action allows only its own methods
+  ([providers.md](providers.md#actions-and-methods)). The kinds a policy may name are the
+  third (`policy.rs`). Adding to any needs the owner's word.
 - **Asking and deciding** (`evidence`): one function asks every check that applies to a
   resource and decides on it. It knows no kind and no program.
 - **Acting** (`remove.rs`; by a policy installed beforehand, `policy.rs`): finding the
@@ -168,7 +159,7 @@ the few words they need.
 
 | Word | What it is | Not |
 |---|---|---|
-| **resource** | One thing one action frees, with a key and a fingerprint. `Resource`; on the page an "item" | thing, entry; an amount of memory |
+| **resource** | One thing sparekit finds and shows, that one action may free, with a key and a fingerprint. `Resource`; on the page an "item" | thing, entry; an amount of memory |
 | **kind** | A family of resources under one rule: its action, the checks it chooses, what is lost and how it comes back. `build-dir`, `sim-device`. The unit the user turns on and off | category, type |
 | **provider** | Code that finds resources of its kinds from one source, and finds one again by its key. `Provider` | module, scanner, adapter |
 | **check** | Code that looks at one thing and finds holdings, or says it couldn't look. It applies to every resource or to the kinds that choose it | question, rule, condition |
@@ -179,8 +170,8 @@ the few words they need.
 | **method** | What carries out an action, from a closed list: `trash`, `simctl-delete` | action |
 | **answer** | What the core decided: `candidate`, `protected`, `missing`, `review` | verdict, status |
 | **approval** | A person's yes to exactly what they were shown, or a policy installed beforehand | |
-| **key** | What names a resource for good: a path, a UDID, a pid and start time | id |
-| **fingerprint** | What must be the same when a resource is acted on as when it was shown | |
+| **key** | What finds a resource again: a path, a UDID, a pid and start time | id; proof that it is the same thing |
+| **fingerprint** | What tells the thing itself, and must be the same when a resource is acted on as when it was shown | |
 | **records** | What a program keeps of what it uses, which its holder reads into states | log |
 | **state** | What a holder reads from records: "a session idle since 26 hours, working in folder X". It holds nothing by itself | holding |
 | **claim** | Records in sparekit's own format, written by a program with no holder. It only keeps | lock |
@@ -190,21 +181,14 @@ the few words they need.
 
 ## What keeps it safe
 
-- **Only checks find holdings; only the core decides and acts.** No provider, holder or
-  claim can say a resource is free.
-- **Holdings only add.** Nothing takes away a holding a check found.
-- **What wasn't looked at holds.** A check not asked, cut off, turned off or that couldn't
-  look; records that can't be read; a claim that can't be read: each is an `unknown`
-  holding on what it could name.
-- **Checks that apply to every resource** can't be refused by any kind.
+The five rules of [model.md](model.md#8-rules), and the safety rules of
+[design.md](design.md#safety-rules--every-module-keeps-them). Three things in how it is
+built hold them:
+
 - **A check many kinds need is written once**, so a kind that forgets to write it can't
-  leave a hole.
-- **Only the core acts**, by one method of the closed list, after finding the resource
-  again and matching the approval.
+  leave a hole; one that applies to every resource can't be refused by any kind.
 - **A new kind only shows.** Letting it act is one line, with the owner's word: that is
   where its checks are reviewed, recent use above all.
-- **Turning a kind on offers more**, so it is saved only after a person says yes in a
-  dialog of the system.
 - **Nothing is loaded at run time.** Every provider, check and holder is compiled in: code
   from outside, in a program that deletes files, is a risk sparekit doesn't take. The one
   way in with no code is a claim, and a claim only keeps.

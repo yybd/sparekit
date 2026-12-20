@@ -2,14 +2,15 @@
 
 *English · [עברית](he/adding.md)*
 
-A module is a kind, a provider, a check or a holder. For each: how to add it, take it out,
+A module is a kind, a provider, a check or a holder; a new system is a platform, a part of
+the core that is added the same way. For each: how to add it, take it out,
 keep it working, test it and document it, with a short whole example. This page follows
 [model.md](model.md#9-modules-adding-taking-out-keeping-testing). How the parts fit is in
 [architecture.md](architecture.md); every field, in [providers.md](providers.md); the
 safety rules, in [design.md](design.md#safety-rules--every-module-keeps-them).
 
 The examples are illustrations in the model's formats, not code that exists. Where the code
-doesn't match them yet is in [model.md](model.md#where-the-code-doesnt-match-yet).
+doesn't match them yet is in [gaps.md](gaps.md).
 
 ## Which one you need
 
@@ -20,6 +21,7 @@ doesn't match them yet is in [model.md](model.md#where-the-code-doesnt-match-yet
 | keep a resource for a reason no check looks at yet | **a check** |
 | tell a program's processes, or read its records | **a holder** |
 | keep a folder while your own tool works in it, with no code in sparekit | **a claim**: a file, see [providers.md](providers.md#a-claim) |
+| run on a system it doesn't run on yet | **a platform**: [below](#a-platform) |
 
 **Adding keeps more; taking away needs the owner** ([model.md](model.md#8-rules)). Adding a
 check, a holder or a kind that only shows needs no one's word. Removing or weakening a
@@ -173,15 +175,27 @@ The example: a git repository of its own inside a folder (another project's work
 folders and worktrees' build folders both need it.
 
 ```rust
-/// A `.git` under the resource's folder: another project's work. Applies to the kinds that
-/// choose it.
-Check::RepoInside
+pub const REPO_INSIDE: CheckDecl = CheckDecl {
+    id: "repo_inside",
+    applies: Applies::Chosen,                    // the kinds that list Check::RepoInside
+    finds: &[("nested_repo", Type::Value)],      // every holding it can find
+    look,
+};
+
+/// A `.git` anywhere under the resource's folder: another project's work.
+fn look(r: &Resource, _: &Params, _: &Facts) -> Looked {
+    // Its own rule: a resource with no place on the disk has no folder to hold a repo.
+    let Some(dir) = &r.path else { return Looked::NotApplicable };
+    match has_git_inside(dir) {
+        Ok(true) => Looked::Found(&["nested_repo"]),
+        Ok(false) => Looked::Found(&[]),
+        // A folder that can't be read whole may hold one: never "none found".
+        Err(_) => Looked::CouldntLook,
+    }
+}
 ```
 
-- **The holdings it can find:** `nested_repo`, of type value; and "couldn't look" when the
-  folder can't be read, which is `unknown`.
-- **Its implementation**, once: walk the folder for a `.git`; any error says "couldn't
-  look", never "none found".
+- **Register it** in the list of checks, as a provider is in `provider::ALL`.
 - **Its words:** `f_nested_repo` in the ten languages, and `ev_q_` with its id.
 - **The kinds that need it** add `Check::RepoInside` to their `checks`. Their checks stay
   what they were, or grow.
@@ -268,7 +282,7 @@ fn read_threads(dir: &Path, running: bool) -> Read<Vec<State>> {
 ```
 
 A holder finds no holding, decides nothing and chooses no resources
-([model.md](model.md#11-an-example-a-holder)). It needs no words: texts take its `name`.
+([model.md](model.md#12-an-example-a-holder)). It needs no words: texts take its `name`.
 
 **Take out:** delete its file and its line, with the owner's word: what only its records
 held may now be offered. Run the same fixture before and after, and compare what is
@@ -281,6 +295,21 @@ the holder follows it, never as an empty list.
 reported, an archived one isn't), broken, absent, and elsewhere (not there while the
 program runs). Every holder with records passes
 `a_list_that_is_not_there_is_absent_and_one_that_is_broken_is_unreadable`: add it there.
+
+## A platform
+
+**Add:** one file in `platform/` that gives every fact and says, for each method, whether
+it can carry it out there; the compiler lists what it hasn't answered
+([providers.md](providers.md#the-platform)). Then the system opens in the fixed order of
+[systems.md](systems.md#opening-a-system-step-by-step), each step on a real machine, and
+each kind only shows there until the owner's word.
+
+**Take out:** its kinds go back to only showing there.
+
+**Keep working:** a fact that fails is `unknown`; a method it can't carry out is `review`.
+
+**Test:** the shared cases of [model.md](model.md#13-cases-the-model-must-hold) on that
+system, in a container and on a real machine, and its own tests.
 
 ## Documenting a module
 
@@ -314,7 +343,7 @@ index again, with a full re-index; the old build logs never come back.
 // Found from: ~/Library/Developer/Xcode/DerivedData, one folder per project.
 // The owner's word: may move to the Trash (date).
 // Tested by: tests/caches.rs derived_data_used_recently_is_kept_and_an_old_one_is_removable
-to_trash("xcode-derived", "Xcode DerivedData", &["use", "recent"]),
+Kind { id: "xcode-derived", .. },
 ```
 
 **A provider**
@@ -360,6 +389,11 @@ folders, are in its code (`states`, `makes`): not repeated here.
 //! Methods it carries out: and the ones it can't, which are review.
 //! Tested by: the shared cases on this system, and its own tests, by name.
 ```
+
+**Until a module is written in this form, its section in [design.md](design.md) is its
+specification.** When it is, what its declaration and comment now say leaves that page,
+and a line naming the module stays: design.md keeps what belongs to no one module (the
+principle, the safety rules, the checks on every resource, the core, the ways in).
 
 **A test holds the form**, as one holds the words in ten languages: a module whose comment
 lacks a heading, or names a test that doesn't exist, fails it.

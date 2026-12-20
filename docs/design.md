@@ -5,7 +5,7 @@ provider and its kinds, the checks that apply to every resource, the holders, th
 the ways in. The seven words (resource, kind, provider, check, holding, holder, core) are
 defined there and used here with that one meaning. This page describes the system as the
 model says it is to be; where the code doesn't match yet is listed once, in
-[model.md](model.md#where-the-code-doesnt-match-yet).
+[gaps.md](gaps.md).
 
 ## Shape
 
@@ -150,6 +150,10 @@ the action allows its methods. Each kind chooses its checks, with their paramete
 is still a check, and the core asks it like any other ([model.md](model.md#4-check)). Every
 kind also gets, without saying so, the [checks that apply to every
 resource](#checks-that-apply-to-every-resource).
+
+Each section below is that provider's and its kinds' specification until they are written
+in the model's form; then what their declarations and comments say leaves this page
+([adding.md](adding.md#documenting-a-module)). The same holds for the holders' sections.
 
 In the tables below, "Found by" says which check: a check in the provider, a check the kind
 chooses, or a check on every resource.
@@ -410,7 +414,7 @@ forgotten process. One case may be stopped, and nothing wider:
 Approved by the owner on 2026-12-17: a person may stop a **quiet** session of the Claude app.
 All of this has to hold, at the scan and again right before the stop:
 
-- its own record (`~/.claude/sessions/<pid>.json`) says `idle`, and has for
+- its own record (`<config>/sessions/<pid>.json`) says `idle`, and has for
   `session_quiet_hours` (24); the record is of this process, by its start time. Any other
   status, one sparekit doesn't know included, counts as working;
 - nothing it was asked to run is still running, and nothing under it is of a role that
@@ -477,18 +481,9 @@ holds, once for every program, so no holder can leave one out:
   time can't be read counts as the last.
 
 **Claims** are records in sparekit's own format, for a program sparekit has no holder for
-(a private agent, a nightly script, a company's own tool). It writes a small file into
-`claims/` and takes it away when it is done:
-
-```json
-{ "v": 1, "by": "my-agent", "paths": ["/abs/path/to/folder"] }
-```
-
-A claim can only keep: nothing in the file can say a folder is free, so nobody has to be
-trusted to write one. Everything at, under or holding a claimed path stays. A claim file
-that can't be read may name anything, so while one is there nothing with a place on disk
-is offered. `until` (unix seconds) is optional: without it a claim holds until its file is
-removed, and one whose time has passed is ignored.
+(a private agent, a nightly script, a company's own tool): a small file in `claims/` that
+names the folders it uses. A claim can only keep. Its format and every rule of it are in
+[providers.md](providers.md#a-claim).
 
 ## Holders and their records
 
@@ -503,10 +498,11 @@ that couldn't be read.
 
 ### Claude Code
 
-- **Its records**: `~/.claude/sessions/<pid>.json`, one for each running session: its pid
+- **Its records**: `<config>/sessions/<pid>.json`, one for each running session: its pid
   and start time, its status (`idle` or working) and since when, the folder it works in, and
   `entrypoint` (`claude-desktop` when the Claude app opened it). Its conversations are in
-  `~/.claude/projects/` (`<id>.jsonl`): a session whose conversation is there can come back.
+  `<config>/projects/` (`<id>.jsonl`): a session whose conversation is there can come back.
+  `<config>` is where `CLAUDE_CONFIG_DIR` says, or `~/.claude`.
 - **What it makes**: worktrees in `<repo>/.claude/worktrees`; a scratch folder for each
   session in `claude-<uid>` under the system's temp folder; its data, `~/.claude/projects`.
 - **Telling its processes**: the program `claude`, or `node` running
@@ -616,10 +612,10 @@ Another needs the owner's word, like any change that offers more for removal
 The core asks every check that applies to a resource, counts a check that didn't answer as
 an unknown holding, and gives one of the four answers ([model.md](model.md#5-holding)): use
 and value over unknown, unknown over review, so an answer never understates
-([model.md](model.md#7-core)). It holds the closed list of actions, the closed list of
-methods (`none`, `trash`, `simctl-delete`, `simctl-runtime-delete`, `rustup-uninstall`,
-`terminate`, `simctl-shutdown`, `worktree`) and the closed list of kinds a policy may name.
-A report that names another method isn't read. Adding to any list needs the owner's word.
+([model.md](model.md#7-core)). It holds the closed lists: the actions, the methods
+([providers.md](providers.md#actions-and-methods)) and the kinds a policy may name
+([policy.md](policy.md#what-a-policy-may-allow)). A report that names another method isn't
+read. Adding to any list needs the owner's word.
 
 An approval is a person's yes to exactly what they were shown, or a policy installed
 beforehand ([policy.md](policy.md)). A policy only narrows, and never acts on a kind that is
@@ -753,7 +749,7 @@ developer can change it. `settings.json` in the state folder holds what they cha
 | `local_files` | none | more names (`*.sqlite`) of files in build folders that are copied out |
 | `roots` | none | the folders to scan when none is named |
 | `skip` | none | parts of the scan to leave out: `devices`, `caches`, `ai`, `processes` |
-| `skip_kinds` | none | kinds turned off, by their ids ([model.md](model.md#2-kind)) |
+| `skip_kinds` | none | kinds turned off, by their ids ([providers.md](providers.md#turning-a-kind-off-skip_kinds)) |
 
 Three limits:
 

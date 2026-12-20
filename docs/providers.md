@@ -5,7 +5,7 @@
 Every format, field by field. What each one is, and why, is in [model.md](model.md); how
 the parts fit is in [architecture.md](architecture.md); the safety rules are in
 [design.md](design.md#safety-rules--every-module-keeps-them). Where the code doesn't match
-these formats yet is in [model.md](model.md#where-the-code-doesnt-match-yet).
+these formats yet is in [gaps.md](gaps.md).
 
 ## A kind
 
@@ -21,9 +21,8 @@ one.
 | `loses` | The word for what is lost when one goes |
 | `comes_back` | The word for how it comes back, and what that costs |
 
-Not in it, because they apply to every resource: a file open in it, "always keep", what
-programs' records say they hold, whether the action can be done here, whether it frees
-enough.
+Not in it: the six checks that apply to every resource
+([model.md](model.md#4-check)).
 
 ### Actions and methods
 
@@ -62,32 +61,39 @@ offered.
 ## A check
 
 Code that looks at one thing and finds, for each resource it applies to, the holdings there
-are, or says it couldn't look ([model.md](model.md#4-check)). It has:
+are, or says it couldn't look ([model.md](model.md#4-check)). One declaration, written
+once; [model.md](model.md#11-an-example-a-check) has a whole one.
 
-- **an id and its parameters**: `Check::Recent { days, paths }` (was any of these paths
-  touched within `days`; `days` a rule from the settings such as `tool_days`),
-  `Check::ProcessInside` (a process runs from inside it);
-- **how it applies**: to every resource, which no kind can refuse; or to the kinds that
-  list it in `checks`;
-- **the holdings it can find**, each with a code, its type (use, value, unknown, review)
-  and words in every language;
-- **one implementation**, and its tests beside it.
+| Field | What it says |
+|---|---|
+| `id` | Its name: `recent`. A kind chooses it with its own parameters: `Check::Recent { days, paths }` |
+| `applies` | `Every`: to every resource, and no kind can refuse it. `Chosen`: to the kinds that list it in `checks` |
+| `finds` | Every holding it can find, each with a code and its type (use, value, unknown, review). Each has words in every language |
+| `look` | Its one implementation. It reads the resource, the kind's parameters and facts (what the platform gives, the states holders read), and gives one answer |
 
-**Every check starts as not looked at.** Only its answer changes that. A check that wasn't
-asked, couldn't look, was cut off or is turned off is an `unknown` holding. A check written
-for one kind may live with its provider; the core asks it as any other. When a second kind
-needs it, it moves out and is written once.
+**The answers of `look`**, and no other:
 
-**What a resource carries.** Every check asked of it, and for each what it found: holdings,
-none, or "couldn't look". It may go only when every check looked and found none. The answer
-and the checks have to agree; a test build stops when they don't. Of a worktree, every
-session that holds it is there, not only the one that worked last. The page shows them all
-under "What was checked", and `sparekit explain` lists them.
+| Answer | When | For the core |
+|---|---|---|
+| `NotApplicable` | by the check's own rule only (a file open in it, for a process) | the check is not counted |
+| `CouldntLook` | it failed, was cut off, or saw only part of what could change the decision | an `unknown` holding |
+| `Found(holdings)` | it looked | those holdings; none when the list is empty |
+
+**Every check starts as not looked at**, and only its answer changes that: one that wasn't
+asked or is turned off is an `unknown` holding too. A check written for one kind may live
+with its provider; the core asks it as any other. When a second kind needs it, it moves
+out and is written once.
+
+**What a resource carries.** Every check asked of it, and for each its answer. It may go
+only when every check that applies looked and found none. The answer and the checks have
+to agree; a test build stops when they don't. Of a worktree, every session that holds it
+is there, not only the one that worked last. The page shows them all under "What was
+checked", and `sparekit explain` lists them.
 
 ## A holder
 
 A file in `holders/` with one `Holder`, and a line in `holders::ALL`. One holder for each
-program that uses resources. [model.md](model.md#11-an-example-a-holder) has a whole one.
+program that uses resources. [model.md](model.md#12-an-example-a-holder) has a whole one.
 Every field but the names is optional.
 
 | Field | What it says |
@@ -157,7 +163,7 @@ In the settings, the kinds that are off, by their ids:
 ```
 
 **Not built yet:** the settings don't read `skip_kinds` today, and refuse it as a key they
-don't know ([model.md](model.md#where-the-code-doesnt-match-yet)).
+don't know ([gaps.md](gaps.md)).
 
 - **An id no kind has is an error in the settings**, which stops every removal until it is
   fixed: a mistyped id would otherwise leave on a kind the user meant to turn off. **A

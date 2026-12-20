@@ -1,7 +1,7 @@
 # Other systems: the plan
 
-All of sparekit runs on macOS. Linux scans, removes, stops and brings back every kind from
-the command line, through an agent and in the app. Windows has nothing built. This page is
+All of sparekit runs on macOS. Linux scans, removes and stops every kind, and brings back
+what its method lets come back, from the command line, through an agent and in the app. Windows has nothing built. This page is
 what is the same on every system, what differs, and the order a system is opened in.
 [linux.md](linux.md) and [windows.md](windows.md) hold each system's detail.
 
@@ -34,12 +34,8 @@ a stop has no way to be carried out on Windows.
 ## The platform boundary
 
 No file outside `platform/` names a system, calls one or runs one of its programs, and a
-test fails when one does (`the_system_is_asked_from_one_place`). Every system gives the
-same functions and constants by the same names; the table of them is at the top of
-`platform/mod.rs`, and the format is in [providers.md](providers.md). A tool that is
-someone else's (`git`, `xcrun simctl`, `rustup`) is not the system: it is run by the code
-that knows it. What is the same on every system (`sqlite.rs`, `held.rs`) is outside the
-folder.
+test fails when one does. Its files, its tokens for places and what "none" means as an
+answer are in [providers.md](providers.md#the-platform).
 
 A new system is one file in `platform/`, a few lines in `mod.rs`, and an answer to each
 question. The compiler lists what it hasn't answered:
@@ -47,9 +43,6 @@ question. The compiler lists what it hasn't answered:
 ```bash
 cargo check -p sparekit-core --target aarch64-pc-windows-msvc
 ```
-
-**"None" is an answer.** `list_in_full` gives none on Linux, and the core reads one file at
-a time. `trash` is none where there is no trash, and sparekit's own trash takes its place.
 
 ## What each check needs from a system
 
@@ -59,6 +52,7 @@ system; what changes is the platform answer it rests on.
 | Check | Applies to | Rests on |
 |---|---|---|
 | A file open in it | every resource | `open_files` |
+| A kind the user turned off | every resource | the settings; `inside` for what an action reaches |
 | A process runs from it, or works in it | the kinds that choose it | `open_files`, `processes` |
 | Used in the last N days | the kinds that choose it | `meta`: a file's times |
 | "Always keep" | every resource | `one_form`, `inside`: a path's one form |
@@ -122,7 +116,7 @@ machine, not only in tests:
 6. **Stopping processes**, as far as the system can.
 
 This is the order in [model.md](model.md#9-modules-adding-taking-out-keeping-testing); the
-cases in [model.md](model.md#12-cases-the-model-must-hold) are the tests every system
+cases in [model.md](model.md#13-cases-the-model-must-hold) are the tests every system
 passes.
 
 ## A machine with no trash

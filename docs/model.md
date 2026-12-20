@@ -4,12 +4,13 @@
 
 **The aim: the simplest model there can be.** As few concepts as possible, each basic,
 together covering everything sparekit does, so that it is plain how to add a module, take
-one out, keep one working, test one and document one. A new need is met with these concepts, not with a
-new one; a concept is added only when none of these can say what is needed, and then with
-the owner's word.
+one out, keep one working, test one and document one. A new need is met with these
+concepts, not with a new one; a concept is added only when none of these can say what is
+needed, and then with the owner's word.
 
-**Status:** set by the owner on 2026-12-20 as the definition to build on. Where the code
-doesn't match it yet is listed at the end. The safety rules in
+**Status:** set by the owner on 2026-12-20 as the definition to build on. This page says
+only what the model is; where the code doesn't match it yet is in [gaps.md](gaps.md), which
+empties as the code follows. The safety rules in
 [design.md](design.md#safety-rules--every-module-keeps-them) stand above it: nothing here
 weakens one.
 
@@ -66,18 +67,18 @@ fingerprint tells the thing itself, so one made again under the same key is anot
 - **the checks it chooses**, with their parameters ("used in the last 7 days");
 - **what is lost and how it comes back**, in words, in all ten languages.
 
-**A kind is the unit the user turns on and off.** `skip_kinds` in the settings lists the
-kinds that are off. A resource of a kind that is off is still found and checked, so it
-keeps protecting what contains it; it is only left out of the list after the core has
-decided, never offered and never acted on, and a removal or a stop refuses one turned off since the scan. The report names
-the kinds that are off. **An off kind is kept from indirect removal too**: an action that
-would remove one inside what it reaches is kept, by a holding of type use (the user keeps
-it), as "always keep" does; an action that doesn't reach it goes by its other checks
-(decided by the owner on 2026-12-20). Turning one off keeps more and is saved at once; turning one on
-offers more and is saved only after a yes in a dialog of the system. Both are written to the
-log first. An id no kind has is an error in the settings, which stops every removal until it
-is fixed; the id of a kind taken out is kept in the core's list of retired ids, which
-settings may still name. On the page each kind has its switch.
+**A kind is the unit the user turns on and off** (`skip_kinds`; every rule of the setting
+is in [providers.md](providers.md#turning-a-kind-off-skip_kinds)):
+
+- **A resource of a kind that is off is still found and checked.** It is left out of the
+  list only after the core has decided, and is never offered and never acted on.
+- **An off kind is kept from indirect removal too**: being off is a holding of type use
+  (the user keeps it), as "always keep" is, on the resource and on any resource whose
+  action would reach it. An action that doesn't reach it goes by its other checks (decided
+  by the owner on 2026-12-20).
+- **Turning one off keeps more; turning one on offers more**, so it takes a person's yes.
+- **A kind taken out of the code keeps its id** in the core's list of retired ids, so a
+  setting that names it stays valid.
 
 ## 3. Provider
 
@@ -96,10 +97,10 @@ again by its key.** It decides nothing and acts on nothing.
 the holdings there are — or says it couldn't look.** Only checks find holdings.
 
 - **A check applies in one of two ways:**
-  - **to every resource**, and no kind can refuse it: a file open in it, the user's
-    "always keep", what programs' records say they hold, whether this system can carry out
-    the kind's method here (asked of the platform for that one method), whether it frees
-    enough;
+  - **to every resource**, and no kind can refuse it. There are six: a file open in it,
+    the user's "always keep", a kind the user turned off, what programs' records say they
+    hold, whether this system can carry out the kind's method here (asked of the platform
+    for that one method), whether it frees enough;
   - **to the kinds that choose it**: recent use, a process running from it, uncommitted
     changes, a finished package in a build folder.
 - **A check says for each resource whether it applies**, by its own rule: a file open in it
@@ -123,10 +124,10 @@ decide how it is shown and answered:
 
 | Type | What it means | Examples | Answer |
 |---|---|---|---|
-| **Use** | something uses it, now, lately or by name | a file open in it, a session working in it, recent use, a project that names it | `protected` |
+| **Use** | something uses it, now, lately or by name | a file open in it, a session working in it, recent use, a project that names it, "always keep", a kind turned off | `protected` |
 | **Value** | it holds something that would be lost | uncommitted changes, a finished package, a file no build makes | `protected` |
 | **Unknown** | a check didn't look | records that can't be read, processes that can't be listed | `missing` |
-| **Review** | nothing keeps it, but the action isn't sparekit's here | a locked worktree, a cache its tool cleans, an action this system can't do, too little freed | `review` |
+| **Review** | no one uses it and nothing in it would be lost, but letting it go isn't sparekit's to do here | a locked worktree, a cache its tool cleans, an action this system can't do, too little freed | `review` |
 
 A resource with no holding is a `candidate`. With several, the strongest answer wins:
 use and value over unknown, unknown over review.
@@ -207,7 +208,9 @@ every resource it:
 
 1. **Only checks find holdings; only the core decides and acts.**
 2. **Holdings only add.** Nothing takes a holding away that a check found.
-3. **What wasn't looked at holds.**
+3. **What wasn't looked at holds, and everything breaks toward keeping.** A check that
+   wasn't asked, failed or answered in part is unknown; a holder that can't read is
+   unknown; a provider that fails finds nothing.
 4. **Adding keeps more; whatever may let more go needs the owner.** Adding a check, a
    holding, a holder or a kind that only shows needs no one's word. Any change to a module,
    taking it out included, that may let more go needs the owner's word: removing or
@@ -216,9 +219,7 @@ every resource it:
    worktree holds its work but not its ignored build folders after 7 days). Such a change
    runs the same fixture before and after, and names every resource offered after and not
    before.
-5. **Everything breaks toward keeping.** A provider that fails finds nothing; a check that
-   fails is unknown; a holder that can't read is unknown.
-6. **An action goes only when it is known what it reaches, everything it reaches passed
+5. **An action goes only when it is known what it reaches, everything it reaches passed
    the checks it needs, and the approval covers all of it.** The same for a folder, a set
    of files, a worktree, a simulator, a process and any agent's session.
 
@@ -230,7 +231,7 @@ every resource it:
 | **Provider** | only for a new source: `discover` and `find` | delete it and its kinds | a source that changes finds nothing until fixed | real files in a temp dir; never a real worktree |
 | **Check** | free: it only keeps more | the owner's word | every failure says "couldn't look" | that it finds the holding, and that a failure is unknown |
 | **Holder** | one file for the program | the owner's word: what only its records held may be offered; the fixture before and after | a changed record format reads as unknown until the holder follows it | fixture records in a temp dir: read, broken, absent, elsewhere |
-| **Platform** (a system, part of the core) | one file in `platform/` that gives the facts and says which methods it can carry out; then kinds open in the order below, each only showing until the owner's word | its kinds go back to only showing | a fact that fails is unknown; a method it can't carry out is review | the shared cases (section 12) on that system, in a container and on a real machine, and tests of its own |
+| **Platform** (a system, part of the core) | one file in `platform/` that gives the facts and says which methods it can carry out; then kinds open in the order below, each only showing until the owner's word | its kinds go back to only showing | a fact that fails is unknown; a method it can't carry out is review | the shared cases (section 13) on that system, in a container and on a real machine, and tests of its own |
 
 **The order a system opens in**, each step only after the one before passed on a real
 machine of it: 1. scan only; 2. its facts checked: paths, who works inside a folder, the
@@ -241,8 +242,8 @@ work; 6. stopping processes, as far as the system can.
 **Every module is documented in its own code**, beside its declaration, under the same
 headings for every module of a sort, saying only what the declaration can't (one fact
 is never kept in two places) and ending with the tests that hold it, by name; a test fails
-when a heading is missing or a named test doesn't exist. No module has a page of its own. The headings are in
-[adding.md](adding.md#documenting-a-module).
+when a heading is missing or a named test doesn't exist. No module has a page of its own.
+The headings are in [adding.md](adding.md#documenting-a-module).
 
 **The core's tests hold the rules for every module:** every kind's checks exist, every
 holding a module can find is declared and has words in every language, a check not
@@ -268,14 +269,40 @@ Kind {
 }
 ```
 
-Not in it, because they apply to every resource: a file open in it, "always keep", what
-programs' records say, whether the Trash is there, whether it frees enough. In its provider
+Not in it, because they apply to every resource: the six checks of section 4. In its provider
 (the caches provider), because they are how it finds: walking
 `~/Library/Developer/Xcode/DerivedData`, naming each folder from its `info.plist`, and
 `find`. A build folder (`build-dir`) chooses the same checks and two more only it needs, a
 finished package in it and a file no build makes, both of type value.
 
-## 11. An example: a holder
+## 11. An example: a check
+
+An illustration, not code that exists: recent use, which the kind above chooses.
+
+```rust
+CheckDecl {
+    id: "recent",                            // what Check::Recent { days, paths } in a kind names
+    applies: Applies::Chosen,                // or Applies::Every: no kind can refuse it
+    finds: &[("used_recently", Type::Use),   // every holding it can find, with its type
+             ("date_unknown",  Type::Unknown)],
+    look,
+}
+
+fn look(r: &Resource, p: &Params, facts: &Facts) -> Looked {
+    // no place on the disk                  → Looked::NotApplicable     its own rule only
+    // a path's date can't be read           → Looked::CouldntLook       an unknown holding
+    // one of p.paths touched within p.days  → Looked::Found(&["used_recently"])
+    // none was                              → Looked::Found(&[])
+}
+```
+
+A check gives one of those answers and no other: it doesn't apply, it couldn't look, or it
+looked and found these holdings, which may be none. A partial look is "couldn't look". It
+reads the resource, the parameters the kind chose, and facts: what the platform gives and
+the states holders read. It never says a resource may go: when every check that applies
+looked and found none, the core does.
+
+## 12. An example: a holder
 
 An illustration, not code that exists: Claude Code.
 
@@ -313,76 +340,25 @@ It says what is; it never says what may go. The Claude app is another holder: it
 are the registry `git-worktrees.json`, read only at schema version 2, and its open sessions;
 it makes `vm_bundles`.
 
-## 12. Cases the model must hold
+## 13. Cases the model must hold
 
-Each is a test to be written, and **every case runs on every system**: the same cases are
-the shared tests of each platform.
+Each is a test, and **every case runs on every system**: the same cases are the shared
+tests of each platform. Which hold today is in [gaps.md](gaps.md#cases-not-held-yet).
 
-| Case | What the model requires | Today |
-|---|---|---|
-| A folder is removed and made again at the same path between the dry run and the approval | the fingerprint names the folder itself, so the approval no longer matches | no: an item's fingerprint is its last use |
-| A process under a session is replaced, with the same number of processes | the approval names every process the stop ends, so it no longer matches | no: the approval names the session only |
-| Two sessions share one MCP server | stopping one never ends what the other uses; when that can't be told, no stop is offered | not checked |
-| A kind is off, inside a resource of another kind | an action that would remove it is kept; one that doesn't reach it goes by its other checks | no: there is no switch per kind yet |
-| A holder's records can't be read, or changed format | unknown on what they could name, said why; the rest stays offered | yes for Claude Code and the Claude app |
-| A folder and one inside it chosen together, or two resources sharing data | nothing counted twice, nothing acted on twice | to check |
-| A removal cut off part way | the log shows what was done; `restore` brings back what can come back | yes for removal; a stop has no first line |
-| The first action reached what the person needed | nothing more is offered only because it may go | no: there is no goal yet ([design.md](design.md)) |
-| A file is open in a resource | the resource is kept (use) | yes on macOS and Linux |
-| Something needed can't be read on this system | an unknown holding | yes on macOS and Linux when nothing can be read |
-| A process's working folder is read but its open files can't be | an unknown holding on what it could be using | no on Linux: the open files are skipped without a word (`procfs.rs`) |
-| A worktree holds a build folder of a kind that is off | the worktree is kept, and says why | no: there is no switch per kind yet |
-| The system can't carry out the kind's method | a review holding: shown, not offered | in part: `no_trash`, `not_here` give missing |
-| A process under a session whose role can't be told | the stop is kept | no: the three-minute rule |
-| Bringing back to a path something now holds | refused, nothing overwritten | yes (`restore.rs`) |
-
-## Where the code doesn't match yet
-
-- **Checks are not one thing yet.** What applies to every resource sits in the core
-  (`ENGINE_ASKS`, `ENGINE_ANSWERS`) with the measurement; checks several kinds share,
-  such as recent use, are written in each provider; a kind lists question ids, not checks.
-- **A check not answered counts as looked at.** The evidence set starts each question as
-  `read` (`evidence.rs`, `of_item`), and `off` counts as clear (`Check::clear`).
-- **Holders find holdings themselves.** A session's holdings are written in the processes
-  provider (`procs.rs`), for Claude Code alone; the worktrees provider tells a Claude Code
-  worktree by `.claude/worktrees` (`discover.rs`), and the worktree kind asks Claude's
-  records as questions of its own.
-- **Claude Code's records are read only from `~/.claude/sessions`**: `CLAUDE_CONFIG_DIR`
-  isn't followed, and no folder is taken as no Claude Code.
-- **Agents with no records have no holder**: their names are in `holders.rs` as programs.
-- **"Can't be done here"** (`not_here`, `no_trash`) is kept as `missing`, not `review`;
-  "frees too little" and "another disk" already give `review`.
-- **Two value holdings give `review`, not `protected`**: a finished package in a build
-  folder (`release_files`) and a file no build makes (`build_local_files`). Both keep the
-  resource.
-- **There is no list of retired kind ids.**
-- **A policy's cap counts a resource of unknown size as nothing**; by the model it is left.
-- **A partial read of a process's open files on Linux counts as read.** `open_files` in
-  `procfs.rs` skips a process's `fd` folder that can't be listed, and the process stays in
-  the list with only its working folder: a file it holds open there is not seen.
-- **The platform doesn't answer per method.** It has `can_change` (every action or none)
-  and `ONLY_KINDS` (a whole kind), and whether there is a trash folder; it doesn't say
-  whether it can stop a process or bring something back.
-- **No test holds the documentation form**, and the modules' comments don't follow it yet.
-- **There is no switch per kind**: only `skip`, for whole parts of the scan; a policy run
-  turns `caches` and `ai` on whatever `skip` says.
-- **`worktree-builds` is a provider of its own**, though its source is the worktrees
-  provider's: git.
-- **Names that clash with the model:** "blockers" and "facts" for holdings; the report's
-  `holders` field, which lists every process in a folder; `memory::Holder` for a program's
-  share of memory; `held` for sparekit's own trash; `model::Check` for an entry of the
-  evidence set.
-- **A stop writes one line to the log, after**, not one before and one after.
-- **A process under a session that started within three minutes of it counts as its own**
-  (`WITH_IT` in `procs.rs`): by the model only one told positively is `Own`, and any other
-  is `Unknown`.
-- **A stop's approval names the session only** (`token_of`: its id, key, fingerprint and
-  method), and the stop gathers the processes under it again.
-- **The kinds a policy may name include `agent-temp`** (`policy::KINDS`).
-
-## Decided by the owner on 2026-12-20
-
-The four open questions of this page, each by rule 6, with no new concept: `agent-temp` is
-out of the kinds a policy may name; an off kind is kept from indirect removal; the
-three-minute rule no longer lets a stop go, and a process is `Own`, `Asked` or `Unknown`;
-a stop's approval covers every process it ends.
+| Case | What the model requires |
+|---|---|
+| A folder is removed and made again at the same path between the dry run and the approval | the fingerprint names the folder itself, so the approval no longer matches |
+| A process under a session is replaced, with the same number of processes | the approval names every process the stop ends, so it no longer matches |
+| Two sessions share one MCP server | stopping one never ends what the other uses; when that can't be told, no stop is offered |
+| A kind is off, inside a resource of another kind | an action that would remove it is kept; one that doesn't reach it goes by its other checks |
+| A holder's records can't be read, or changed format | unknown on what they could name, said why; the rest stays offered |
+| A folder and one inside it chosen together, or two resources sharing data | nothing counted twice, nothing acted on twice |
+| A removal cut off part way | the log shows what was done; `restore` brings back what can come back |
+| The first action reached what the person needed | nothing more is offered only because it may go |
+| A file is open in a resource | the resource is kept (use) |
+| Something needed can't be read on this system | an unknown holding |
+| A process's working folder is read but its open files can't be | an unknown holding on what it could be using |
+| A worktree holds a build folder of a kind that is off | the worktree is kept, and says why |
+| The system can't carry out the kind's method | a review holding: shown, not offered |
+| A process under a session whose role can't be told | the stop is kept |
+| Bringing back to a path something now holds | refused, nothing overwritten |
