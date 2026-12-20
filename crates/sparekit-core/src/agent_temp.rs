@@ -45,7 +45,7 @@ pub const WORDS: &[(&str, &str)] = &[
 /// The scratch folders agents leave in the temp folder, one a session.
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "agent-temp",
-    kinds: &[crate::provider::Kind { id: KIND, name: "agent scratch folder", action: crate::provider::Action::Trash, checks: &["proc_inside", "temp_session", "temp_recent"], loses: &["temp_files"], comes_back: &["cb_temp"] }],
+    kinds: &[crate::provider::Kind { id: KIND, name: "agent scratch folder", action: crate::provider::Action::Trash, checks: &["proc_inside", "temp_session", "temp_recent"], loses: &["temp_files"], comes_back: &["cb_temp"], gone: &["gone_temp"] }],
     words: WORDS,
     needs: &[],
     on: |cfg| cfg.ai && !cfg.agent_temp_dirs.is_empty(),

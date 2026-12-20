@@ -201,7 +201,7 @@ pub struct Totals {
 }
 
 /// Raised whenever a reader of an older report would get a newer one wrong.
-pub const REPORT_VERSION: u32 = 8;
+pub const REPORT_VERSION: u32 = 9;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ScanReport {
@@ -387,6 +387,10 @@ pub struct Fact {
     pub code: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub args: BTreeMap<String, String>,
+    /// For a holding: its type, as the check that found it declares it (`use`, `value`,
+    /// `unknown`, `review`). Empty for a note.
+    #[serde(rename = "type", default, skip_serializing_if = "String::is_empty")]
+    pub ty: String,
 }
 
 impl Fact {
@@ -394,6 +398,7 @@ impl Fact {
         Self {
             code: code.into(),
             args: args.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+            ty: String::new(),
         }
     }
 }
@@ -460,6 +465,12 @@ pub struct Resource {
     pub loses: Vec<Fact>,
     /// How it comes back.
     pub comes_back: Fact,
+    /// What can't come back once it went: its kind's words (`gone_nothing` when all of it does).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gone: Vec<Fact>,
+    /// What its action frees: `disk`, or `memory` for what is stopped. By its kind's action.
+    #[serde(default)]
+    pub frees: String,
     /// The questions of its kind its provider looked into, whether it found something or
     /// not. One it declared and didn't look into is unknown: what wasn't looked at holds.
     /// Made again by every look, so never saved.

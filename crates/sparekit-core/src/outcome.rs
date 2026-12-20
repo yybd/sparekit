@@ -52,8 +52,36 @@ fn first(reasons: &[&str]) -> Option<String> {
     STAYS.iter().find(|s| reasons.contains(s)).map(|s| s.to_string())
 }
 
+/// What its kind declares, said on the resource: what it frees, what can't come back, and
+/// each holding's type, so every interface reads them from the report.
+pub fn declare(r: &mut Resource) {
+    let kind = crate::provider::kind(&r.kind);
+    let stop = kind.is_some_and(|k| k.action == crate::provider::Action::Stop) || r.kind == "proc-session";
+    r.frees = if stop { "memory" } else { "disk" }.into();
+    r.gone = kind.map(|k| k.gone.iter().map(|c| Fact::new(c, &[])).collect()).unwrap_or_default();
+    let kind = r.kind.clone();
+    for h in &mut r.holdings {
+        h.ty = type_name(&kind, &h.code).into();
+    }
+}
+
+/// A holding's type by its code, as the check that finds it declares it; one no check
+/// declares is unknown when it says something couldn't be looked at, else review.
+pub fn type_name(kind: &str, code: &str) -> &'static str {
+    use crate::checks::Type;
+    match crate::checks::type_of(kind, code) {
+        Some(Type::Use) => "use",
+        Some(Type::Value) => "value",
+        Some(Type::Unknown) => "unknown",
+        Some(Type::Review) => "review",
+        None if missing(code) => "unknown",
+        None => "review",
+    }
+}
+
 /// The outcome of an item, why it stays and for how long.
 pub fn mark_item(i: &mut Resource) {
+    declare(i);
     i.outcome = of_item(i).into();
     if i.removable {
         (i.stays, i.ready_in_days) = (None, None);
@@ -67,6 +95,7 @@ pub fn mark_item(i: &mut Resource) {
 
 /// The same for a worktree; `recent_days` is the limit its last touch is held to.
 pub fn mark_worktree(w: &mut Worktree, recent_days: u32) {
+    declare(w);
     w.outcome = of_worktree(w).into();
     (w.stays, w.ready_in_days) = (None, None);
     if w.removable {

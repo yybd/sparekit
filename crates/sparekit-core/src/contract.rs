@@ -34,7 +34,7 @@ fn every_declared_fact_is_said_in_every_language() {
 /// What every kind may say it loses and how it comes back, in all ten languages.
 #[test]
 fn every_kind_has_its_words() {
-    let codes = crate::provider::kinds().flat_map(|k| k.loses.iter().map(|c| format!("f_{c}")));
+    let codes = crate::provider::kinds().flat_map(|k| k.loses.iter().chain(k.gone).map(|c| format!("f_{c}")));
     let mut m = missing(codes);
     // A build folder comes back by its own name's words (`cb_target`), under `cb_build`.
     let back = crate::provider::kinds().flat_map(|k| k.comes_back.iter()).map(|c| if *c == "cb_build" { c.to_string() } else { format!("f_{c}") });
@@ -42,6 +42,10 @@ fn every_kind_has_its_words() {
     assert!(m.is_empty(), "{m:?}");
     for k in crate::provider::kinds() {
         assert!(k.action == crate::provider::Action::Worktree || !k.loses.is_empty() && !k.comes_back.is_empty(), "{} says nothing of what it loses", k.id);
+        assert!(!k.gone.is_empty(), "{} says nothing of what can't come back", k.id);
+        for g in k.gone {
+            assert!(g.starts_with("gone_") && !crate::items::fact_en(&crate::model::Fact::new(g, &[])).starts_with("gone_"), "{}: {g}", k.id);
+        }
     }
 }
 
@@ -205,4 +209,42 @@ fn a_new_holder_adds_no_words() {
             assert!(!names.iter().any(|n| w.contains(n)), "{} {k} names a holder: {w}", lang.lang);
         }
     }
+}
+
+/// The fields a struct of `model.rs` serializes: every `pub` field but those skipped and
+/// those flattened into it.
+fn fields(src: &str, name: &str) -> Vec<String> {
+    let from = src.find(&format!("pub struct {name} {{")).unwrap_or_else(|| panic!("no struct {name}"));
+    let body = &src[from..from + src[from..].find("\n}\n").unwrap()];
+    let mut out = vec![];
+    let mut skip = false;
+    for l in body.lines().map(str::trim) {
+        if l.starts_with("#[serde(") {
+            skip |= l.contains("skip)") || l.contains("skip,") || l.contains("flatten");
+            continue;
+        }
+        if let Some(f) = l.strip_prefix("pub ").and_then(|r| r.split_once(':')).map(|(f, _)| f) {
+            if !skip && !f.contains(' ') {
+                out.push(f.to_string());
+            }
+            skip = false;
+        }
+    }
+    out
+}
+
+/// What the report holds is written in interface.md: a field added without its line there
+/// fails, so no interface reads a field nobody described.
+#[test]
+fn every_field_of_the_report_is_named() {
+    let src = include_str!("model.rs");
+    let doc = include_str!("../../../docs/interface.md");
+    let section = &doc[doc.find("## The report").unwrap()..doc.find("## The look").unwrap()];
+    for (strukt, min) in [("ScanReport", 20), ("Resource", 25)] {
+        let all = fields(src, strukt);
+        assert!(all.len() >= min, "{strukt}: {all:?}");
+        let missing: Vec<&String> = all.iter().filter(|f| !section.contains(&format!("`{f}`"))).collect();
+        assert!(missing.is_empty(), "fields of {strukt} not in interface.md's report: {missing:?}");
+    }
+    assert!(section.contains("`type`"), "a holding's type");
 }

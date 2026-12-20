@@ -97,11 +97,11 @@ pub const DEVICE_WORDS: &[(&str, &str)] = &[
 pub const DEVICES: crate::provider::Provider = crate::provider::Provider {
     id: "devices",
     kinds: &[
-        crate::provider::Kind { id: "sim-device", name: "iOS simulator", action: crate::provider::Action::Vendor, checks: &["device_running", "recent", "device_needed"], loses: &["device_apps", "device_empty"], comes_back: &["cb_device"] },
-        crate::provider::Kind { id: "sim-runtime", name: "simulator runtime", action: crate::provider::Action::Vendor, checks: &["device_running", "recent", "device_needed"], loses: &["downloaded_only", "runtime_devices"], comes_back: &["cb_runtime"] },
-        crate::provider::Kind { id: "android-avd", name: "Android emulator", action: crate::provider::Action::Trash, checks: &["device_running", "recent"], loses: &["avd_data"], comes_back: &["cb_avd"] },
-        crate::provider::Kind { id: "android-image", name: "Android system image", action: crate::provider::Action::Trash, checks: &["recent", "device_needed"], loses: &["downloaded_only"], comes_back: &["cb_android_image"] },
-        crate::provider::Kind { id: "vm", name: "virtual machine", action: crate::provider::Action::Show, checks: &[], loses: &["vm_everything", "vm_computer"], comes_back: &["cb_none"] },
+        crate::provider::Kind { id: "sim-device", name: "iOS simulator", action: crate::provider::Action::Vendor, checks: &["device_running", "recent", "device_needed"], loses: &["device_apps", "device_empty"], comes_back: &["cb_device"], gone: &["gone_device"] },
+        crate::provider::Kind { id: "sim-runtime", name: "simulator runtime", action: crate::provider::Action::Vendor, checks: &["device_running", "recent", "device_needed"], loses: &["downloaded_only", "runtime_devices"], comes_back: &["cb_runtime"], gone: &["gone_nothing"] },
+        crate::provider::Kind { id: "android-avd", name: "Android emulator", action: crate::provider::Action::Trash, checks: &["device_running", "recent"], loses: &["avd_data"], comes_back: &["cb_avd"], gone: &["gone_avd"] },
+        crate::provider::Kind { id: "android-image", name: "Android system image", action: crate::provider::Action::Trash, checks: &["recent", "device_needed"], loses: &["downloaded_only"], comes_back: &["cb_android_image"], gone: &["gone_nothing"] },
+        crate::provider::Kind { id: "vm", name: "virtual machine", action: crate::provider::Action::Show, checks: &[], loses: &["vm_everything", "vm_computer"], comes_back: &["cb_none"], gone: &["gone_vm"] },
     ],
     words: DEVICE_WORDS,
     needs: &[],
@@ -861,8 +861,19 @@ pub fn fact_en(x: &Fact) -> String {
             "utm" => "to shrink it yourself: shut it down, then UTM → the machine's settings → its drive → Reclaim Space".into(),
             _ => "to shrink it yourself: prune images and containers inside it with its own tool".into(),
         },
-        other => other.to_string(),
+        _ => page_en(x).unwrap_or_else(|| x.code.clone()),
     }
+}
+
+/// A fact in the page's English words, `{name}` filled from its values: for codes only
+/// the page words, such as what a kind can't bring back.
+fn page_en(x: &Fact) -> Option<String> {
+    let en = crate::words::all().iter().find(|w| w.lang == "en")?;
+    let mut s = en.page.get(&format!("f_{}", x.code))?.as_str()?.to_string();
+    for (k, v) in &x.args {
+        s = s.replace(&format!("{{{k}}}"), v);
+    }
+    Some(s)
 }
 
 pub fn kind_en(kind: &str) -> &'static str {

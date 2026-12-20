@@ -757,7 +757,7 @@ mod tests {
         let en = &crate::words::for_locale(None).page;
         let src = include_str!("items.rs");
         let from = src.find("pub fn fact_en").unwrap();
-        let body = &src[from..from + src[from..].find("other => other").unwrap()];
+        let body = &src[from..from + src[from..].find("_ => page_en(x)").unwrap()];
         // The engine's words, and every provider's.
         let codes: std::collections::BTreeSet<&str> = body
             .lines()

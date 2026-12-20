@@ -549,12 +549,12 @@ pub const WORDS: &[(&str, &str)] = &[
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "processes",
     kinds: &[
-        crate::provider::Kind { id: "proc-emulator", name: "Android emulator", action: crate::provider::Action::Stop, checks: crate::provider::STOP, loses: &["proc_state", "proc_device_state"], comes_back: &["cb_proc", "cb_proc_device"] },
-        crate::provider::Kind { id: "proc-simulator", name: "iOS simulator", action: crate::provider::Action::Stop, checks: crate::provider::SIMULATOR, loses: &["proc_state", "proc_device_state"], comes_back: &["cb_proc", "cb_proc_device"] },
-        crate::provider::Kind { id: "proc-dev", name: "dev server", action: crate::provider::Action::Stop, checks: crate::provider::STOP, loses: &["proc_state", "proc_device_state"], comes_back: &["cb_proc", "cb_proc_device"] },
-        crate::provider::Kind { id: "proc-mcp", name: "MCP server", action: crate::provider::Action::Stop, checks: crate::provider::STOP, loses: &["proc_state", "proc_device_state"], comes_back: &["cb_proc", "cb_proc_device"] },
-        crate::provider::Kind { id: "proc-shell", name: "agent's shell", action: crate::provider::Action::Stop, checks: crate::provider::STOP, loses: &["proc_state", "proc_device_state"], comes_back: &["cb_proc", "cb_proc_device"] },
-        crate::provider::Kind { id: "proc-session", name: "agent session", action: crate::provider::Action::Stop, checks: crate::provider::STOP, loses: &["session_loses"], comes_back: &["cb_session"] },
+        crate::provider::Kind { id: "proc-emulator", name: "Android emulator", action: crate::provider::Action::Stop, checks: crate::provider::STOP, loses: &["proc_state", "proc_device_state"], comes_back: &["cb_proc", "cb_proc_device"], gone: &["gone_memory"] },
+        crate::provider::Kind { id: "proc-simulator", name: "iOS simulator", action: crate::provider::Action::Stop, checks: crate::provider::SIMULATOR, loses: &["proc_state", "proc_device_state"], comes_back: &["cb_proc", "cb_proc_device"], gone: &["gone_memory"] },
+        crate::provider::Kind { id: "proc-dev", name: "dev server", action: crate::provider::Action::Stop, checks: crate::provider::STOP, loses: &["proc_state", "proc_device_state"], comes_back: &["cb_proc", "cb_proc_device"], gone: &["gone_memory"] },
+        crate::provider::Kind { id: "proc-mcp", name: "MCP server", action: crate::provider::Action::Stop, checks: crate::provider::STOP, loses: &["proc_state", "proc_device_state"], comes_back: &["cb_proc", "cb_proc_device"], gone: &["gone_memory"] },
+        crate::provider::Kind { id: "proc-shell", name: "agent's shell", action: crate::provider::Action::Stop, checks: crate::provider::STOP, loses: &["proc_state", "proc_device_state"], comes_back: &["cb_proc", "cb_proc_device"], gone: &["gone_memory"] },
+        crate::provider::Kind { id: "proc-session", name: "agent session", action: crate::provider::Action::Stop, checks: crate::provider::STOP, loses: &["session_loses"], comes_back: &["cb_session"], gone: &["gone_session"] },
     ],
     words: WORDS,
     needs: &[],

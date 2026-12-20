@@ -436,23 +436,30 @@ another machine's, isn't read.
 
 | Field | What it is |
 |---|---|
-| `version`, `machine`, `scanned_at` | which report, of which computer, when |
+| `version`, `machine`, `scanned_at`, `scanned_at_iso` | which report, of which computer, when |
 | `roots` | the folders scanned |
 | `worktrees`, `items`, `processes` | the resources: worktrees, other resources on the disk, forgotten processes |
 | `sessions` | agent sessions that run, with their memory |
 | `totals` | sizes, and "frees at least" summed |
 | `scope`, `sources` | what was looked at and what couldn't be, as data and in words |
 | `notes`, `other_notes` | what the scan has to say besides |
-| `rules`, `keep`, `skipped`, `local_files` | the settings this scan decided by |
+| `rules`, `keep`, `skipped`, `local_files`, `recent_days`, `save_limit_bytes` | the settings this scan decided by |
+| `kinds_off` | the kinds the user turned off: found and checked, not listed |
 | `settings_file`, `settings_error` | where they are read from, and why they couldn't be |
 | `prunable`, `local_snapshots` | worktree records with no folder; Time Machine's snapshots |
 | `modules` | how each provider, check and holder did in this scan: read or not and why, and its counts. What a module declares is not in the report: it is in the code, and the page gets it with its state |
 
-Every resource carries: `id`, `kind`, `name`, `key`, `path`, `project`; `size_bytes`,
-`frees_bytes`, `mem_bytes`, `swap_bytes`, `last_used`; its answer (`outcome`), the line
-that says why it stays (`stays`) and when it may go (`ready_in_days`); every check asked
-and its answer (`evidence`); its holdings; what it loses and how it comes back; and who
-works in it.
+Every resource carries: `id`, `kind`, `name`, `key`, `path`, `project`, `in_worktree`;
+`size_bytes`, `sized_at`, `frees_bytes`, `mem_bytes`, `swap_bytes`, `cpu_secs`,
+`last_used`; what its action frees (`frees`: `disk` or `memory`), how it goes (`method`),
+what it reaches besides itself (`reach`) and the other files it takes (`extra_paths`); its
+answer (`outcome`, `removable`), the line that says why it stays (`stays`) and when it may
+go (`ready_in_days`); every check asked and its answer (`evidence`); its holdings
+(`holdings`), each with its code, its values and its `type` (`use`, `value`, `unknown`,
+`review`); what it loses (`loses`), how it comes back (`comes_back`) and what can't
+(`gone`); what else is worth knowing (`facts`); who works in it (`users`); what must be
+unchanged when it goes (`fingerprint`); and what couldn't be read (`errors`). A worktree
+and a session add their own parts.
 
 ## The look
 

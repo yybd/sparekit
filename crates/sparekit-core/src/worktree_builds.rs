@@ -38,7 +38,7 @@ pub const WORDS: &[(&str, &str)] = &[
 ];
 
 /// The kind, found by the worktrees provider: one source, git.
-pub const KIND_DECL: crate::provider::Kind = crate::provider::Kind { id: KIND, name: "build folder of a worktree", action: crate::provider::Action::Trash, checks: &["proc_inside", "tree_session", "tree_build_recent", "work"], loses: &["build_output"], comes_back: &["cb_build"] };
+pub const KIND_DECL: crate::provider::Kind = crate::provider::Kind { id: KIND, name: "build folder of a worktree", action: crate::provider::Action::Trash, checks: &["proc_inside", "tree_session", "tree_build_recent", "work"], loses: &["build_output"], comes_back: &["cb_build"], gone: &["gone_nothing"] };
 
 /// The build folders inside the worktrees that stay, and the source they are listed under.
 /// It reads what the engine concluded of each worktree, and nothing of how: who holds it,

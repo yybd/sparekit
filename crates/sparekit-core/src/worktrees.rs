@@ -19,7 +19,7 @@ pub const CHECKS: &[&str] = &["tree_changes", "tree_processes", "tree_sessions",
 
 pub const PROVIDER: Provider = Provider {
     id: "worktrees",
-    kinds: &[Kind { id: "worktree", name: "worktree", action: Action::Worktree, checks: CHECKS, loses: &[], comes_back: &[] }, crate::worktree_builds::KIND_DECL],
+    kinds: &[Kind { id: "worktree", name: "worktree", action: Action::Worktree, checks: CHECKS, loses: &[], comes_back: &[], gone: &["gone_nothing"] }, crate::worktree_builds::KIND_DECL],
     // A worktree's facts are worded with the engine's, some by more than a template can say;
     // its build folders' here.
     words: crate::worktree_builds::WORDS,

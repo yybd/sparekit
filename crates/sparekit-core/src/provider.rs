@@ -119,6 +119,9 @@ pub struct Kind {
     pub loses: &'static [&'static str],
     /// How one of it may say it comes back, and what that costs, by the code of its words.
     pub comes_back: &'static [&'static str],
+    /// What can't come back once it went, by the code of its words: `gone_nothing` when all
+    /// of it does.
+    pub gone: &'static [&'static str],
 }
 
 impl Kind {
@@ -344,8 +347,8 @@ mod tests {
         fn none(_: &mut Look) -> Found {
             vec![]
         }
-        const SHOWS: &[Kind] = &[Kind { id: "cache", name: "cache", action: Action::Show, checks: &[], loses: &[], comes_back: &[] }];
-        const REMOVES: &[Kind] = &[Kind { id: "cache", name: "cache", action: Action::Trash, checks: &["recent"], loses: &[], comes_back: &[] }];
+        const SHOWS: &[Kind] = &[Kind { id: "cache", name: "cache", action: Action::Show, checks: &[], loses: &[], comes_back: &[], gone: &[] }];
+        const REMOVES: &[Kind] = &[Kind { id: "cache", name: "cache", action: Action::Trash, checks: &["recent"], loses: &[], comes_back: &[], gone: &[] }];
         let shows = Provider { id: "new", kinds: SHOWS, words: &[], needs: &[], on: |_| true, discover: none, find: |_, _| None };
         let mut it = Resource { kind: "cache".into(), method: Method::Trash, removable: true, ..Default::default() };
         admit_one(&shows, &mut it);
