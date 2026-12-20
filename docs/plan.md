@@ -237,7 +237,8 @@ real Linux machine, the page in both languages, and a test of an `lsof` that exi
 its checks, and the approval covers all of it.
 
 **Closes in gaps.md:** an item's fingerprint is its last use; a stop's approval names the
-session only; the three-minute rule; the case of two sessions sharing a server.
+session only; the three-minute rule; the case of two sessions sharing a server; a booted
+simulator kept by a question no source answers.
 
 **Steps:**
 
@@ -259,6 +260,27 @@ session only; the three-minute rule; the case of two sessions sharing a server.
    reach by pid, start time and role. Right before acting the reach is gathered again and
    compared: a process added, gone or replaced refuses and asks again; a process that
    became busy keeps the session. The dialog lists what will end.
+6. **A booted simulator: who holds it now** (`procs.rs`; decided by the owner on
+   20.12.2026). `made_by` leaves the simulator kind: no source tells who booted one (its
+   `launchd_sim` is launchd's child, and neither `simctl` nor the system log says). What
+   the question stood for, whether anyone still needs it, is asked by `use` and `recent`,
+   for each device apart:
+   - **`use`** holds it when a process names its UDID on its command line (`simctl spawn`,
+     `simctl io`, `xcodebuild -destination id=…`), named by its program when that is
+     known; when a process addresses simulators with no UDID (`booted`, an `xcodebuild`
+     with no `id=`), which holds every booted one; when Simulator.app shows that device's
+     window, and when window titles can't be read, Simulator.app open holds every one, as
+     today; when Xcode's `debugserver` is attached to a process under it; when Xcode builds
+     or tests for it; and when the processor time of its `launchd_sim` tree moved from the
+     scan to the recheck more than an idle device's would (`worked`), as for the other
+     stop kinds.
+   - **`recent`**: its last use is the latest change under its data folder
+     (`Devices/<UDID>/data`), not its boot time. How long it has run is said as that, and
+     never as its last use.
+   - A sign that couldn't be read is an `unknown` holding on every device it could hold.
+     Right before the stop all of it is gathered again, for the same instance (the pid and
+     start time of its `launchd_sim`).
+   - The page says what was looked for and not found, never that no one needs it.
 
 **Tests that end it:**
 
@@ -272,10 +294,19 @@ session only; the three-minute rule; the case of two sessions sharing a server.
       `…_no_stop_is_offered_when_it_cant_be_told` (the third case);
 - [ ] `a_folder_and_one_inside_it_are_counted_once_and_acted_on_once` (the sixth case);
 - [ ] `the_dialog_names_every_process_the_stop_ends`;
+- [ ] on a made-up `simctl` and process list: `a_simulator_a_process_names_is_kept`,
+      `…_a_process_without_a_udid_keeps_every_booted_one`,
+      `a_simulator_with_its_window_open_is_kept`,
+      `…_window_titles_unread_keep_every_one`,
+      `a_simulator_xcode_debugs_is_kept`,
+      `a_simulator_used_lately_is_kept_whatever_its_boot` (booted a week ago, its data
+      changed five minutes ago), `a_simulator_that_worked_since_the_scan_is_not_stopped`,
+      `a_simulator_replaced_since_the_scan_is_not_stopped`, and
+      `a_simulator_no_sign_holds_is_offered`, with each sign in turn shown to keep it;
 - [ ] on a real Mac, by hand: a quiet session of the Claude app is listed with the
       processes its stop would end; `--dry-run` only;
 - [ ] the fixture's diff shows sessions that moved toward keeping, and no resource offered
-      that wasn't;
+      that wasn't, except booted simulators no sign holds (the owner's word, 20.12.2026);
 - [ ] the end-of-stage list.
 
 ---

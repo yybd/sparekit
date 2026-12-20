@@ -123,6 +123,12 @@ the holdings there are — or says it couldn't look.** Only checks find holdings
   or one outside what the check is meant to see, is not.
 - **What a check is meant to see bounds it.** Another user's processes are outside what
   any check sees, on every system: that is said in the scan, not held.
+- **A kind chooses only checks its sources can answer.** A check that can never be
+  answered for a kind holds every resource of it forever. It is taken off the kind, with
+  the owner's word since that lets more go, and what it stood for is asked by a check
+  that can answer. Who booted a simulator is told by no source; whether anyone still
+  needs it is what that stood for, and "in use" answers it for each device: a process
+  naming the device, its window, a debugger, processor time.
 
 ## 5. Holding
 

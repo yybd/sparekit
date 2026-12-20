@@ -36,10 +36,11 @@ follows; when the page is empty it goes. The order the lines are closed in is
   is `Unknown`.
 - **A stop's approval names the session only** (`token_of`: its id, key, fingerprint and
   method), and the stop gathers the processes under it again.
-- **Who started a booted simulator isn't asked**: `simctl` doesn't say, so the question
-  stays not looked at and no simulator is offered to stop (stage 1 made the unasked
-  question hold). Offering them again needs a way to tell, or the owner's word to take the
-  question off the kind.
+- **A booted simulator is kept by a question no source answers**: who booted it
+  (`made_by`), so no simulator is offered to stop. By the model the question leaves the
+  kind and "in use" asks who holds each device now (the owner's word, 20.12.2026; plan.md,
+  stage 2). Today Simulator.app open holds every simulator, and a simulator's last use is
+  its boot.
 
 ## In the interfaces
 
