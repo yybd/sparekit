@@ -15,7 +15,7 @@ Without one, a person approves every removal. The code is `policy.rs`; the comma
 
 **A policy only narrows what a person would be offered. It never widens it.**
 
-Everything the [core](model.md#4-the-core) does for a person's removal, it does for a
+Everything the [core](model.md#7-core) does for a person's removal, it does for a
 policy's: it gathers every holding, treats what couldn't be read as one, lets a resource
 go only when it has none, looks again right before, carries out one method of the closed
 list, writes the log and measures what was freed. The policy only answers the one question
@@ -54,7 +54,7 @@ costs a download, or ends something running. They stay for a person. The list is
 code; a file can't add to it.
 
 **A kind turned off is never acted on.** A policy that names a kind in `skip_kinds` removes
-nothing of it. Turning a kind on again takes a person's yes, as [model.md](model.md#turning-a-kind-off)
+nothing of it. Turning a kind on again takes a person's yes, as [model.md](model.md#2-kind)
 says; a policy is not that yes.
 
 ## The file

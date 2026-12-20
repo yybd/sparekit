@@ -279,7 +279,7 @@ fn read_threads(dir: &Path) -> Read<Vec<State>> {
 
 The reader is given its folder, under the home folder, so its tests point it at a temp
 dir. What it doesn't do: decide, give a state its meaning, take a holding away, or choose
-resources ([model.md](model.md#7-an-example-a-holder-under-the-model)).
+resources ([model.md](model.md#11-an-example-a-holder)).
 
 ### 2. Register it
 

@@ -37,7 +37,7 @@ them can let a resource go, and none of them removes.
 
 ### The core
 
-[model.md](model.md#4-the-core) says what it does. Where it is:
+[model.md](model.md#7-core) says what it does. Where it is:
 
 - **The closed lists.** The actions (`Action`, `provider.rs`) and the methods that carry
   them out (`Method`, `model.rs`). Each action allows only its own methods:
@@ -52,7 +52,7 @@ them can let a resource go, and none of them removes.
 
   Adding to either list needs the owner's word.
 - **The general checks**: one implementation each, run for every kind that chose it
-  ([model.md](model.md#general-checks)).
+  ([model.md](model.md#4-check)).
 - **Gathering and deciding** (`evidence`): one function builds the evidence set of every
   resource and decides on it. It knows no kind and no program.
 - **Removing** (`remove.rs`; by a policy approved beforehand, `policy.rs`): the look
@@ -73,14 +73,14 @@ removes nothing.
 ### The general holder
 
 One file: the holdings that apply to every resource
-([model.md](model.md#32-the-general-holder)), and what each state a holder reports means
+([model.md](model.md#4-check)), and what each state a holder reports means
 ("an open conversation holds the folder it works in"). It is the core that applies it; no
 kind can refuse it. A change to it needs the owner's word, and a test fails when it changes.
 
 ### Holders
 
 One file each in `holders/`, in `holders::ALL`: one for each place where something keeps
-records of what it uses ([model.md](model.md#33-holders)). A holder reads its records and
+records of what it uses ([model.md](model.md#6-holder)). A holder reads its records and
 reports states; the core applies them, with the general holder's meanings, to every
 resource they name, in every provider. The format is in
 [providers.md](providers.md#a-holder).
@@ -132,7 +132,7 @@ resources on the disk, processes and sessions, all of the one structure.
 6. The **core** builds the evidence set: every check, who ran it, whether it was read, and
    what it found. What couldn't be read is a holding of type unknown.
 7. The **core** decides: a `candidate` only with no holding of any type; otherwise the
-   strongest answer ([model.md](model.md#2-holding)).
+   strongest answer ([model.md](model.md#5-holding)).
 8. A **person** approves what they saw, on the page, in a terminal or through an agent; or
    a policy approved beforehand allows it ([policy.md](policy.md)).
 9. The **core** looks again through the provider's `find`: the same key, the same

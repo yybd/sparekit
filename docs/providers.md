@@ -8,7 +8,7 @@ the parts fit is in [architecture.md](architecture.md); the safety rules are in
 
 ## A kind
 
-A declaration in its provider's `kinds`. [model.md](model.md#6-an-example-a-kind-under-the-model)
+A declaration in its provider's `kinds`. [model.md](model.md#10-an-example-a-kind)
 has a whole one.
 
 | Field | What it says |
@@ -79,7 +79,7 @@ they run. How it finds is its own code.
 ## A general check
 
 A check the core runs, once, for every kind that chose it
-([model.md](model.md#general-checks)). It has:
+([model.md](model.md#4-check)). It has:
 
 - **an id and its parameters**, which the kind sets: `Check::Recent { days, paths }` (was
   any of these paths touched within `days`; `days` a rule from the settings such as
@@ -94,7 +94,7 @@ what every kind that chose it checks, and needs the owner's word.
 ## The general holder
 
 One file: the holdings of every resource, of type use
-([model.md](model.md#32-the-general-holder)), and the meaning of each state holders share:
+([model.md](model.md#4-check)), and the meaning of each state holders share:
 
 | State a holder reports | What it means |
 |---|---|
@@ -109,7 +109,7 @@ to the general holder needs the owner's word, and a test fails when it changes.
 ## A holder
 
 A file in `holders/` with one `Holder`, and a line in `holders::ALL`. One holder for each
-place records are kept. [model.md](model.md#7-an-example-a-holder-under-the-model) has a
+place records are kept. [model.md](model.md#11-an-example-a-holder) has a
 whole one. Every field but the names is optional.
 
 | Field | What it says |

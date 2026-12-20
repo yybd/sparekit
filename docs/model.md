@@ -1,405 +1,297 @@
-# The model: resources, holdings, holders and the core
+# The model
 
 *English · [עברית](he/model.md)*
 
-**Status: written at the owner's request on 2026-12-20, as the definition to build on.** Where
-the code doesn't match it yet is listed at the end. The safety rules in
+**The aim: the simplest model there can be.** As few concepts as possible, each basic,
+together covering everything sparekit does, so that it is plain how to add a module, take
+one out, keep one working and test one. A new need is met with these concepts, not with a
+new one; a concept is added only when none of these can say what is needed, and then with
+the owner's word.
+
+**Status:** set by the owner on 2026-12-20 as the definition to build on. Where the code
+doesn't match it yet is listed at the end. The safety rules in
 [design.md](design.md#safety-rules--every-module-keeps-them) stand above it: nothing here
 weakens one.
 
-## In one paragraph
+## The concepts
 
-A **resource** is one thing that can be freed. A **holding** is any reason to keep it.
-Holdings are declared in three places: by the resource's kind, by the **general holder**
-for every resource, and by **holders**. A holder is a file that reads the records of
-whatever uses resources, such as an agent, an app or a tool, and says which resources they
-hold; its holdings apply to those resources only. The
-**core** declares nothing: it gathers every holding, treats what couldn't be read as one,
-lets a resource go only when it has none, and is the only part that removes.
+Seven, and nothing else:
+
+| Concept | What it is | In one line |
+|---|---|---|
+| **Resource** | one thing one action frees | what may go |
+| **Kind** | a family of resources under one rule | what is done with it, and what is checked |
+| **Provider** | code that finds resources of its kinds, from one source | where they are |
+| **Check** | code that looks at one thing and finds holdings | why they stay |
+| **Holding** | a reason to keep a resource | what a check finds |
+| **Holder** | what sparekit knows of one program that uses resources | whose they are |
+| **Core** | the part that decides and acts | whether they go, and how |
+
+**The whole model in one sentence:** providers find resources of kinds; checks find
+holdings on them, reading the system and the records of programs, which holders teach
+them to read; the core lets a resource go only when no check found a holding, and is the
+only part that acts.
 
 ## 1. Resource
 
-**A resource is one thing that can be freed by one action, and has a key that names it for
-good.**
+**A resource is one thing one action frees. It has a key, which names it for good, and a
+fingerprint, which must be the same when it is acted on as when it was shown.**
 
 | | Disk | Memory |
 |---|---|---|
-| What it is | a folder or a set of files, a worktree, a simulator, a runtime, a toolchain | a running process with what it started |
+| What it is | a folder or a set of files, a worktree, a simulator, a runtime, a toolchain | a running process, with what it started |
 | Its key | a path, a UDID, a toolchain's name | the pid and the start time |
 | Freed by | moving to the Trash, deleting by the tool that made it, removing a worktree | stopping it |
-| What freeing gives back | the bytes on the disk, measured after | at most its resident memory and its swap, said before |
+| What freeing gives back | the bytes on the disk, measured after | at most the memory it takes, said before |
 
 - **A process's memory is what it takes, not what stopping it frees.** Its resident size
-  counts the pages it shares with other programs in each of them, and on macOS its
-  compressed memory and its swap are counted together. So what stopping it gives back is at
-  most that, and is said as "takes", never as a promise.
-- **Its kind** says which action it may take and which holdings are checked on it.
-- **Its fingerprint** is what must be unchanged between the scan and the removal.
-- **Not a resource:** an amount of memory in the RAM; what takes room that no action frees
-  (the RAM's wired part, the system's cached files, the images inside a VM); a program
-  sparekit may not stop.
+  counts the pages it shares in every program that shares them, and on macOS its
+  compressed memory and its swap are counted together.
+- **Not a resource:** an amount of memory; what takes room that no action frees (the RAM's
+  wired part, the system's cached files, what is inside a VM); a program sparekit may not
+  stop.
 
-### Kind and provider
+## 2. Kind
 
-- **A kind is a declaration**: a family of resources under the same rules, with the action
-  it may take and the holdings checked on it. `build-dir`, `sim-device`, `proc-dev`.
-- **A resource provider is code**: it finds resources of the kinds it declares, checks on
-  each the holdings its kind declares, and finds one again before it is removed. It
-  decides nothing and removes nothing.
-- **One provider can find several kinds of resources**, when they are found from the same
-  source. The caches provider finds fourteen: build folders, DerivedData, tools' caches,
-  toolchains and more. The devices provider finds simulators, emulators and VMs.
-- **A new provider is written only for a new source**: when no provider asks the one that
-  says the resource exists (git, `simctl`, the system's list of processes). A kind found
-  from a source a provider already asks is a new kind in that provider.
-- **Every provider has one format** (`Provider`: its kinds, the facts that answer each
-  holding, its words, `discover` and `find`). How it finds is its own code.
-- **A kind is the unit the user turns on and off**, not a provider: a provider stays one
-  way of finding, and each kind it finds has a switch of its own.
+**A kind is a family of resources under one rule.** It declares:
 
-### Turning a kind off
+- **its action**, from the core's closed list (move to the Trash, remove a worktree, delete
+  by the vendor's tool, stop, or only show);
+- **the checks it chooses**, with their parameters ("used in the last 7 days");
+- **what is lost and how it comes back**, in words, in all ten languages.
 
-- **In the settings**, `skip_kinds` lists the kinds that are off, by their ids
-  (`"skip_kinds": ["ios-backup"]`). An id no kind has is an error in the settings, which
-  stops every removal until it is fixed, as any error in them does.
-- **A kind that is off is not listed, not offered and not acted on.** Its provider may
-  still find it in the same pass; the core drops it before the report. The report names
-  the kinds that are off, so nothing is hidden without the page saying so.
-- **Turning a kind off keeps more, and is saved at once. Turning one on offers more**, and
-  is saved only after the person says yes in a dialog of the system, as a rule that offers
-  more is. Either change is written to the log before the settings.
-- **A removal or a stop refuses a resource of a kind turned off since the scan.**
-- **On the page**, each kind's row under "how each kind is judged" has its switch.
-- `skip`, which turns off whole parts of the scan (`devices`, `caches`, `ai`,
-  `processes`), stays as it is.
+**A kind is the unit the user turns on and off.** `skip_kinds` in the settings lists the
+kinds that are off. A resource of a kind that is off is not listed, not offered and not
+acted on, and a removal or a stop refuses one turned off since the scan. The report names
+the kinds that are off. Turning one off keeps more and is saved at once; turning one on
+offers more and is saved only after a yes in a dialog of the system. Both are written to the
+log first. An id no kind has is an error in the settings, which stops every removal until it
+is fixed. On the page each kind has its switch.
 
-## 2. Holding
+## 3. Provider
 
-**A holding is any reason to keep a resource.** Every holding is of one of four types,
-because each one is shown and answered differently:
+**A provider is code that finds resources of its kinds from one source, and finds one
+again by its key.** It decides nothing and acts on nothing.
 
-| Type | What it means | Examples | The answer it gives |
+- **One provider for each source**: git, `simctl`, the list of processes, a tool's
+  folders. A kind found from a source a provider already reads is a new kind in that
+  provider, not a new provider.
+- **Every provider has one format**: its kinds, its words, `discover` and `find`.
+- **A provider that fails finds nothing**, and nothing of its kinds is offered.
+
+## 4. Check
+
+**A check is code that looks at one thing and finds, for each resource it applies to,
+the holdings there are — or says it couldn't look.** Only checks find holdings.
+
+- **A check applies in one of two ways:**
+  - **to every resource**, and no kind can refuse it: a file open in it, the user's
+    "always keep", what programs' records say they hold, whether the action can be done
+    here, whether it frees enough;
+  - **to the kinds that choose it**: recent use, a process running from it, uncommitted
+    changes, a finished package in a build folder.
+- **A check is written once, wherever many kinds need it.** A check only one kind needs
+  may live with its provider; it is still a check, and the core asks it as any other.
+- **Every check starts as not looked at.** Only its answer changes that. A check that
+  wasn't asked, couldn't look, was cut off or is turned off is an `unknown` holding.
+- **What a check is meant to see bounds it.** Another user's processes are outside what
+  any check sees, on every system: that is said in the scan, not held.
+
+## 5. Holding
+
+**A holding is any reason to keep a resource.** It has one of four types, which only
+decide how it is shown and answered:
+
+| Type | What it means | Examples | Answer |
 |---|---|---|---|
-| **Use** | something uses it, now or lately | a file open in it, a running session working in it, a terminal holding a process, recent use | `protected` |
+| **Use** | something uses it, now, lately or by name | a file open in it, a session working in it, recent use, a project that names it | `protected` |
 | **Value** | it holds something that would be lost | uncommitted changes, a finished package, a file no build makes | `protected` |
-| **Unknown** | something needed to check it couldn't be read | a list that can't be read, processes that can't be listed | `missing` |
-| **Review** | no reason to keep is known, but removing it isn't sparekit's call | a locked worktree, a cache its own tool cleans | `review` |
+| **Unknown** | a check didn't look | records that can't be read, processes that can't be listed | `missing` |
+| **Review** | nothing keeps it, but the action isn't sparekit's here | a locked worktree, a cache its tool cleans, an action this system can't do, too little freed | `review` |
 
-A resource with no holding of any type is a `candidate`. When it has several, the
-strongest answer wins: use and value over unknown, unknown over review.
+A resource with no holding is a `candidate`. With several, the strongest answer wins:
+use and value over unknown, unknown over review.
 
-## 3. Who declares holdings
+## 6. Holder
 
-Three sources, and only these. Each one only adds holdings: none can take one away, and
-none can say a resource is free.
+**A holder is what sparekit knows of one program that uses resources:** how to tell its
+processes, where it makes what it makes, and, if it keeps records of what it uses, how to
+read them. Claude Code and the Claude app are two programs, so two holders.
 
-### 3.1 The resource's kind
+- **A holder finds no holding.** It reads records into states ("a session idle since 26
+  hours, working in folder X"). The check that applies to every resource reads every
+  holder's states, and says what each state holds, once for every program.
+- **Records name what they hold**: a path, a pid. What they hold applies to every
+  resource they name, in every provider.
+- **Records that can't be read are an `unknown` holding** on everything they could name,
+  never an empty list. Records not found while the program runs are records that can't be
+  read: it may keep them elsewhere (Claude Code under `CLAUDE_CONFIG_DIR`).
+- **A claim is records in sparekit's own format**, written by any program sparekit has no
+  holder for: a JSON file that names a path it holds until a time. A claim only keeps.
+- **A program with no records still has a holder** when sparekit must tell its processes
+  (Gemini CLI, Aider): what it holds is then found by checks that read the system.
 
-Each kind declares the holdings checked on resources of that kind, and its provider checks
-them by signs the system shows to anyone: a terminal, a window, a parent that still runs,
-an open connection, uncommitted changes, a package in a build folder. These are holdings
-that only make sense for that kind.
+## 7. Core
 
-### 3.2 The general holder
+**The core decides and acts. It finds no holding and knows no kind and no program.** For
+every resource it:
 
-**The holdings that apply to every resource, always.** No kind can refuse them.
+1. **asks** every check that applies to it;
+2. **decides**: the resource may go only when no check found a holding;
+3. **acts**, and is the only part that does: it finds the resource again through its
+   provider (the same key, the same fingerprint, every check asked again), matches the
+   approval against what is there now, carries out one method, writes the log before and
+   after, and measures what was freed.
 
-| Holding | Type | Applies to |
-|---|---|---|
-| A file open in it | use | every resource with a place on the disk |
-| On the user's "always keep" list | use (the user holds it) | every resource |
-| Named by a claim | use (the tool that wrote the claim holds it) | every resource with a place on the disk |
+- **Closed lists**: the actions, the methods that carry them out, and the kinds a policy
+  may name. A kind chooses from them; adding to any needs the owner's word.
+- **An approval** is a person's yes to exactly what they were shown, or a policy installed
+  beforehand. A policy only narrows: it names kinds from its closed list, that come back by
+  themselves, and never acts on a kind that is off.
+- **The platform** is how the core looks and acts on each system: one method, such as
+  moving to the Trash, is carried out by the desktop's trash, the Recycle Bin, or
+  sparekit's own trash where there is none.
 
-A change to the general holder is a change to safety: it needs the owner's word, and a test
-fails when it changes. How much removing frees is not a holding: it is measured by the core
-as part of removal.
+## 8. Rules
 
-### 3.3 Holders
+1. **Only checks find holdings; only the core decides and acts.**
+2. **Holdings only add.** Nothing takes a holding away that a check found.
+3. **What wasn't looked at holds.**
+4. **Adding keeps more; taking away needs the owner.** Adding a check, a holding, a holder
+   or a kind that only shows needs no one's word. Removing or weakening a check, letting a
+   kind act, or a rule by which a holding covers less than everything it names (an idle
+   session's worktree holds its work but not its ignored build folders after 7 days) needs
+   the owner's word.
+5. **Everything breaks toward keeping.** A provider that fails finds nothing; a check that
+   fails is unknown; a holder that can't read is unknown.
 
-**A holder is a file that teaches sparekit to read the records of whatever uses
-resources — an agent, an app, a tool or a script — and says what those records hold.**
-What makes something have a holder is not what it is but that it keeps records of what it
-uses. There is one holder for each place such records are kept: Claude has two, Claude
-Code and the Claude app, because each keeps its own records, in its own place and format.
-Claude Code's records say which folder a conversation works in and which session is
-running, idle or busy; the app's say which worktree it keeps.
+## 9. Modules: adding, taking out, keeping, testing
 
-- **A holder names what it holds**: a path, a pid. Its holdings apply to every resource it
-  names. The resource doesn't choose whether to accept them.
-- **A holder reports states; what a state shared by every holder means is the general
-  holder's.** A holder says a conversation is open in a folder, or a session is idle
-  since an hour. That an open conversation holds the folder it works in is one rule for
-  every holder, so that no holder can leave it out.
-- **A holder only adds.** A holder that says it holds nothing frees nothing, and a
-  holder's records that can't be read are an `unknown` holding on everything they could
-  name, never an empty list.
-- **Records not found are not a program not running.** `Read::Absent` is only for
-  records absent while nothing of the program they describe runs. When a process of it runs
-  and its records aren't where the holder looks (it may keep them elsewhere, as Claude Code
-  does under `CLAUDE_CONFIG_DIR`), they are records that couldn't be read: an `unknown`
-  holding on everything they could name.
-- **A holder describes records, never a running instance.** A session of Claude Code
-  running now is a resource; its holder is how sparekit reads what that session holds.
-- **A holder also says where what it describes keeps what it makes**: the folder it makes
-  worktrees in, the folder its sessions make scratch folders in, where its data is. That
-  isn't a holding. It lets providers find those resources and say whose they are.
-- **There is a holder only for what no sign shows.** A terminal, an editor with a file
-  open, Xcode building: the kind and the general holder find those. Something with no
-  records sparekit reads has no holder, however much it uses: a terminal, Chrome.
+| | Add | Take out | Keep working | Test |
+|---|---|---|---|---|
+| **Kind** | a line in the provider of its source: action, checks chosen, words. A new kind only shows until the owner's word | the user's switch (`skip_kinds`); in code, delete the line | its words in ten languages; the checks it chooses exist | its provider's test, in a temp dir it made |
+| **Provider** | only for a new source: `discover` and `find` | delete it and its kinds | a source that changes finds nothing until fixed | real files in a temp dir; never a real worktree |
+| **Check** | free: it only keeps more | the owner's word | every failure says "couldn't look" | that it finds the holding, and that a failure is unknown |
+| **Holder** | one file for the program | delete it; its records stop being read | a changed record format reads as unknown until the holder follows it | fixture records in a temp dir: read, broken, absent, elsewhere |
 
-Why holders are files of their own: what one set of records says reaches many kinds.
-Claude's records matter to worktrees, scratch folders, agents' data and processes. Written
-into each provider, every agent would be code in every provider, and one missed place a hole.
-As a holder it is written once, and the core applies it to every resource it names.
+**The core's tests hold the rules for every module:** every kind's checks exist, every
+holding a module can find is declared and has words in every language, a check not
+answered is unknown, and nothing acts without its line in the log.
 
-## 4. The core
+## 10. An example: a kind
 
-**The core enforces. It declares no holding and knows no kind and no program.** For every
-resource it:
-
-1. **gathers** the holdings of its kind, of the general holder, and of every holder that
-   names it;
-2. **treats what wasn't read as a holding** of type unknown: a check that couldn't be
-   read, a check no one answered, and a check turned off. Every check the resource's kind
-   and action ask starts as not read, and only an explicit answer changes that;
-3. **decides**: the resource may go only when it has no holding of any type;
-4. **removes**, and is the only part that does: it looks again through the provider (the
-   same key, the same fingerprint, every holding gathered again), matches a person's
-   approval against what is there now, carries out one method of the closed list, writes
-   the log, and measures what was freed.
-
-The core also holds the two closed lists, the actions and the methods that carry them out.
-A kind chooses from them; adding to either needs the owner's word.
-
-### Who checks each holding
-
-| Holding declared by | Checked by |
-|---|---|
-| a kind, by a check only that kind needs (`git status` on a worktree, who is connected to an emulator, a package in a build folder) | the provider, in its own code |
-| a kind, by a general check it chooses ("used in the last 7 days", "a process runs from it") | the core |
-| the general holder (a file open in it, "always keep", a claim) | the core |
-| a holder (a conversation open in a folder) | the holder reads the records it describes; the core applies what it found to every resource it names |
-
-**Verifying catches an omission, not a mistake.** Every check starts as not read. When a
-provider doesn't answer one, it stays not read and the resource is kept. When a provider answers wrongly
-("no file open", having looked in the wrong folder), the core sees an answer that was read
-and found nothing. So a check that applies to every resource, or to many kinds, is written
-once and run by the core: one implementation, tested once. A provider checks only what its
-kind alone needs, because only it knows how.
-
-### General checks
-
-**A general check is a check the core runs, that a kind chooses with its parameters.** The
-kind declares, for example, "used in the last 7 days", and the core runs that check with one
-implementation for every kind that chose it. A check that more than one kind needs becomes
-a general check; a check only one kind needs stays in its provider. So the core knows
-checks, never kinds.
-
-## 5. Rules that follow from the model
-
-- **Holdings only add.** No source can remove a holding found by another.
-- **Holdings apply by what they name, not by the resource's choice.** A new kind gets the
-  general holder's holdings and every holder's, without saying so.
-- **What wasn't read holds.**
-- **Only the core decides, and only the core removes.**
-- **What applies to many is checked once, by the core.** A provider checks only what its
-  kind alone needs.
-- **A new holder whose holdings would let something be stopped or removed that wasn't
-  before** needs the owner's word, as the general holder does.
-
-## 6. An example: a kind under the model
-
-An illustration, not code that exists: Xcode's DerivedData (`xcode-derived`) as it would be
-declared by this model. Today it is one line in the caches provider,
-`to_trash("xcode-derived", "Xcode DerivedData", &["use", "recent"])`, and its checks are
-written in the provider's code.
+An illustration, not code that exists: Xcode's DerivedData.
 
 ```rust
 Kind {
-    // Who it is: the id is also its key in the switch (`skip_kinds`), the report and the page.
-    id: "xcode-derived",
+    id: "xcode-derived",            // also its key in skip_kinds, the report and the page
     name: "Xcode DerivedData",
-
-    // Its action, from the core's closed list; the action says which methods are allowed.
-    action: Action::Trash,
-
-    // General checks: the kind only chooses them and sets their parameters. The core runs them.
-    general: &[
-        // Recent use: was any of these paths touched within `tool_days` (7 by default)?
-        Check::Recent {
-            days: Rule::ToolDays,
-            paths: &[".", "info.plist", "Logs/Build", "Index.noindex", "Build/Products"],
-        },
-        // A process running from inside it, such as Xcode building.
-        Check::ProcessInside,
+    action: Action::Trash,          // from the closed list
+    checks: &[
+        Check::Recent { days: Rule::ToolDays,
+                        paths: &[".", "info.plist", "Logs/Build", "Index.noindex", "Build/Products"] },
+        Check::ProcessInside,       // Xcode building in it
     ],
-
-    // Checks only this kind needs: the provider runs them, in its own code.
-    own: &[],   // DerivedData has none.
-
-    // What is lost and how it comes back: words, in all ten languages.
-    loses: "derived_data",      // the project's build products, logs and index
-    comes_back: "cb_derived",   // the next Xcode build (a full build and re-index)
+    loses: "derived_data",          // build products, logs, index
+    comes_back: "cb_derived",       // the next build, with a full re-index
 }
 ```
 
-**Not in the declaration, because it always applies:** the general holder (a file open in
-it, "always keep", a claim), and every holder whose records name the folder.
+Not in it, because they apply to every resource: a file open in it, "always keep", what
+programs' records say, whether the Trash is there, whether it frees enough. In its provider
+(the caches provider), because they are how it finds: walking
+`~/Library/Developer/Xcode/DerivedData`, naming each folder from its `info.plist`, and
+`find`. A build folder (`build-dir`) chooses the same checks and two more only it needs, a
+finished package in it and a file no build makes, both of type value.
 
-**In the provider (`caches.rs`), because it is code, not a declaration:** `discover` walks
-`~/Library/Developer/Xcode/DerivedData`, one resource for each folder in it, keyed by its
-path and named from `WorkspacePath` in its `info.plist`; the facts shown that are not
-holdings ("for project X", "for X, which is no longer there", "shared by every project");
-and `find`, which finds it again before it is removed.
+## 11. An example: a holder
 
-**A kind with checks of its own:** a build folder (`build-dir`) chooses the same general
-checks, and adds in `own` a finished package in it (`.dmg`, `.ipa`, `.aab`) and a file no
-build makes (`.env`, a signing key). Both are holdings of type value, and only its
-provider knows how to check them.
-
-The fields `general` and `own`, the type `Check`, and the split between the core's checks
-and the provider's don't exist in the code yet.
-
-## 7. An example: a holder under the model
-
-An illustration, not code that exists: Claude Code's holder as this model would declare it.
-It is the fullest holder: records of sessions, of conversations and of scratch folders,
-with parts of what is known of it written in providers today (`procs.rs`, `discover.rs`),
-which move to it here.
+An illustration, not code that exists: Claude Code.
 
 ```rust
 Holder {
-    // Who it is. One place of records: the Claude app has a holder of its own.
-    id: "claude",
-    name: "Claude Code",
-
-    // How to tell its processes. This is telling them apart, not holding.
-    programs: &["claude"],
-    packages: &["@anthropic-ai/claude-code"],
-
-    // Where it keeps what it makes. Not a holding: providers use it to find those
-    // resources and say whose they are.
-    makes: Makes {
-        worktrees: Some(".claude/worktrees"),       // written in discover.rs today
+    id: "claude", name: "Claude Code",
+    programs: &["claude"], packages: &["@anthropic-ai/claude-code"],   // telling its processes
+    makes: Makes {                                                      // where it makes things
+        worktrees: Some(".claude/worktrees"),
         scratch: Some(|| temp().join("claude-{uid}")),
         data: &[("Claude Code", ".claude/projects", "chats")],
     },
-
-    // Its records, and how to read them. Each reader gives states, or "not read".
-    records: &[
-        Records { place: "~/.claude/sessions/<pid>.json", read: read_sessions },
-        Records { place: "~/.claude/projects/", read: read_conversations },
-    ],
-
-    // How to tell a process of its own from one it was asked to run (from the proposal).
-    child: Some(child),
+    records: &[                                                         // what it keeps, and how to read it
+        Records { place: "<config>/sessions/<pid>.json", read: read_sessions },
+        Records { place: "<config>/projects/", read: read_conversations },
+    ],                                                                  // <config>: CLAUDE_CONFIG_DIR, or ~/.claude
+    child: Some(child),                                                 // its own process, or one it was asked to run
 }
 
-/// One session for each file. States only: what they mean is the general holder's.
-fn read_sessions(cfg: &Config) -> Read<Vec<State>> {
-    // The folder is there and can't be opened: not an empty list, but "unknown" on
-    // everything the records could name
-    //   → Read::Unreadable { place, how: "closed" }
-    // No folder, and no process of Claude Code runs: nothing of it is here
-    //   → Read::Absent
-    // No folder while one runs: its records are elsewhere (CLAUDE_CONFIG_DIR)
-    //   → Read::Unreadable { place, how: "elsewhere" }
-    // For each file:
-    State::Session {
-        pid, started,                                // names a process: its pid and start time
-        state: Idle { since } | Working | Unknown,   // from status and status_since
-        works_in: cwd,                               // names a folder
-        comes_back: Yes | No | Unknown,              // its conversation is in projects/<id>.jsonl
-        reopened_by: App | Elsewhere | Unknown,      // from entrypoint
-    }
+fn read_sessions(..) -> Read<Vec<State>> {
+    // can't be opened                    → Read::Unreadable { place, how: "closed" }
+    // not there, and none runs           → Read::Absent
+    // not there while one runs           → Read::Unreadable { place, how: "elsewhere" }
+    // each file → State::Session { pid, started, Idle{since} | Working | Unknown,
+    //                              works_in, comes_back, reopened_by }
 }
 
-/// For each process under a session: its own, asked for, or unknown.
 fn child(p: &Process) -> Child {
-    // a shell its tool ran (shell-snapshots)         → Asked
-    // its own git (protocol.ext.allow=never)         → Own
-    // an MCP server that started with it             → Own
-    // anything else: the general rule (over three minutes after it), the general holder's
+    // a shell its tool ran (shell-snapshots) → Asked;  its own git → Own;
+    // an MCP server that started with it     → Own;   anything else → the check's rule
 }
 ```
 
-**What this holder doesn't do:**
-- **It doesn't decide.** It says "a session idle for 26 hours, working in folder X", never
-  "it may be stopped".
-- **It doesn't give a shared state its meaning.** "An open conversation holds its folder"
-  and "a working session holds itself and what it was asked to run" are written once, in
-  the general holder, for every holder.
-- **It doesn't take a holding away.** "I hold nothing here" frees nothing; records not read
-  are "unknown".
-- **It doesn't choose resources.** Its holdings apply to every resource it names, in every
-  provider.
+It says what is; it never says what may go. The Claude app is another holder: its records
+are the registry `git-worktrees.json`, read only at schema version 2, and its open sessions;
+it makes `vm_bundles`.
 
-**What moves to it from the providers:** `.claude/worktrees` from `discover.rs`; from
-`procs.rs` the shell snapshots, its own git, `conversation_saved` and the test of
-`entrypoint == "claude-desktop"`.
+## 12. Cases the model must hold
 
-**The Claude app's holder, for comparison,** is a holder of its own, because its records
-are in another place and format: its registry `git-worktrees.json`, read only at schema
-version 2, and its list of sessions open in the app. What it makes: `vm_bundles`. The
-states it reports: "a worktree held by a session" and "a session open in the app".
-
-The fields `makes`, `records` and `child`, the types `State` and `Read`, and the move of
-this knowledge out of the providers don't exist in the code yet. Today a holder is a
-`Holder` with fields such as `running`, `chats` and `scratch`.
-
-## 8. Cases the model must hold
-
-Each is a test to be written. What the model requires, and whether the code holds it today.
+Each is a test to be written.
 
 | Case | What the model requires | Today |
 |---|---|---|
-| A folder is removed and made again at the same path between the dry run and the approval | The fingerprint names the folder itself, not only its path, so the approval no longer matches | No: an item's fingerprint is its last use, not the folder's identity |
-| A process under a session is replaced by another, with the same number of processes | The approval names the processes shown, so it no longer matches | No: the approval names the session only (an open question below) |
-| Two sessions share one MCP server | Stopping one never ends what the other uses; when that can't be told, the stop isn't offered | Not checked |
-| A kind is off, and a resource of another kind contains it (a build folder inside a worktree) | An off kind is never acted on, also not through what contains it | Not stated by the model yet: to decide |
-| One holder's records can't be read, or their format changed | An `unknown` holding on what they could name, said why; resources they can't name stay offered | Yes for Claude Code's and the Claude app's records |
-| A folder and a folder inside it are chosen together, or two resources share data | No size is counted twice, and nothing is acted on twice | To check |
-| A removal is cut off part way | The log shows what was done and what wasn't, and `restore` brings back what can come back | Yes for removal (rule 6 in [design.md](design.md)); a stop has no first line |
-| The first action reached what the person needed | Nothing more is offered only because it may go | No: there is no goal yet (an open question in [design.md](design.md)) |
+| A folder is removed and made again at the same path between the dry run and the approval | the fingerprint names the folder itself, so the approval no longer matches | no: an item's fingerprint is its last use |
+| A process under a session is replaced, with the same number of processes | the approval no longer matches | no: an open question below |
+| Two sessions share one MCP server | stopping one never ends what the other uses; when that can't be told, no stop is offered | not checked |
+| A kind is off, inside a resource of another kind | an open question below | — |
+| A holder's records can't be read, or changed format | unknown on what they could name, said why; the rest stays offered | yes for Claude Code and the Claude app |
+| A folder and one inside it chosen together, or two resources sharing data | nothing counted twice, nothing acted on twice | to check |
+| A removal cut off part way | the log shows what was done; `restore` brings back what can come back | yes for removal; a stop has no first line |
+| The first action reached what the person needed | nothing more is offered only because it may go | no: there is no goal yet ([design.md](design.md)) |
 
 ## Where the code doesn't match yet
 
-- **The general holder lives inside the core** (`ENGINE_ASKS`, `ENGINE_ANSWERS`), and it
-  includes "how much removing frees", which is a measurement. It is to be a file of its
-  own, without the measurement.
-- **A session's holdings are written in the processes provider** (`procs.rs`) for Claude
-  Code alone, not read from its holder's file. By the model it moves to Claude Code's
-  holder (section 7), with no change in which sessions are offered.
-- **The worktrees provider knows Claude by its own code**: `discover.rs` tells a Claude
-  Code worktree by `.claude/worktrees` in its path, and the worktree kind declares
-  `sessions` and `desktop`, which are Claude Code's and the Claude app's records. By the
-  model these come from the holder and apply to whatever it names, as `chat` already does:
-  it is asked once for each holder that has a list of conversations.
-- **A check no one answered counts as read.** The evidence set starts each question of a
-  kind as `read` (`evidence.rs`, `of_item`), so a provider that leaves a check out looks
-  like one that checked and found nothing. A check turned off (`off`) counts as clear too
-  (`Check::clear`); no setting turns one off today.
-- **Claude Code's records are read only from `~/.claude/sessions`.** `CLAUDE_CONFIG_DIR`
-  isn't followed, and no folder is taken as no Claude Code, even while one runs.
-- **There is no switch per kind yet**: only `skip`, for whole parts of the scan.
-- **There are no general checks yet.** Checks several kinds share, such as recent use,
-  are written in each provider.
-- **The code says "blockers" and "facts"** where this model says holdings. The four types
-  are the four answers (`outcome`).
-- **The memory bar's grouping by program is called `memory::Holder`**, and the page's
-  memory texts say a program "holds" memory. Neither is a holder or a holding; both are to
-  be renamed.
+- **Checks are not one thing yet.** What applies to every resource sits in the core
+  (`ENGINE_ASKS`, `ENGINE_ANSWERS`) with the measurement; checks several kinds share,
+  such as recent use, are written in each provider; a kind lists question ids, not checks.
+- **A check not answered counts as looked at.** The evidence set starts each question as
+  `read` (`evidence.rs`, `of_item`), and `off` counts as clear (`Check::clear`).
+- **Holders find holdings themselves.** A session's holdings are written in the processes
+  provider (`procs.rs`), for Claude Code alone; the worktrees provider tells a Claude Code
+  worktree by `.claude/worktrees` (`discover.rs`), and the worktree kind asks Claude's
+  records as questions of its own.
+- **Claude Code's records are read only from `~/.claude/sessions`**: `CLAUDE_CONFIG_DIR`
+  isn't followed, and no folder is taken as no Claude Code.
+- **Agents with no records have no holder**: their names are in `holders.rs` as programs.
+- **"Can't be done here" and "frees too little"** are kept as `missing`, not `review`.
+- **There is no switch per kind**: only `skip`, for whole parts of the scan; a policy run
+  turns `caches` and `ai` on whatever `skip` says.
+- **`worktree-builds` is a provider of its own**, though its source is the worktrees
+  provider's: git.
+- **Names that clash with the model:** "blockers" and "facts" for holdings; the report's
+  `holders` field, which lists every process in a folder; `memory::Holder` for a program's
+  share of memory; `held` for sparekit's own trash; `model::Check` for an entry of the
+  evidence set.
+- **A stop writes one line to the log, after**, not one before and one after.
 
 ## Open questions for the owner
 
+- **A kind off, inside a resource of another kind.** Turning off `build-dir` keeps build
+  folders found on their own; does it also keep a worktree that contains one? Simplest:
+  no, the switch is about that kind's resources only, and the worktree is judged by its
+  own checks.
 - **The three-minute rule.** A process a session started within three minutes of itself
-  counts as its own (approved on 2026-12-17; `child` in section 7). An unknown process
-  started that early, such as a Python job, doesn't keep the session. Stricter: only a
-  process told positively (an MCP server by name, its own git) is its own, and any other
-  keeps the session. Safer, but most MCP servers are Python or Node processes with no
-  "mcp" in their name, so most sessions would be kept.
-- **What a stop's approval names.** It is made of the session's id, key, fingerprint and
-  method, not of the processes under it. Looking again still keeps a session with a new
-  process it was asked to run, but a new MCP server or its own git passes, and the stop
-  gathers the processes under it again. Naming the processes shown (pid, start time, role)
-  would make any change ask again.
+  counts as its own (approved on 2026-12-17). Stricter: only a process told positively
+  (an MCP server by name, its own git) is its own. Safer, but most MCP servers are Python
+  or Node with no "mcp" in their name, so most sessions would be kept.
+- **What a stop's approval names.** Today the session's id, key, fingerprint and method,
+  not the processes under it, and the stop gathers them again. Naming the processes shown
+  (pid, start time, role) would make any change ask again.

@@ -64,7 +64,7 @@ it would delete, and what that costs, before anything is deleted.
 - **One summary of the cost** (deletes / keeps / loses) is shown by `explain`, by the CLI's
   question, by the MCP confirmation and on the page.
 - **A kind turned off is named** in the report and on the page
-  ([model.md](model.md#turning-a-kind-off)).
+  ([model.md](model.md#2-kind)).
 - **Every rule is visible**, with its value, its default and whether the user changed it
   ("The user's rules").
 
@@ -149,7 +149,7 @@ its line in the log.
 Each kind has one action from the core's closed list (show, trash, vendor, stop, worktree);
 the action allows its methods. Each kind chooses general checks, which the core runs, and
 may have checks of its own, which its provider runs
-([model.md](model.md#who-checks-each-holding)). Every kind also gets, without saying so, the
+([model.md](model.md#4-check)). Every kind also gets, without saying so, the
 general holder's holdings and those of every holder that names its resources.
 
 The two general checks kinds choose today:
@@ -431,7 +431,7 @@ sparekit can read of when a session last worked.
 ## The general holder
 
 Its holdings apply to every resource, and no kind can refuse them
-([model.md](model.md#32-the-general-holder)). A change to it needs the owner's word, and a
+([model.md](model.md#4-check)). A change to it needs the owner's word, and a
 test fails when it changes.
 
 - **A file open in it** (use): one look at the machine's open files per scan, a fresh one per
@@ -469,7 +469,7 @@ leave it out:
 ## Holders and their records
 
 A holder reads one place's records, reports states and names what they hold; it decides
-nothing ([model.md](model.md#33-holders)). Each is a file in `holders/`. Each also says where
+nothing ([model.md](model.md#6-holder)). Each is a file in `holders/`. Each also says where
 its program keeps what it makes, so providers can find those resources and say whose they
 are. The records below are private data of other programs, not published interfaces:
 sparekit reads each only in the form it was written against, and any other form is records
@@ -584,7 +584,7 @@ Another needs the owner's word, like any change that offers more for removal.
 ## The core
 
 The core gathers every holding of a resource, treats what couldn't be read as an unknown
-holding, and gives one of the four answers ([model.md](model.md#2-holding)): use and value
+holding, and gives one of the four answers ([model.md](model.md#5-holding)): use and value
 over unknown, unknown over review, so an answer never understates. It holds the closed list
 of actions and the closed list of methods: `none`, `trash`, `simctl-delete`,
 `simctl-runtime-delete`, `rustup-uninstall`, `terminate`, `simctl-shutdown`, `worktree`. A
@@ -717,7 +717,7 @@ developer can change it. `settings.json` in the state folder holds what they cha
 | `local_files` | none | more names (`*.sqlite`) of files in build folders that are copied out |
 | `roots` | none | the folders to scan when none is named |
 | `skip` | none | parts of the scan to leave out: `devices`, `caches`, `ai`, `processes` |
-| `skip_kinds` | none | kinds turned off, by their ids ([model.md](model.md#turning-a-kind-off)) |
+| `skip_kinds` | none | kinds turned off, by their ids ([model.md](model.md#2-kind)) |
 
 Three limits:
 

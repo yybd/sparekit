@@ -51,7 +51,7 @@ a time. `trash` is none where there is no trash, and the holding folder takes it
 
 ## What each holding needs from a system
 
-A holding is checked by the one who declares it ([model.md](model.md#who-checks-each-holding)).
+A holding is checked by the one who declares it ([model.md](model.md#4-check)).
 On another system, what changes is the platform answer the check rests on.
 
 | Holding | Checked by | Rests on |
@@ -97,7 +97,7 @@ The platform has two gates, and they are the system's, not the user's:
 - **`ONLY_KINDS`** opens one kind at a time. A kind that isn't open is shown with the reason
   `not_here`, and stays. Empty means every kind is open.
 
-These are not the user's switch for a kind (`skip_kinds`, [model.md](model.md#turning-a-kind-off)):
+These are not the user's switch for a kind (`skip_kinds`, [model.md](model.md#2-kind)):
 a kind the user turns on stays closed where the system hasn't opened it.
 
 On a new system the order is fixed, and each step waits for the one before on a real
