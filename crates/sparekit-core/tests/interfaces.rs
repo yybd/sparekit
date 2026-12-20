@@ -453,3 +453,30 @@ fn every_state_of_a_screen_shows_what_it_says() {
     // The MCP server serves the same page when the app isn't running.
     assert!(MCP.contains("web::start("));
 }
+
+/// The look (interface.md): type, space and hairlines carry the structure, with no framed
+/// box, pill or accent stripe; red is only for a loss of the user's own.
+#[test]
+fn the_page_keeps_its_look() {
+    let css = &PAGE[PAGE.find("<style>").unwrap()..PAGE.find("</style>").unwrap()];
+    for rule in css.split('}') {
+        let (sel, body) = rule.split_once('{').unwrap_or(("", ""));
+        let body = body.replace(' ', "");
+        // No pill: nothing is rounded.
+        if let Some(at) = body.find("border-radius:") {
+            assert!(body[at + 14..].starts_with('0'), "{sel} is rounded");
+        }
+        // No framed box: a border is a hairline on one or two sides, never all four.
+        if let Some(at) = body.find("border:") {
+            let v = &body[at + 7..];
+            assert!(v.starts_with('0') || v.starts_with("none") || body.contains("border-width:1px0") || body.contains("border-width:0"), "{sel} is framed: {body}");
+        }
+        // No accent stripe: no border on the start side alone.
+        for side in ["border-left:", "border-right:", "border-inline-start:", "border-inline-end:"] {
+            assert!(!body.contains(side), "{sel} has a stripe");
+        }
+        if body.contains("var(--bad)") {
+            assert_eq!(sel.trim(), ".lost", "red outside a loss of the user's own: {sel}");
+        }
+    }
+}
