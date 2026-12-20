@@ -260,7 +260,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
         let all = tree(&procs, p.pid);
         let mut kids: Vec<(u64, &P)> =
             all.iter().filter(|c| c.pid != p.pid && agent_of(c).is_none()).map(|c| (memory(c.pid).ram, *c)).collect();
-        kids.sort_by(|a, b| b.0.cmp(&a.0));
+        kids.sort_by_key(|k| std::cmp::Reverse(k.0));
         let running = shown_names(kids.into_iter().map(|k| k.1));
         let cwd = named(p.pid)
             .map(|c| c.cwd.clone())
@@ -320,7 +320,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
             ..Default::default()
         });
     }
-    out.sort_by(|a, b| b.mem_bytes.cmp(&a.mem_bytes));
+    out.sort_by_key(|p| std::cmp::Reverse(p.mem_bytes));
     out
 }
 

@@ -184,7 +184,7 @@ pub fn measure(root: &Path, want_frees: bool) -> Measured {
                 .unwrap_or_else(|| OTHER_COMES_BACK.to_string()),
         })
         .collect();
-    parts.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    parts.sort_by_key(|p| std::cmp::Reverse(p.bytes));
     Measured { bytes: total, frees: frees.and_then(|f| f.total()), parts }
 }
 
