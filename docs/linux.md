@@ -118,9 +118,9 @@ default (*seen*).
 | `open_files` | `lsof` | `/proc/<pid>/cwd`, `/proc/<pid>/fd/*` |
 | `sockets` | `lsof -iTCP` | `/proc/net/tcp` and `tcp6` give the socket's inode; the process is the one with `socket:[inode]` among its `fd` links |
 | `services` | `launchctl list` | a process whose `/proc/<pid>/cgroup` names a `.service` unit is kept running by systemd (*check* user units) |
-| `memory(pid)` | `proc_pid_rusage` for the footprint, less what `top` says is compressed | `Rss` and `Swap` of `/proc/<pid>/smaps_rollup` (*seen*); `VmRSS` and `VmSwap` of `status` when it can't be read |
+| `memory(pid)` | `proc_pid_rusage` for the resident size; what `top` says is compressed | `Rss` and `Swap` of `/proc/<pid>/smaps_rollup` (*seen*); `VmRSS` and `VmSwap` of `status` when it can't be read |
 | `memory_now` | `host_statistics64` | `/proc/meminfo`: total `MemTotal`; free `MemFree`; cached `Cached + Buffers + SReclaimable − Shmem`; used the rest; swap `SwapTotal − SwapFree`; compressed `Zswap`, 0 without it. Pressure from `/proc/pressure/memory` (*seen*), with thresholds to be decided, or left empty |
-| `memory_of_all` | `top -l 1 -stats pid,mem,cmprs`: every user's processes, RAM and compressed (compressed and swapped together) | `memory(pid)` of every pid in `/proc`: RAM and swap; nothing per process for zswap |
+| `memory_of_all` | `ps` resident size and `top -l 1 -stats pid,cmprs` (compressed and swapped together, size before compression), every user's processes | `memory(pid)` of every pid in `/proc`: RAM and swap; nothing per process for zswap |
 | `disk_bytes` | `statfs` | `statvfs`: `f_bavail × f_frsize`, `f_blocks × f_frsize` |
 | `list_in_full` | `getattrlistbulk` | none: one file at a time (answered) |
 | `private_bytes` | APFS private size | the file's allocated bytes where files never share blocks (ext4, overlayfs, tmpfs); none on btrfs, XFS, ZFS and bcachefs, where `FIEMAP` marks shared extents (*check*) |

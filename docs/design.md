@@ -105,13 +105,17 @@ it would delete, and what that costs, before anything is deleted.
   compressed), and available (free, and cached files, which macOS gives up when asked). Swap
   and the pressure level are macOS's own numbers. It is information only: sparekit offers no
   button that "frees RAM" (see "Forgotten processes").
-- **The memory bar shows each part** (programs' own, compressed, wired, available, and the
-  swap after the RAM), and each part opens the ten programs that hold most of it
+- **The memory bar shows each part of the RAM** (programs' own, compressed, wired,
+  available). The swap is on the disk, so it has a meter of its own under the RAM's, of the
+  room set aside for it there. Each part opens the ten programs that hold most of it
   (`GET /api/memory`, with the page's header). A program is all its processes, an app's
   helpers counted as the app, by name only. It is read when a part is opened, not at every
   refresh: one `top` reads every user's processes. What the system doesn't say per process
   is said, not guessed: macOS gives no program's wired memory, and counts a program's
-  compressed and swapped memory as one number; Linux gives swap and nothing of zswap.
+  compressed and swapped memory as one number, at its size before compression (the page
+  says what all of it takes in RAM); Linux gives swap and nothing of zswap. A program's RAM
+  is its resident size, shared pages counted in each, as its footprint leaves out some of
+  what is compressed.
 - The page builds every sentence from the scan's data (`scope`, `held.session`,
   `in_use[].kind`, `lease`, `parts`), so a language is one dictionary.
   Ten languages today: English, Spanish, French, German, Portuguese, Russian, Chinese, Japanese,

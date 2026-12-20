@@ -14,6 +14,9 @@ pub struct Memory {
     pub used_bytes: u64,
     /// The part of `used_bytes` that holds memory macOS has squeezed to make room.
     pub compressed_bytes: u64,
+    /// What `compressed_bytes` holds, at its size before compression: what programs' own
+    /// compressed memory adds up to. 0 when the system doesn't say.
+    pub compressed_original_bytes: u64,
     /// Files kept around in case they are read again: macOS gives this up when asked.
     pub cached_bytes: u64,
     pub free_bytes: u64,
@@ -28,6 +31,8 @@ pub struct Memory {
     pub vms: Vec<String>,
     /// Memory moved out to the disk; not part of `total_bytes`.
     pub swap_used_bytes: u64,
+    /// The room set aside for it on the disk now. macOS grows it as needed.
+    pub swap_total_bytes: u64,
     /// normal, warning or critical, as macOS itself judges it; empty when it didn't say.
     pub pressure: String,
 }
@@ -38,6 +43,8 @@ pub struct Memory {
 pub(crate) struct Pages {
     pub wired: u64,
     pub compressor: u64,
+    /// What the compressor holds, in pages before compression.
+    pub compressed_original: u64,
     /// Programs' own memory, purgeable pages included.
     pub internal: u64,
     /// Pages backed by files.
@@ -54,6 +61,7 @@ pub(crate) fn split(total: u64, page: u64, p: &Pages) -> Memory {
         total_bytes: total,
         used_bytes: used,
         compressed_bytes: compressed,
+        compressed_original_bytes: p.compressed_original * page,
         cached_bytes: cached,
         free_bytes: total - used - cached,
         wired_bytes: (p.wired * page).min(used),
@@ -75,9 +83,11 @@ pub struct Holder {
     pub processes: u32,
     /// Its processes, so the page can point to one the scan offers to stop.
     pub pids: Vec<i32>,
-    /// What it holds in RAM now, compressed memory not included.
+    /// What it holds in RAM now, its resident size: pages it shares with other programs are
+    /// counted in each of them.
     pub ram_bytes: u64,
-    /// macOS: what of its memory is compressed, in RAM or gone on to the swap together.
+    /// macOS: what of its memory is compressed, in RAM or gone on to the swap together, at
+    /// its size before compression.
     pub compressed_bytes: Option<u64>,
     /// Linux: what of its memory is in swap.
     pub swap_bytes: Option<u64>,
@@ -185,14 +195,15 @@ mod tests {
 
     #[test]
     fn the_parts_add_up_to_the_whole() {
-        let p = Pages { wired: 10, compressor: 20, internal: 35, external: 12, purgeable: 5 };
+        let p = Pages { wired: 10, compressor: 20, internal: 35, external: 12, purgeable: 5, compressed_original: 45 };
         let m = split(100, 1, &p);
         assert_eq!((m.used_bytes, m.compressed_bytes, m.cached_bytes, m.free_bytes), (60, 20, 17, 23));
+        assert_eq!(m.compressed_original_bytes, 45, "what is compressed takes less room than it holds");
     }
 
     #[test]
     fn counts_taken_at_different_moments_never_pass_the_total() {
-        let p = Pages { wired: 50, compressor: 20, internal: 60, external: 30, purgeable: 0 };
+        let p = Pages { wired: 50, compressor: 20, internal: 60, external: 30, purgeable: 0, compressed_original: 0 };
         let m = split(100, 1, &p);
         assert_eq!((m.used_bytes, m.cached_bytes, m.free_bytes), (100, 0, 0));
     }
@@ -244,7 +255,7 @@ mod tests {
 
     #[test]
     fn wired_is_part_of_used() {
-        let p = Pages { wired: 10, compressor: 20, internal: 35, external: 12, purgeable: 5 };
+        let p = Pages { wired: 10, compressor: 20, internal: 35, external: 12, purgeable: 5, compressed_original: 45 };
         assert_eq!(split(100, 1, &p).wired_bytes, 10);
     }
 

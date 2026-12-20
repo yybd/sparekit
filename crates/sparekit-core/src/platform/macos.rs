@@ -203,11 +203,12 @@ pub fn computer() -> Option<[u8; 16]> {
 
 /// One process's memory. Zero when it can't be read.
 ///
-/// Its footprint is its own memory, wherever it is now; `top` says how much of that is
-/// compressed (in RAM or gone on to the swap: macOS doesn't split it per process), and the
-/// rest is what ending it gives back as RAM. When `top` doesn't answer, the resident size is
-/// the RAM (it counts pages shared with other programs too, so it is at most this), and what
-/// is compressed isn't known.
+/// The RAM is its resident size: it counts pages shared with other programs too, so the RAM
+/// ending it gives back is at most this. The rest is what `top` says is compressed, in RAM or
+/// gone on to the swap (macOS doesn't split it per process), at its size before compression.
+/// Its footprint can't stand for either: it leaves out some of what is compressed (seen
+/// 2026-12-20: a VM with a 2062 MB footprint and 2696 MB compressed). When `top` doesn't
+/// answer, the footprint beyond the resident size is the rest.
 pub fn memory(pid: i32) -> Mem {
     // SAFETY: the struct is plain numbers, and the call fills it or fails.
     let r = unsafe {
@@ -218,33 +219,32 @@ pub fn memory(pid: i32) -> Mem {
         }
         r
     };
-    match compressed_now().get(&pid) {
-        Some(&c) => Mem { ram: r.ri_phys_footprint.saturating_sub(c), swapped: c },
-        None => Mem { ram: r.ri_resident_size, swapped: 0 },
-    }
+    let swapped = compressed_now().get(&pid).copied().unwrap_or(r.ri_phys_footprint.saturating_sub(r.ri_resident_size));
+    Mem { ram: r.ri_resident_size, swapped }
 }
 
 /// How long `top` may take. It answers in well under a second.
 const TOP_LIMIT: Duration = Duration::from_secs(5);
 
-/// Every process's footprint and compressed memory, by pid, from one `top`. It reads every
-/// user's processes, as `proc_pid_rusage` can't. None when it didn't answer.
-fn top() -> Option<HashMap<i32, (u64, u64)>> {
+/// Every process's compressed memory, by pid, from one `top`, at its size before compression:
+/// together they come to about what the compressor holds, not the RAM it takes. It reads
+/// every user's processes, as `proc_pid_rusage` can't. None when it didn't answer.
+fn top() -> Option<HashMap<i32, u64>> {
     let mut c = Command::new("top");
-    c.args(["-l", "1", "-stats", "pid,mem,cmprs"]).env("LC_ALL", "C");
+    c.args(["-l", "1", "-stats", "pid,cmprs"]).env("LC_ALL", "C");
     let out = crate::util::output_within(&mut c, TOP_LIMIT)?;
     let v = parse_top(&out);
     (!v.is_empty()).then_some(v)
 }
 
-/// The lines under `top`'s `PID MEM CMPRS` heading.
-fn parse_top(out: &str) -> HashMap<i32, (u64, u64)> {
+/// The lines under `top`'s `PID CMPRS` heading.
+fn parse_top(out: &str) -> HashMap<i32, u64> {
     out.lines()
         .skip_while(|l| !l.trim_start().starts_with("PID"))
         .skip(1)
         .filter_map(|l| {
             let mut w = l.split_whitespace();
-            Some((w.next()?.parse().ok()?, (top_bytes(w.next()?)?, top_bytes(w.next()?)?)))
+            Some((w.next()?.parse().ok()?, top_bytes(w.next()?)?))
         })
         .collect()
 }
@@ -275,19 +275,27 @@ fn compressed_now() -> std::sync::Arc<HashMap<i32, u64>> {
     if let Some((_, m)) = last.as_ref().filter(|(at, _)| at.elapsed() < Duration::from_secs(10)) {
         return m.clone();
     }
-    let m: Arc<HashMap<i32, u64>> = Arc::new(top().unwrap_or_default().into_iter().map(|(p, (_, c))| (p, c)).collect());
+    let m: Arc<HashMap<i32, u64>> = Arc::new(top().unwrap_or_default());
     *last = Some((std::time::Instant::now(), m.clone()));
     m
 }
 
-/// Every process's share of the memory, in one look. None when `top` didn't answer.
+/// Every process's share of the memory, in one look: its resident size from `ps`, which
+/// reads every user's, and what `top` says is compressed. None when `ps` didn't answer; no
+/// compressed memory is said when `top` didn't.
 pub fn memory_of_all() -> Option<Vec<Share>> {
-    Some(
-        top()?
-            .into_iter()
-            .map(|(pid, (footprint, c))| Share { pid, ram: footprint.saturating_sub(c), compressed: Some(c), swap: None })
-            .collect(),
-    )
+    let compressed = top();
+    let rss = ps("pid=,rss=").ok()?;
+    let v: Vec<Share> = rss
+        .lines()
+        .filter_map(|l| {
+            let mut w = l.split_whitespace();
+            let pid: i32 = w.next()?.parse().ok()?;
+            let kb: u64 = w.next()?.parse().ok()?;
+            Some(Share { pid, ram: kb * 1024, compressed: compressed.as_ref().map(|c| c.get(&pid).copied().unwrap_or(0)), swap: None })
+        })
+        .collect();
+    (!v.is_empty()).then_some(v)
 }
 
 /// Everything sparekit does is tried here: it removes, stops and brings back.
@@ -363,7 +371,9 @@ use crate::memory::{split, vms, Memory, Pages};
 pub fn memory_now() -> Option<Memory> {
     let total: u64 = sysctl(c"hw.memsize")?;
     let mut m = split(total, page_size()?, &pages()?);
-    m.swap_used_bytes = sysctl::<libc::xsw_usage>(c"vm.swapusage").map_or(0, |s| s.xsu_used);
+    let swap = sysctl::<libc::xsw_usage>(c"vm.swapusage");
+    m.swap_used_bytes = swap.map_or(0, |s| s.xsu_used);
+    m.swap_total_bytes = swap.map_or(0, |s| s.xsu_total);
     m.vms = ps("comm=").map(|l| vms(&l)).unwrap_or_default();
     m.pressure = match sysctl::<i32>(c"kern.memorystatus_vm_pressure_level") {
         Some(1) => "normal",
@@ -405,6 +415,7 @@ fn pages() -> Option<Pages> {
         (r == libc::KERN_SUCCESS).then(|| Pages {
             wired: s.wire_count.into(),
             compressor: s.compressor_page_count.into(),
+            compressed_original: s.total_uncompressed_pages_in_compressor,
             internal: s.internal_page_count.into(),
             external: s.external_page_count.into(),
             purgeable: s.purgeable_count.into(),
@@ -476,12 +487,12 @@ mod tests {
     #[test]
     fn reading_what_top_prints() {
         let out = "Processes: 3 total\nPhysMem: 21G used (2339M wired, 3398M compressor), 2116M unused.\n\n\
-                   PID    MEM   CMPRS\n1158   2062M 431M \n86132  1088K 0B   \n7      1.5G+ 12M- \n9      N/A   0B   \n";
+                   PID    CMPRS\n1158   431M \n86132  1088K\n7      1.5G+\n8      12M-\n9      N/A  \n";
         let m = parse_top(out);
-        assert_eq!(m.get(&1158), Some(&(2062 << 20, 431 << 20)));
-        assert_eq!(m.get(&86132), Some(&(1088 << 10, 0)));
-        assert_eq!(m.get(&7), Some(&(3 << 29, 12 << 20)));
-        assert_eq!(m.len(), 3, "a size top couldn't read is left out: {m:?}");
+        assert_eq!(m.get(&1158), Some(&(431 << 20)));
+        assert_eq!(m.get(&86132), Some(&(1088 << 10)));
+        assert_eq!((m.get(&7), m.get(&8)), (Some(&(3 << 29)), Some(&(12 << 20))));
+        assert_eq!(m.len(), 4, "a size top couldn't read is left out: {m:?}");
     }
 
     #[test]

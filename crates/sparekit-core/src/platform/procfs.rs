@@ -316,10 +316,12 @@ pub fn memory_now(root: &Path) -> Option<Memory> {
         total_bytes: total,
         used_bytes: used,
         compressed_bytes: kb("Zswap:").unwrap_or(0).min(used),
+        compressed_original_bytes: kb("Zswapped:").unwrap_or(0),
         cached_bytes: cached,
         free_bytes: free,
         wired_bytes: (kb("Unevictable:").unwrap_or(0) + kb("SUnreclaim:").unwrap_or(0) + kb("KernelStack:").unwrap_or(0) + kb("PageTables:").unwrap_or(0)).min(used),
         swap_used_bytes: kb("SwapTotal:").unwrap_or(0).saturating_sub(kb("SwapFree:").unwrap_or(0)),
+        swap_total_bytes: kb("SwapTotal:").unwrap_or(0),
         ..Default::default()
     })
 }

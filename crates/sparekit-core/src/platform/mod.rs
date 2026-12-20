@@ -148,9 +148,11 @@ pub struct Mem {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Share {
     pub pid: i32,
+    /// Its resident size: pages shared with other programs are counted in each.
     pub ram: u64,
-    /// macOS: what of its memory is compressed. macOS says it per process for what is still in
-    /// RAM and what went on to the swap together, so this is both. None where it isn't told.
+    /// macOS: what of its memory is compressed, at its size before compression. macOS says it
+    /// per process for what is still in RAM and what went on to the swap together, so this is
+    /// both. None where it isn't told.
     pub compressed: Option<u64>,
     /// Linux: what of its memory is in swap. None where it isn't told apart.
     pub swap: Option<u64>,

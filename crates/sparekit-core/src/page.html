@@ -143,8 +143,11 @@
   .m-apps { background: var(--bar); }
   .m-comp { background: repeating-linear-gradient(135deg, var(--bar) 0 2px, var(--tint) 2px 4px); }
   .m-wired { background: var(--muted); }
-  .m-swap { background: repeating-linear-gradient(135deg, var(--muted) 0 2px, var(--tint) 2px 4px); border-inline-start: 2px solid var(--bg); }
-  .m-swap:not([style*="width: 0"]) { min-width: 4px; }
+  .m-swap { background: repeating-linear-gradient(135deg, var(--muted) 0 2px, var(--tint) 2px 4px); }
+  /* The swap is on the disk, not in the RAM: a meter of its own, under the RAM's. */
+  .swapline { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+  .meter.thin { height: 4px; margin: 6px 0 0; }
+  .meter.thin .m-swap.some { min-width: 4px; }
   .ramparts { display: flex; flex-wrap: wrap; gap: 4px 22px; }
   .part { display: inline-flex; align-items: baseline; gap: 7px; }
   .part .sw { display: inline-block; width: 9px; height: 9px; }
@@ -273,7 +276,7 @@
       <div><span class="v" id="memCan">–</span><span class="k" id="memCanK"></span></div>
       <div id="ramHead"><span data-t="ramFree"></span> <b class="num" id="ramFree">–</b> <span class="sub" id="ramTotal"></span></div>
     </div>
-    <div class="meter" id="ramMeter" aria-hidden="true"><span class="m-safe" id="mMemCan"></span><span class="m-apps" id="mMemApps"></span><span class="m-comp" id="mMemComp"></span><span class="m-wired" id="mMemWired"></span><span class="m-avail" id="mMemAvail"></span><span class="m-swap" id="mMemSwap"></span></div>
+    <div class="meter" id="ramMeter" aria-hidden="true"><span class="m-safe" id="mMemCan"></span><span class="m-apps" id="mMemApps"></span><span class="m-comp" id="mMemComp"></span><span class="m-wired" id="mMemWired"></span><span class="m-avail" id="mMemAvail"></span></div>
     <div class="ram" id="ramLine"></div>
     <p class="sub ram" id="ramVms" hidden></p>
     <div class="ramwho" id="ramWho" hidden></div>
@@ -891,7 +894,7 @@ function showFree() {
 // as available: it gives that up as soon as a program needs it.
 // The part of the memory whose holders are shown, and what was last read of them. They are
 // read when a part is opened, not at every refresh: it means a look at every process.
-const PARTS = ["apps", "comp", "wired", "avail", "swap"];
+const PARTS = ["apps", "comp", "wired", "avail"];
 let ramPart = null, who = null, whoAt = 0, whoBusy = false, whoFailed = false;
 const listed = k => ["apps", "comp", "swap"].includes(k);
 
@@ -923,13 +926,18 @@ function showMemory(m) {
     swapped ? t("memIncl", { size: mem(swapped) }) : "",
     m.pressure ? el("span", { class: m.pressure }, t("ramPressure") + ": " + t("ram_" + m.pressure)) : "",
   ].filter(Boolean).flatMap((x, i) => i ? [" · ", x] : [x]);
-  $("ramLine").replaceChildren(el("div", { class: "ramparts" }, PARTS.map(part)), notes.length ? el("p", { class: "sub ramnotes" }, notes) : null);
+  // The swap is the disk's: its own line and meter, of the room set aside for it there.
+  const swapFill = el("span", { class: "m-swap" + (size.swap ? " some" : ""), style: "width:" + (m.swap_total_bytes ? Math.min(100, 100 * size.swap / m.swap_total_bytes) : 0) + "%" });
+  const swap = el("div", {},
+    el("div", { class: "swapline" }, part("swap"), el("span", { class: "sub" }, m.swap_total_bytes ? t("swapOf", { total: mem(m.swap_total_bytes) }) : t("swapNone"))),
+    el("div", { class: "meter thin", "aria-hidden": "true" }, swapFill));
+  $("ramLine").replaceChildren(el("div", { class: "ramparts" }, PARTS.map(part)), swap, notes.length ? el("p", { class: "sub ramnotes" }, notes) : null);
   const link = el("button", { class: "link" }, t("view_mem"));
   link.onclick = () => go("mem");
   $("pressure").replaceChildren(t("ramHigh", { free: mem(free) }), " ", link);
-  // What a program holds may be in RAM, compressed or on disk: the bar is all of the RAM and
-  // the swap after it. What stopping would give back is part of programs' own.
-  const all = m.total_bytes + m.swap_used_bytes, pct = n => Math.max(0, Math.min(100, 100 * n / all)) + "%";
+  // The bar is the RAM, all of it and nothing else. What stopping would give back is part of
+  // programs' own.
+  const all = m.total_bytes, pct = n => Math.max(0, Math.min(100, 100 * n / all)) + "%";
   const back = Math.min(frees, size.apps);
   $("mMemCan").style.width = pct(back);
   $("mMemCan").classList.toggle("some", back > 0);
@@ -937,7 +945,6 @@ function showMemory(m) {
   $("mMemComp").style.width = pct(size.comp);
   $("mMemWired").style.width = pct(size.wired);
   $("mMemAvail").style.width = pct(Math.max(0, m.total_bytes - size.apps - size.comp - size.wired));
-  $("mMemSwap").style.width = pct(size.swap);
   if (ramPart && listed(ramPart) && !whoBusy && Date.now() - whoAt > 30000) readWho();
   drawWho();
 }
@@ -978,7 +985,8 @@ function drawWho() {
   // says what is in swap, and nothing of what is compressed.
   const mac = data.system.os === "macOS", os = data.system.os;
   const text = { apps: "who_apps", comp: mac ? "who_comp" : "who_comp_none", wired: "who_wired", avail: "who_avail", swap: mac ? "who_swap_mac" : "who_swap" }[k];
-  const out = [el("h3", {}, t("part_" + k)), el("p", { class: "sub" }, t(text, { os }))];
+  const m = data.memory;
+  const out = [el("h3", {}, t("part_" + k)), el("p", { class: "sub" }, t(text, { os, orig: mem(m.compressed_original_bytes), size: mem(m.compressed_bytes) }))];
   const list = !who ? null : k === "apps" ? who.ram : k === "comp" ? (mac ? who.compressed : null) : k === "swap" ? (mac ? who.compressed : who.swap) : null;
   const wants = listed(k) && !(k === "comp" && !mac);
   if (wants && whoBusy && !who) out.push(el("p", { class: "sub" }, t("whoReading")));
