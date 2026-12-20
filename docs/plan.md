@@ -658,13 +658,13 @@ and updates.
       not read and a check that couldn't look, in the page, in `sparekit modules` and in
       the MCP's scan result;
 - [x] `the_modules_view_changes_nothing_but_a_switch_and_a_threshold`;
-- [ ] by hand, in the app, in a browser and through an agent: one removal, one stop and
+- [x] by hand, in the app, in a browser and through an agent: one removal, one stop and
       one restore of fixture resources in a temp dir, in English and in Hebrew;
 - [ ] by hand: the page with a screen reader, and at a narrow width;
 - [ ] the end-of-stage list.
 
-*Where stage 7 stands:* every named test passes, on macOS and on Linux in a container;
-the hand checks of a removal, a stop and a restore, and a screen reader, are not done.
+*Where stage 7 stands:* every named test passes, on macOS and on Linux in a container,
+and so do the hand checks of a removal, a stop and a restore; a screen reader is not done.
 *Built as:* one question, built by `ask::prepare`, is what all four forms of the dialog
 show: the CLI's y/N and the MCP's question (and its `dry_run`) print `Question::text`, the
 app's window and the system's alert draw the same groups; each resource says what it
@@ -694,8 +694,14 @@ The page, by hand, in English and in Hebrew, at a phone's width: the three parts
 modules view (one check that couldn't look: an NDK no project pins), and a table that
 first didn't fit and now wraps. The suite passes on macOS and on Linux in a container as
 an ordinary user, but for the known `memory` test; clippy gives no warning (the toolchain
-moved to 1.100 on the way and asked for three sorts by key). Not done: the hand checks
-of a removal, a stop and a restore in the app, a browser and an agent; a screen reader;
+moved to 1.100 on the way and asked for three sorts by key). By hand, on throwaway worktrees and a stand-in dev server in a temp
+folder with a state folder of its own: removal and restore on the page in English and in
+Hebrew, removal in the terminal's y/N, removal (Cancel first) and restore through an agent
+over the MCP server, removal, restore and the stop in the app; each asked the same
+question, and the log names each by where it came from. A removal the app refused as
+"changed since the scan" (the agent had removed and restored the worktree after the app's
+scan) said why but not what to do; it now says to scan again, with the button. Not done:
+a screen reader;
 `checks/linux` on a real machine; CI, which runs at the next push.
 
 ---
