@@ -179,6 +179,8 @@ pub fn summary(r: &ScanReport) -> String {
     if !r.kinds_off.is_empty() {
         out.push(format!("Kinds you turned off (checked, not listed): {}.", r.kinds_off.join(", ")));
     }
+    // A module that didn't do its work, so the agent can say why less is offered.
+    out.extend(crate::modules::broken_en(&r.modules).iter().map(|b| format!("module: {b}")));
     out.extend(r.notes.iter().map(|n| format!("note: {n}")));
     out.join("\n")
 }

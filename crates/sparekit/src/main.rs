@@ -108,6 +108,12 @@ enum Cmd {
     },
     /// The rules sparekit decides by: each value, its default, and what you changed.
     Rules,
+    /// Every kind, provider, check and holder and the platform: what each declares, and how
+    /// it did in the last scan. Those that didn't do their work come first, marked `!`.
+    Modules {
+        #[arg(long)]
+        json: bool,
+    },
     /// Open a live page with the latest scan, rescanned every few minutes. It asks before it removes.
     Serve {
         /// Port on 127.0.0.1. Taken: any free port.
@@ -173,6 +179,18 @@ fn main() -> ExitCode {
             }
         }
         Cmd::Rules => print_rules(&cfg),
+        Cmd::Modules { json } => {
+            let r = match State::new(&cfg.state_dir).load_scan() {
+                Ok(r) => r,
+                Err(e) => return fail(&e),
+            };
+            if json {
+                let v = serde_json::json!({"declared": sparekit_core::modules::declared(&cfg), "last_scan": r.modules});
+                println!("{}", serde_json::to_string_pretty(&v).unwrap());
+            } else {
+                println!("{}", sparekit_core::modules::view_en(&cfg, &r.modules, &r));
+            }
+        }
         Cmd::RunPolicy { dry_run, json } => {
             let path = sparekit_core::policy::path(&cfg);
             let run = match sparekit_core::policy::run(&cfg, &path, sparekit_core::policy::ADMIN, dry_run) {

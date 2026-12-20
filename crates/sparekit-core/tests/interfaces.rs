@@ -205,3 +205,156 @@ fn no_interface_shows_a_command_line() {
     let state = std::fs::read_to_string(m.cfg.state_dir.join("scan.json")).unwrap_or_default();
     assert!(!state.contains(SECRET), "the saved scan the page reads");
 }
+
+const PAGE: &str = include_str!("../src/page.html");
+
+/// A function of the page, whole, as the page has it.
+fn page_fn(name: &str) -> &'static str {
+    let start = PAGE.find(&format!("function {name}(")).unwrap_or_else(|| panic!("the page has no {name}"));
+    let end = start + PAGE[start..].find("\n}\n").unwrap() + 2;
+    &PAGE[start..end]
+}
+
+/// Run `js` in node with `input` on its stdin, and give what it prints. None, said, where
+/// there is no node: CI has one.
+pub fn node(js: &str, input: &str) -> Option<String> {
+    use std::io::Write;
+    let child = std::process::Command::new("node")
+        .args(["-e", js])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn();
+    let Ok(mut child) = child else {
+        eprintln!("node isn't on this machine: the page's part of this test was skipped");
+        return None;
+    };
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    Some(String::from_utf8(out.stdout).unwrap())
+}
+
+/// What the page's modules view shows for this scan: each list's ids in order, with the
+/// broken ones marked `!`.
+fn page_modules(cfg: &sparekit_core::Config, r: &ScanReport) -> Option<serde_json::Value> {
+    let js = format!(
+        "{}\nconst i = JSON.parse(require('fs').readFileSync(0, 'utf8'));\n\
+         const m = modulesModel(i.decl, i.report, (k, a) => k + ' ' + JSON.stringify(a || {{}}));\n\
+         console.log(JSON.stringify({{broken: m.broken, lists: Object.fromEntries(m.lists.map(([h, rows]) => [h, rows.map(x => (x.broken ? '!' : '') + x.id)]))}}));",
+        page_fn("modulesModel")
+    );
+    let input = serde_json::json!({"decl": sparekit_core::modules::declared(cfg), "report": r}).to_string();
+    node(&js, &input).map(|s| serde_json::from_str(&s).unwrap())
+}
+
+/// Every provider, check, holder, kind and method is in the modules view: in what the page
+/// is given, in the report, in `sparekit modules` and on the page.
+#[test]
+fn every_module_is_in_the_modules_view() {
+    let m = Machine::full(here());
+    let r = m.scan();
+    let decl = sparekit_core::modules::declared(&m.cfg);
+    let view = sparekit_core::modules::view_en(&m.cfg, &r.modules, &r);
+    let page = page_modules(&m.cfg, &r);
+    let ids = |v: &serde_json::Value| -> Vec<String> { v.as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap().to_string()).collect() };
+    // What the code declares: `modules::tests` holds that this names every module.
+    let lists: [(&str, &str, Vec<String>); 4] =
+        [("providers", "modProviders"), ("checks", "modChecks"), ("holders", "modHolders"), ("kinds", "modKinds")].map(|(l, h)| (l, h, ids(&decl[l])));
+    let run = serde_json::to_value(&r.modules).unwrap();
+    for (list, head, every) in &lists {
+        assert!(!every.is_empty());
+        if *list != "kinds" {
+            assert_eq!(&ids(&run[list]), every, "the report's {list}");
+        }
+        for id in every {
+            assert!(view.lines().any(|l| l.trim_start_matches(['!', ' ']).starts_with(&format!("{id} "))), "sparekit modules lacks {id}");
+            if let Some(p) = &page {
+                assert!(p["lists"][head].as_array().unwrap().iter().any(|x| x.as_str().unwrap().trim_start_matches('!') == id), "the page lacks {id}");
+            }
+        }
+    }
+    // Every method of the platform, as the report has them.
+    assert_eq!(r.modules.platform.methods.len(), 8);
+    for (m, _) in &r.modules.platform.methods {
+        assert!(view.contains(&format!("{m}:")), "{m}");
+        if let Some(p) = &page {
+            assert!(p["lists"]["modPlatform"].as_array().unwrap().iter().any(|x| x.as_str().unwrap().trim_start_matches('!') == m));
+        }
+    }
+}
+
+/// Codex's records broken, simctl gone and a claim file half written: the holder, the
+/// provider and the check that didn't do their work come first in their lists and are
+/// marked, on the page, in `sparekit modules` and in the MCP result.
+#[test]
+fn a_holder_whose_records_are_broken_is_first_and_marked() {
+    let mut m = Machine::full(here());
+    let codex = m.home.join(".codex-broken");
+    std::fs::create_dir_all(&codex).unwrap();
+    std::fs::write(codex.join("state_5.sqlite"), "not a database").unwrap();
+    m.cfg.chat_dir("codex", codex);
+    m.cfg.simctl = Some(vec![m.home.join("no-such-simctl").to_string_lossy().into_owned()]);
+    let claims = m.cfg.state_dir.join("claims");
+    std::fs::create_dir_all(&claims).unwrap();
+    std::fs::write(claims.join("broken.json"), "{ half a file").unwrap();
+    let r = m.scan();
+    let source = r.scope.sources.iter().any(|s| s.code == "s_simctl_unavailable");
+
+    // sparekit modules
+    let view = sparekit_core::modules::view_en(&m.cfg, &r.modules, &r);
+    let first_of = |head: &str| -> String {
+        let at = view.find(&format!("\n{head}\n")).unwrap_or_else(|| panic!("{head}: {view}"));
+        view[at + head.len() + 2..].lines().next().unwrap().to_string()
+    };
+    assert!(first_of("Holders").starts_with("! codex"), "{view}");
+    assert!(first_of("Checks").starts_with("! "), "{view}");
+    assert!(view.lines().any(|l| l.starts_with("! claims")), "{view}");
+    if source {
+        assert!(first_of("Providers").starts_with("! devices"), "{view}");
+    }
+    assert!(view.lines().next().unwrap().contains("didn't do their work"));
+
+    // The MCP result
+    let mcp = said::summary(&r);
+    assert!(mcp.contains("module: Codex's chats records couldn't be read"), "{mcp}");
+    assert!(mcp.contains("module: check claims couldn't look at"), "{mcp}");
+    if source {
+        assert!(mcp.contains("module: provider devices:"), "{mcp}");
+    }
+
+    // The page
+    if let Some(p) = page_modules(&m.cfg, &r) {
+        assert_eq!(p["lists"]["modHolders"][0], "!codex", "{p}");
+        let checks: Vec<&str> = p["lists"]["modChecks"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+        let marked = checks.iter().take_while(|x| x.starts_with('!')).count();
+        assert!(checks[..marked].contains(&"!claims"), "{checks:?}");
+        if source {
+            assert_eq!(p["lists"]["modProviders"][0], "!devices", "{p}");
+        }
+        assert!(p["broken"].as_u64().unwrap() >= 2 + source as u64, "{p}");
+    }
+}
+
+/// The modules view reads; the only things it lets a person change are the ones they could
+/// already change: a kind's switch (and the thresholds, beside it on the Rules screen).
+#[test]
+fn the_modules_view_changes_nothing_but_a_switch_and_a_threshold() {
+    for name in ["modulesModel", "renderModules"] {
+        let f = page_fn(name);
+        for call in ["fetch(", "post(", "/api/", "askRules", "localStorage.setItem(\"sparekit.advanced\""] {
+            assert!(!f.contains(call), "{name} calls {call}");
+        }
+    }
+    // Its one control besides its own tick is the kind's switch the Rules screen has.
+    let render = page_fn("renderModules");
+    assert_eq!(render.matches("el(\"input\"").count(), 0, "no control of its own");
+    assert!(render.contains("kindSwitch("));
+    // `sparekit modules` only prints, and no tool touches a module.
+    let at = CLI.find("Cmd::Modules { json } => {").unwrap();
+    let arm = &CLI[at..at + CLI[at..].find("\n        }\n").unwrap()];
+    for writer in ["save", "write", "remove", "set_"] {
+        assert!(!arm.contains(writer), "{arm}");
+    }
+    assert!(!tool_schemas().to_string().contains("module"));
+}

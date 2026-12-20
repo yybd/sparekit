@@ -58,15 +58,16 @@ pub fn of(ctx: &Ctx, w: &Worktree, holds: &[Hold], quiet_days: u64, looked_at_fi
         check("processes", "", if !cfg.check_processes { "off" } else if w.wt().in_use_unknown { "unread" } else { "read" }),
     ];
     // Every holder's records, each a question of its own: the check on programs' records.
-    for (name, what, state) in &h.looked {
-        let q = match *what {
+    for l in &h.looked {
+        let (name, state) = (l.name.to_string(), l.state);
+        let q = match l.what {
             "sessions" => "sessions",
             "leases" => "desktop",
             "chats" => "chat",
             _ => continue,
         };
-        let unread = *state == "unread" || (q == "desktop" && w.holdings.iter().any(|b| b.code == "wt_session_unread" && b.args.get("agent") == Some(name)));
-        out.push(check(q, name, if unread { "unread" } else { state }));
+        let unread = state == "unread" || (q == "desktop" && w.holdings.iter().any(|b| b.code == "wt_session_unread" && b.args.get("agent") == Some(&name)));
+        out.push(check(q, &name, if unread { "unread" } else { state }));
     }
     out.push(check("claims", "", if ctx.claims.unread.is_empty() { "read" } else { "unread" }));
     out.push(check("keep", "", "read"));

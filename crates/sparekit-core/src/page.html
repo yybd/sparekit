@@ -319,6 +319,12 @@
       <p class="sub" data-t="howItText"></p>
       <div id="how"></div>
     </section>
+    <section id="modSec" hidden>
+      <h2 data-t="modTitle"></h2>
+      <p class="sub" id="modSays" role="status"></p>
+      <label class="adv"><input type="checkbox" id="modOn"> <span data-t="modOn"></span></label>
+      <div id="mods" hidden></div>
+    </section>
   </div>
 
   <div id="v_agent" hidden>
@@ -1095,6 +1101,7 @@ const looserText = x => x.key === "hold_days" ? "y_sooner" : "y_looser";
 const rulesNow = r => data.rules || r.rules || [];
 function renderRules(r) {
   renderAdvanced(r);
+  renderModules(r);
   const mine = [];
   if (r.settings_error) mine.push(t("y_error", { e: said(r.settings_error) }));
   for (const x of rulesNow(r)) {
@@ -1131,6 +1138,68 @@ function renderRules(r) {
       el("h3", {}, t("looked")), el("ul", { class: "plain" }, src[k](r).map(x => el("li", {}, x)))));
     return d;
   }));
+}
+// The modules view: every module's declaration beside how it did in the last scan, those
+// that didn't do their work first. Pure: given the declarations, the scan and the words, it
+// says what to show, so it can be tested without a page.
+function modulesModel(decl, report, tr) {
+  const run = report.modules || {};
+  const by = (list, id) => (list || []).find(x => x.id === id) || {};
+  const first = rows => rows.sort((a, b) => b.broken - a.broken);
+  const all = [...(report.worktrees || []), ...(report.items || []), ...(report.processes || []), ...(report.sessions || [])];
+  const holders = first((decl.holders || []).map(h => {
+    const r = by(run.holders, h.id), recs = r.records || [];
+    return {
+      id: h.id, broken: recs.some(x => x.state === "unread"),
+      decl: tr("m_programs", { list: [...h.programs, ...h.apps].join(", ") || "-" }),
+      run: [...recs.map(x => tr("m_record", { what: x.what, state: tr("m_st_" + x.state) + (x.how ? " (" + x.how + ")" : ""), n: x.states })),
+        tr("m_under", { own: r.own || 0, asked: r.asked || 0, unknown: r.unknown || 0 })].join("; "),
+    };
+  }));
+  const providers = first((decl.providers || []).map(p => {
+    const r = by(run.providers, p.id), failed = r.failed || [];
+    const parts = [r.state === "ran" ? tr("m_ran", { ms: r.ms }) : tr("m_" + (r.state || "off"))];
+    if ((r.read || 0) + (r.absent || 0) + failed.length) parts.push(tr("m_sources", { read: r.read || 0, absent: r.absent || 0 }));
+    if (failed.length) parts.push(tr("m_failed", { what: failed.join("; ") }));
+    return { id: p.id, broken: failed.length > 0, decl: p.kinds.join(", "), run: parts.join("; ") };
+  }));
+  const checks = first((decl.checks || []).map(c => {
+    const r = by(run.checks, c.id);
+    return {
+      id: c.id, broken: (r.unread || 0) > 0,
+      decl: tr(c.applies === "every" ? "m_every" : "m_chosen") + "; " + tr("m_finds", { list: c.finds.map(f => f[0]).join(", ") || "-" }),
+      run: tr("m_answered", { a: r.answered || 0, f: r.found || 0, u: r.unread || 0, s: r.skipped || 0 }),
+    };
+  }));
+  const kinds = (decl.kinds || []).map(k => {
+    const mine = all.filter(x => x.kind === k.id), offered = mine.filter(x => x.removable).length;
+    return { id: k.id, broken: false, decl: k.action + "; " + k.checks.join(", "), run: tr("m_kind", { found: mine.length, offered, stay: mine.length - offered }), on: k.on };
+  });
+  const platform = first(((run.platform || {}).methods || []).map(([m, why]) => ({ id: m, broken: !!why, decl: "", run: why ? tr("m_cant", { why }) : tr("m_can") })));
+  const broken = [holders, providers, checks, platform].reduce((n, l) => n + l.filter(x => x.broken).length, 0);
+  return { broken, lists: [["modHolders", holders], ["modProviders", providers], ["modChecks", checks], ["modKinds", kinds], ["modPlatform", platform]] };
+}
+let modulesOn = localStorage.getItem("sparekit.modules") === "1";
+function renderModules(r) {
+  $("modSec").hidden = !data.modules || !r.modules;
+  if ($("modSec").hidden) return;
+  const m = modulesModel(data.modules, r, t);
+  // Said above the switch, ticked or not, when a module didn't do its work.
+  $("modSays").textContent = m.broken ? t("modBroken", { n: m.broken }) : t("modAllGood");
+  $("modSays").className = m.broken ? "sub lost" : "sub";
+  $("modOn").checked = modulesOn;
+  $("mods").hidden = !modulesOn;
+  if (!modulesOn) return;
+  const off = kindsOff(r), switches = inApp && Array.isArray(data.kinds_off);
+  $("mods").replaceChildren(...m.lists.filter(([, rows]) => rows.length).map(([head, rows]) => el("div", {},
+    el("h3", {}, t(head)),
+    el("div", { class: "tablewrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, ["m_name", "m_decl", "m_run"].map(h => el("th", {}, t(h))))),
+      el("tbody", {}, rows.map(x => el("tr", {},
+        el("td", { dir: "ltr" }, head === "modKinds" && switches ? [kindSwitch(x.id, off), " ", x.id] : x.id,
+          x.broken ? el("div", { class: "lost" }, t("m_mark")) : null),
+        el("td", { dir: "ltr", class: "sub" }, x.decl),
+        el("td", { class: x.broken ? "lost" : "" }, x.run)))))))));
 }
 // The kinds turned off: as the settings say now, or as the scan was made.
 const kindsOff = r => (Array.isArray(data.kinds_off) ? data.kinds_off : r.kinds_off) || [];
@@ -1447,6 +1516,11 @@ $("lang").addEventListener("change", e => {
   localStorage.setItem("sparekit.lang", lang);
   applyStatic();
   if (data) render();
+});
+$("modOn").addEventListener("change", e => {
+  modulesOn = e.target.checked;
+  localStorage.setItem("sparekit.modules", modulesOn ? "1" : "0");
+  if (data.report) renderModules(data.report);
 });
 $("advOn").addEventListener("change", e => {
   advanced = e.target.checked;

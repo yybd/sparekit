@@ -42,6 +42,7 @@ pub mod settings;
 mod size;
 mod state;
 mod tools;
+pub mod modules;
 pub mod own_trash;
 pub mod said;
 pub mod trash;

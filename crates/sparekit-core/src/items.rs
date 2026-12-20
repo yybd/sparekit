@@ -28,6 +28,8 @@ pub struct Found {
     pub prunable: usize,
     pub sources: Vec<Source>,
     pub notes: Vec<String>,
+    /// Each provider that ran, and how long it took in milliseconds.
+    pub ran: Vec<(String, u64)>,
 }
 
 struct Ctx<'a> {
@@ -67,6 +69,7 @@ pub fn discover(cfg: &Config, known: &Known, ctx: &crate::classify::Ctx) -> Foun
     let mut f = finish(cfg, known, found, look.sources, look.notes, &procs);
     f.processes = look.processes;
     f.prunable = look.prunable;
+    f.ran = look.ran;
     f
 }
 
@@ -234,7 +237,7 @@ fn finish(
             "Couldn't list running processes ({e}), so no Android emulator is marked removable."
         ));
     }
-    Found { items, sources, notes, processes: Default::default(), prunable: 0 }
+    Found { items, sources, notes, processes: Default::default(), prunable: 0, ran: vec![] }
 }
 
 /// The item with this id as it is now, without measuring sizes. For the recheck.

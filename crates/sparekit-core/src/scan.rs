@@ -258,7 +258,8 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     }
 
     let now = now_secs();
-    let report = ScanReport {
+    let ran = std::mem::take(&mut dev.ran);
+    let mut report = ScanReport {
         version: crate::model::REPORT_VERSION,
         machine: crate::util::machine(),
         scanned_at: now,
@@ -284,7 +285,9 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
         prunable,
         local_snapshots,
         other_notes,
+        modules: Default::default(),
     };
+    report.modules = crate::modules::of_scan(cfg, &ran, &ctx.hosts.looked, &report);
     let state = State::new(&cfg.state_dir);
     let _lock = state.try_lock()?;
     state.save_scan(&report)?;

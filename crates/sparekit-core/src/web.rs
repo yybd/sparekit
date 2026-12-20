@@ -419,6 +419,9 @@ fn handle(
                 // The rules as the settings say now; the report has the ones it was made with.
                 "rules": crate::settings::now(state.dir()).ok(),
                 "kinds_off": crate::settings::kinds_off(state.dir()).ok(),
+                // What every module declares, read from the code: the modules view puts it
+                // beside how each did in the report's `modules`.
+                "modules": crate::modules::declared(&cfg),
                 "mail": mail(doer.via),
                 // What was removed, what was checked then, and what came back.
                 "history": crate::proof::history(&Config::isolated(state.dir().to_path_buf())).unwrap_or_default(),

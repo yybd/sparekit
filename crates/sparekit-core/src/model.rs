@@ -201,7 +201,7 @@ pub struct Totals {
 }
 
 /// Raised whenever a reader of an older report would get a newer one wrong.
-pub const REPORT_VERSION: u32 = 9;
+pub const REPORT_VERSION: u32 = 10;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ScanReport {
@@ -263,6 +263,9 @@ pub struct ScanReport {
     /// Where the user's settings are read from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings_file: Option<PathBuf>,
+    /// How each provider, check and holder did in this scan, and what the platform can do.
+    #[serde(default)]
+    pub modules: crate::modules::Modules,
     /// Why the settings file couldn't be read; while set, nothing is removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings_error: Option<String>,

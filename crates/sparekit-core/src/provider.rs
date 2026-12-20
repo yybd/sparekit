@@ -49,6 +49,8 @@ pub struct Look<'a> {
     pub procs: Result<Vec<(i32, String)>, String>,
     /// What the processes provider looked at, and the machine's memory.
     pub processes: crate::model::ProcScope,
+    /// Each provider that ran, and how long it took in milliseconds.
+    pub ran: Vec<(String, u64)>,
 }
 
 impl<'a> Look<'a> {
@@ -64,6 +66,7 @@ impl<'a> Look<'a> {
             notes: Vec::new(),
             procs: Ok(vec![]),
             processes: Default::default(),
+            ran: vec![],
         }
     }
 }
@@ -250,10 +253,12 @@ pub fn discover_all(look: &mut Look) -> Found {
         if !p.needs.iter().all(|n| ran.contains(n)) {
             continue;
         }
+        let start = std::time::Instant::now();
         let mut v = (p.discover)(look);
         admit(p, &mut v);
         found.extend(v);
         ran.push(p.id);
+        look.ran.push((p.id.to_string(), start.elapsed().as_millis() as u64));
     }
     found
 }
