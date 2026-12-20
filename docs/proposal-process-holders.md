@@ -68,7 +68,7 @@ command-line agents are today.
 A new optional part, `child`: given a process under one of its sessions, `Own` (its MCP
 servers, Claude Code's own `git`), `Asked` (its shell tool's commands, another agent) or
 `Unknown`. Without it, the rule that holds today for everything: what started more than
-three minutes after the session was asked for, and a dev server always is. An `Own` answer
+three minutes after the session counts as asked for, and a dev server always does. An `Own` answer
 is never taken for a dev server: `leftover` decides that first, as now.
 
 A holder may also name **its own leftovers**, processes of its that outlive it, as Claude
