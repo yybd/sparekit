@@ -115,6 +115,10 @@ pub struct Kind {
     pub action: Action,
     /// The checks it chooses, by name (`checks::ALL`), beyond those on every resource.
     pub checks: &'static [&'static str],
+    /// What one of it may say removing it loses, by the code of its words.
+    pub loses: &'static [&'static str],
+    /// How one of it may say it comes back, and what that costs, by the code of its words.
+    pub comes_back: &'static [&'static str],
 }
 
 impl Kind {
@@ -130,19 +134,6 @@ impl Kind {
         }
         v
     }
-}
-
-pub const fn show(id: &'static str, name: &'static str) -> Kind {
-    Kind { id, name, action: Action::Show, checks: &[] }
-}
-pub const fn trash(id: &'static str, name: &'static str, checks: &'static [&'static str]) -> Kind {
-    Kind { id, name, action: Action::Trash, checks }
-}
-pub const fn vendor(id: &'static str, name: &'static str, checks: &'static [&'static str]) -> Kind {
-    Kind { id, name, action: Action::Vendor, checks }
-}
-pub const fn stop(id: &'static str, name: &'static str) -> Kind {
-    Kind { id, name, action: Action::Stop, checks: STOP }
 }
 
 pub struct Provider {
@@ -179,10 +170,6 @@ pub const STOP: &[&str] = &["proc_use", "proc_recent", "proc_made_by"];
 /// still needs it is, through who holds it now (the owner's word, 20.12.2026).
 pub const SIMULATOR: &[&str] = &["proc_use", "proc_recent"];
 
-/// A kind stopped with only these questions.
-pub const fn stop_asking(id: &'static str, name: &'static str, checks: &'static [&'static str]) -> Kind {
-    Kind { id, name, action: Action::Stop, checks }
-}
 
 /// Every provider.
 pub fn every() -> impl Iterator<Item = &'static Provider> {
@@ -354,8 +341,8 @@ mod tests {
         fn none(_: &mut Look) -> Found {
             vec![]
         }
-        const SHOWS: &[Kind] = &[show("cache", "cache")];
-        const REMOVES: &[Kind] = &[trash("cache", "cache", &["recent"])];
+        const SHOWS: &[Kind] = &[Kind { id: "cache", name: "cache", action: Action::Show, checks: &[], loses: &[], comes_back: &[] }];
+        const REMOVES: &[Kind] = &[Kind { id: "cache", name: "cache", action: Action::Trash, checks: &["recent"], loses: &[], comes_back: &[] }];
         let shows = Provider { id: "new", kinds: SHOWS, words: &[], needs: &[], on: |_| true, discover: none, find: |_, _| None };
         let mut it = Resource { kind: "cache".into(), method: Method::Trash, removable: true, ..Default::default() };
         admit_one(&shows, &mut it);

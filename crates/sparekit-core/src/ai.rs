@@ -49,7 +49,7 @@ pub const WORDS: &[(&str, &str)] = &[
 /// Models of local AI tools, and what the agents keep on disk.
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "ai",
-    kinds: &[crate::provider::trash("ai-model", "AI model",  &["model_open", "recent", "model_needed"]), crate::provider::show("ai-data", "agent data")],
+    kinds: &[crate::provider::Kind { id: "ai-model", name: "AI model", action: crate::provider::Action::Trash, checks: &["model_open", "recent", "model_needed"], loses: &["downloaded_only", "model_setup"], comes_back: &["cb_hf", "cb_lms", "cb_model_file"] }, crate::provider::Kind { id: "ai-data", name: "agent data", action: crate::provider::Action::Show, checks: &[], loses: &["ai_chats", "downloaded_only", "ai_app_data"], comes_back: &["cb_none", "cb_ollama"] }],
     words: WORDS,
     needs: &[],
     on: |cfg| cfg.ai,

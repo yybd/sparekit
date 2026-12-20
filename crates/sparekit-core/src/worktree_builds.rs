@@ -41,7 +41,7 @@ pub const WORDS: &[(&str, &str)] = &[
 /// each worktree, and nothing of how: who holds it, since when, and what wasn't read.
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "worktree-builds",
-    kinds: &[crate::provider::trash(KIND, "build folder of a worktree", &["proc_inside", "tree_session", "tree_build_recent", "work"])],
+    kinds: &[crate::provider::Kind { id: KIND, name: "build folder of a worktree", action: crate::provider::Action::Trash, checks: &["proc_inside", "tree_session", "tree_build_recent", "work"], loses: &["build_output"], comes_back: &["cb_build"] }],
     words: WORDS,
     needs: &["worktrees"],
     on: |cfg| cfg.caches,

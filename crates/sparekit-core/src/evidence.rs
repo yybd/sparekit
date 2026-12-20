@@ -267,6 +267,10 @@ pub fn of_item(cfg: &crate::config::Config, it: &crate::model::Resource, open: &
 
 /// The set, and what it allows: an item stays when any question wasn't read or found something.
 pub fn settle_item(cfg: &crate::config::Config, it: &mut crate::model::Resource, open: &Result<Vec<crate::hosts::CwdProc>, String>) {
+    if let Some(k) = crate::provider::kind(&it.kind) {
+        debug_assert!(it.loses.iter().all(|l| k.loses.contains(&l.code.as_str())), "a {} says it loses {:?}, which its kind doesn't declare", k.id, it.loses);
+        debug_assert!(it.comes_back.code.is_empty() || k.comes_back.contains(&it.comes_back.code.as_str()), "a {} comes back by {}, which its kind doesn't declare", k.id, it.comes_back.code);
+    }
     crate::checks::ask_here(it, &crate::checks::Facts { cfg, open, claims: None });
     it.evidence = of_item(cfg, it, open);
     if it.removable && !allows(&it.evidence) {

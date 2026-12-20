@@ -31,6 +31,30 @@ fn every_declared_fact_is_said_in_every_language() {
     assert!(m.is_empty(), "{m:?}");
 }
 
+/// What every kind may say it loses and how it comes back, in all ten languages.
+#[test]
+fn every_kind_has_its_words() {
+    let codes = crate::provider::kinds().flat_map(|k| k.loses.iter().map(|c| format!("f_{c}")));
+    let mut m = missing(codes);
+    // A build folder comes back by its own name's words (`cb_target`), under `cb_build`.
+    let back = crate::provider::kinds().flat_map(|k| k.comes_back.iter()).map(|c| if *c == "cb_build" { c.to_string() } else { format!("f_{c}") });
+    m.extend(missing(back));
+    assert!(m.is_empty(), "{m:?}");
+    for k in crate::provider::kinds() {
+        assert!(k.action == crate::provider::Action::Worktree || !k.loses.is_empty() && !k.comes_back.is_empty(), "{} says nothing of what it loses", k.id);
+    }
+}
+
+/// Every check a kind chooses is one there is, of a kind's.
+#[test]
+fn every_kind_chooses_checks_there_are() {
+    for k in crate::provider::kinds() {
+        for id in k.checks {
+            assert!(crate::checks::by_id(id).is_some_and(|c| c.applies == crate::checks::Applies::Chosen), "{}: {id}", k.id);
+        }
+    }
+}
+
 /// Every kind, in all ten languages.
 #[test]
 fn every_kind_is_named_in_every_language() {

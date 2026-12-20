@@ -102,25 +102,25 @@ pub const WORDS: &[(&str, &str)] = &[
 ];
 
 /// Build folders, Xcode's own, tools' caches, and the versions of tools no project needs.
-use crate::provider::{show, trash as to_trash, vendor};
+use crate::provider::{Action, Kind};
 
 pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "caches",
     kinds: &[
-        to_trash("build-dir", "build folder",  &["proc_inside", "recent", "work"]),
-        to_trash("xcode-derived", "Xcode DerivedData",  &["proc_inside", "recent"]),
-        to_trash("xcode-device-support", "Xcode device support",  &["proc_inside", "recent", "needed"]),
-        show("cache", "tool's cache"),
-        to_trash("android-ndk", "Android NDK",  &["proc_inside", "recent", "needed"]),
-        to_trash("playwright-browser", "Playwright browser",  &["proc_inside", "recent", "needed"]),
-        vendor("rust-toolchain", "Rust toolchain",  &["proc_inside", "recent", "needed"]),
-        show("xcode-archive", "Xcode archive"),
-        to_trash("gradle-dist", "Gradle distribution",  &["proc_inside", "recent", "needed"]),
-        to_trash("android-sdk-part", "part of the Android SDK",  &["proc_inside", "recent", "needed"]),
-        to_trash("node-version", "Node version",  &["proc_inside", "recent", "needed"]),
-        show("python-version", "Python version"),
-        to_trash("claude-version", "Claude Code version",  &["proc_inside", "recent", "needed"]),
-        show("ios-backup", "iPhone or iPad backup"),
+        Kind { id: "build-dir", name: "build folder", action: Action::Trash, checks: &["proc_inside", "recent", "work"], loses: &["build_output"], comes_back: &["cb_build"] },
+        Kind { id: "xcode-derived", name: "Xcode DerivedData", action: Action::Trash, checks: &["proc_inside", "recent"], loses: &["derived_data"], comes_back: &["cb_derived"] },
+        Kind { id: "xcode-device-support", name: "Xcode device support", action: Action::Trash, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_device_support"] },
+        Kind { id: "cache", name: "tool's cache", action: Action::Show, checks: &[], loses: &["cache_downloads"], comes_back: &["cb_cache"] },
+        Kind { id: "android-ndk", name: "Android NDK", action: Action::Trash, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_ndk"] },
+        Kind { id: "playwright-browser", name: "Playwright browser", action: Action::Trash, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_playwright"] },
+        Kind { id: "rust-toolchain", name: "Rust toolchain", action: Action::Vendor, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_rust"] },
+        Kind { id: "xcode-archive", name: "Xcode archive", action: Action::Show, checks: &[], loses: &["archive_symbols"], comes_back: &["cb_none"] },
+        Kind { id: "gradle-dist", name: "Gradle distribution", action: Action::Trash, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_gradle_dist"] },
+        Kind { id: "android-sdk-part", name: "part of the Android SDK", action: Action::Trash, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_sdk_part"] },
+        Kind { id: "node-version", name: "Node version", action: Action::Trash, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_node"] },
+        Kind { id: "python-version", name: "Python version", action: Action::Show, checks: &[], loses: &["downloaded_only"], comes_back: &["cb_none"] },
+        Kind { id: "claude-version", name: "Claude Code version", action: Action::Trash, checks: &["proc_inside", "recent", "needed"], loses: &["downloaded_only"], comes_back: &["cb_claude"] },
+        Kind { id: "ios-backup", name: "iPhone or iPad backup", action: Action::Show, checks: &[], loses: &["backup_data"], comes_back: &["cb_none"] },
     ],
     words: WORDS,
     needs: &[],
