@@ -1,5 +1,7 @@
 # The plan: building the model
 
+*English · [עברית](he/plan.md)*
+
 How the code is brought to [model.md](model.md), in stages. Each stage has a goal, what it
 builds, its steps, and the tests that end it. A stage is done only when its tests pass and
 its lines have left [gaps.md](gaps.md); when the last stage is done, gaps.md and this page

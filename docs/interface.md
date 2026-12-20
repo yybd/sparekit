@@ -1,5 +1,7 @@
 # The interfaces
 
+*English · [עברית](he/interface.md)*
+
 How sparekit is talked to. There are three interfaces over one core, and this page
 specifies each: what it shows, what it lets a person do, and how it asks. The words are
 those of [model.md](model.md). It describes the interfaces as they are to be: where one
