@@ -7,12 +7,14 @@ What is the same on every system, and the order a system is opened in, are in
 `cargo check -p sparekit-core --target aarch64-pc-windows-msvc` fails on the platform answers
 macOS has and Windows doesn't, and only those. The first answers to write are who works
 inside a folder and a path's one form: until both pass their tests on Windows,
-`can_change` closes the system and only `scan` ships.
+`can_change` closes the system and only `scan` ships
+([systems.md](systems.md#opening-a-system-step-by-step)).
 
 ## Who works inside a folder
 
-This answer decides safety: on it rest the general holder's "a file open in it" and the
-general check "a process runs from it". It matters more than on macOS: Windows refuses to
+This answer decides safety. Two checks rest on it ([model.md](model.md#4-check)): "a file
+open in it", which applies to every resource, and "a process runs from it", which the kinds
+choose. It matters more than on macOS: Windows refuses to
 delete a file that is open, so a `git worktree remove` on a folder in use can stop halfway,
 with part of it deleted.
 
@@ -25,17 +27,18 @@ folder.
 | Ask Windows for the folder: open or rename it in a way that fails while anyone has anything inside it | catches every process, elevated ones too, and open files as well | says *that* something is there, not what; a probe by rename touches the user's folder |
 | Restart Manager (`RmGetList`) | documented; names the processes | works on files, not folders or working folders |
 
-Proposed: the first for the scan, since it names the process; the second as the recheck
-right before removal. A process that can't be read is reported as not read. If neither can
-run, every resource with a place on the disk has an unknown holding, and nothing is
-removed.
+Proposed: the first for the scan, since it names the process; the second when the core
+asks every check again right before removal. A process that can't be read is reported as
+not read. If neither can run, the check couldn't look: every resource with a place on the
+disk has an unknown holding, and nothing is removed.
 
 ## Stopping a process
 
 There is no way to ask a program without a window to end: the only call ends it at once,
 which sparekit never does (a process is asked to end, never killed). Proposed, for the
-owner: `ask_to_end` has no answer on Windows, and the `proc-*` kinds are listed and not
-offered there.
+owner: the platform has no way to carry out a stop on Windows (`ask_to_end` has no answer).
+The check of whether the action can be done here then finds a holding of type review on
+every resource of the `proc-*` kinds: they are listed and not offered there.
 
 ## The answers
 
@@ -108,7 +111,9 @@ Cursor's under `%USERPROFILE%` as on macOS (*check*). The Claude app keeps its d
 
 ## The Recycle Bin
 
-A resource goes to the bin through `IFileOperation` with `FOFX_RECYCLEONDELETE`.
+On Windows the platform carries out moving to the Trash with the Recycle Bin
+([model.md](model.md#7-core)). A resource goes to the bin through `IFileOperation` with
+`FOFX_RECYCLEONDELETE`.
 
 - **It must be told to fail.** Otherwise it deletes for good what is too big for the bin, or
   everything when the bin is off.

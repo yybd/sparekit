@@ -4,7 +4,8 @@
 
 **A policy is a person's approval, given beforehand, for a machine no one sits at:** a
 build server, a CI runner, a Mac mini in a cupboard. It stands in for the approval a person
-would give at removal, and for nothing else. It decides nothing and removes nothing.
+would give at removal, and for nothing else ([model.md](model.md#7-core): an approval is a
+person's yes, or a policy installed beforehand). It decides nothing and removes nothing.
 
 It is the one exception to safety rule 7 in [design.md](design.md), approved by the owner
 on 2026-12-18: only for the kinds below, and only where a policy file is installed.
@@ -16,17 +17,18 @@ Without one, a person approves every removal. The code is `policy.rs`; the comma
 **A policy only narrows what a person would be offered. It never widens it.**
 
 Everything the [core](model.md#7-core) does for a person's removal, it does for a
-policy's: it gathers every holding, treats what couldn't be read as one, lets a resource
-go only when it has none, looks again right before, carries out one method of the closed
-list, writes the log and measures what was freed. The policy only answers the one question
-a person would: "yes, remove this".
+policy's: it asks every check, takes what a check couldn't look at as an unknown holding,
+lets a resource go only when no check found a holding, looks again right before, carries
+out one method of the closed list, writes the log and measures what was freed. The policy
+only answers the one question a person would: "yes, remove this".
 
 So a resource goes by a policy only when all of these hold:
 
-- it is a `candidate`: no holding of any type, from its kind, the general holder or any
-  holder;
-- its kind is one the policy names, from the list below, and is not turned off in
-  `skip_kinds`;
+- it is a `candidate`: no check found a holding of any type on it, neither a check that
+  applies to every resource nor one its kind chose;
+- its kind is one the policy names, from the list below;
+- its kind is on: not in `skip_kinds`, and not in a part of the scan that `skip` leaves
+  out;
 - it has a place on the disk under one of the policy's folders;
 - it is old enough, by its last use as the scan found it. A resource whose last use isn't
   known is not old.
@@ -36,7 +38,9 @@ person would have been offered anyway, and only of kinds that come back by thems
 
 ## What a policy may allow
 
-Only kinds whose action loses nothing that doesn't come back by itself:
+Only kinds from the core's closed list of kinds a policy may name
+([model.md](model.md#7-core)): kinds whose action loses nothing that doesn't come back by
+itself.
 
 | Kind | Comes back by |
 |---|---|
@@ -51,11 +55,11 @@ another.
 **Never by a policy, whatever the file says:** worktrees, models, devices and runtimes, tool
 versions, processes and sessions. Each of those holds work that exists nowhere else, or
 costs a download, or ends something running. They stay for a person. The list is in the
-code; a file can't add to it.
+code; a file can't add to it, and adding to it needs the owner's word.
 
-**A kind turned off is never acted on.** A policy that names a kind in `skip_kinds` removes
-nothing of it. Turning a kind on again takes a person's yes, as [model.md](model.md#2-kind)
-says; a policy is not that yes.
+**A kind turned off is never acted on.** A policy that names a kind in `skip_kinds`, or in a
+part of the scan `skip` leaves out, removes nothing of it. Turning a kind on again takes a
+person's yes, as [model.md](model.md#2-kind) says; a policy is not that yes.
 
 ## The file
 
@@ -124,12 +128,12 @@ it, install it again. To stop it, `sudo rm` it.
 3. Keep what is a `candidate`, of the policy's kinds, under its folders and old enough. Sort
    oldest first.
 4. For each, in turn, until the cap: the core removes it, as for a person. It looks again
-   through the provider (the same key, the same fingerprint, every holding gathered again),
+   through the provider (the same key, the same fingerprint, every check asked again),
    takes the policy as the person's approval, carries out the method, and writes the log
    line before and after. A resource that has a holding now is kept, and the reason is
    given.
 5. On a machine with no trash, also delete what has waited `hold_days` in sparekit's own
-   folder for removed things, as any removal there does.
+   trash, as any removal there does.
 
 `--dry-run` does 1 to 3 and says what would go. It removes nothing.
 
@@ -143,7 +147,7 @@ it, and nothing a scan or a flag says can start it. An agent can read what it di
 
 Every safety rule but 7 holds as it is: ids from this scan only, the look again right
 before, the owner's own tool, what has a holding is kept, one removal at a time, the log
-line before the removal, and what couldn't be read holds.
+line before the removal, and what a check couldn't look at holds.
 
 ## What is reported
 

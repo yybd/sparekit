@@ -1,11 +1,10 @@
 # Design
 
 What sparekit is, by the model in [model.md](model.md): the rules every part keeps, each
-resource provider and its kinds, the general holder, the holders, the core, and the ways in.
-The words (resource, kind, provider, holding and its four types, general holder, holder,
-claim, general check, core, action, method) are defined there and used here with that one
-meaning. This page describes the system as the model says it is to be; where the code
-doesn't match yet is listed once, in
+provider and its kinds, the checks that apply to every resource, the holders, the core, and
+the ways in. The seven words (resource, kind, provider, check, holding, holder, core) are
+defined there and used here with that one meaning. This page describes the system as the
+model says it is to be; where the code doesn't match yet is listed once, in
 [model.md](model.md#where-the-code-doesnt-match-yet).
 
 ## Shape
@@ -14,18 +13,17 @@ doesn't match yet is listed once, in
  sparekit (CLI, --json)    sparekit-mcp (MCP, stdio)       the desktop app
             \                       |                       /
              +----------- sparekit-core (Rust) -----------+
-           providers · holders · general holder · the core
+              providers · checks · holders · the core
 ```
 
-- **Resource providers** find resources of the kinds they declare and check on each the
-  holdings only that kind needs. A provider's format is in [providers.md](providers.md);
-  adding one, or a kind or a holder, is in [adding.md](adding.md).
-- **Holders** are files that read the records of whatever uses resources, one for each place
-  such records are kept.
-- **The general holder** declares the holdings that apply to every resource.
-- **The core** gathers every holding, decides, and is the only part that removes. It keeps
-  the log, the last scan and a lock. How the parts fit is in
-  [architecture.md](architecture.md).
+- **Providers** find resources of their kinds, one provider for each source. A provider's
+  format is in [providers.md](providers.md); adding one, or a kind, a check or a holder, is
+  in [adding.md](adding.md).
+- **Checks** find holdings: some on every resource, some on the kinds that choose them.
+- **Holders** are what sparekit knows of one program: how to tell its processes, where it
+  makes things, and how to read its records if it keeps any.
+- **The core** asks the checks, decides, and is the only part that acts. It keeps the log,
+  the last scan and a lock. How the parts fit is in [architecture.md](architecture.md).
 - **The desktop app** runs the core, the scheduled scans and the MCP server agents connect
   to. Its window *is* the live page (`page.html`), so there is one interface.
 
@@ -38,7 +36,7 @@ to this user only:
 | `log.jsonl` | every removal, stop, restore and change of the rules; what `restore` reads |
 | `lock` | one removal at a time |
 | `saved/<id>-<time>/` | the ignored files copied out of removed worktrees |
-| `claims/` | claims: where other tools say which folders they use |
+| `claims/` | claims: records in sparekit's own format, where programs it has no holder for say which folders they use |
 | `settings.json` | the user's rules |
 | `page.json` | the address of the app's page, when the app runs |
 
@@ -50,7 +48,7 @@ Other systems are in [systems.md](systems.md), [linux.md](linux.md) and
 The motto, and it comes before every other rule: the user sees what sparekit searched, what
 it would delete, and what that costs, before anything is deleted.
 
-- **Every scan lists its sources**: the folders walked, the agents' folders, the holders'
+- **Every scan lists its sources**: the folders walked, the agents' folders, the programs'
   records read (and whether they could be read), the process check, and the rules of recent
   use.
 - **Every worktree carries its parts**: allocated bytes per build folder (`node_modules`,
@@ -81,8 +79,8 @@ it would delete, and what that costs, before anything is deleted.
    open can't move the approval to something else.
 3. **Use the owner's own tool to remove.** `git worktree remove` without `--force`, so git
    refuses anything it would lose. For other kinds: the Trash, or the vendor's command
-   (`xcrun simctl`). On a machine with no trash, sparekit's own holding folder stands in
-   for it ([below](#a-machine-with-no-trash)).
+   (`xcrun simctl`). On a machine with no trash, sparekit's own trash stands in for
+   it ([below](#a-machine-with-no-trash)).
 4. **Skip what has a holding: in use, dirty or locked.** Report it and say why. One
    exception, approved by the owner on 2026-12-15: uncommitted changes, or an open session
    that has been quiet for 7 days, keep a worktree but not the git-ignored build folders
@@ -121,7 +119,7 @@ it would delete, and what that costs, before anything is deleted.
    one: a process can call itself anything, so only its program's name is taken from `ps`.
    An agent session is stopped only when it is quiet, and only by a person in the app or on
    the page ([the kind `proc-session`](#stopping-a-quiet-session-of-the-claude-app)).
-10. **A record that couldn't be read is not an empty record.** When a holder's records of
+10. **A record that couldn't be read is not an empty record.** When a program's records of
    sessions are on the machine and can't be read (broken, or a version sparekit doesn't
    know), one of its sessions may be using any worktree, so none is offered until they read
    again. A machine without that program has no records, and nothing is kept on their
@@ -144,15 +142,19 @@ restore and nothing to explain: a worktree with uncommitted changes or a process
 kept, records that couldn't be read are an unknown holding, and nothing is removed without
 its line in the log.
 
-## Resource providers and their kinds
+## Providers and their kinds
 
 Each kind has one action from the core's closed list (show, trash, vendor, stop, worktree);
-the action allows its methods. Each kind chooses general checks, which the core runs, and
-may have checks of its own, which its provider runs
-([model.md](model.md#4-check)). Every kind also gets, without saying so, the
-general holder's holdings and those of every holder that names its resources.
+the action allows its methods. Each kind chooses its checks, with their parameters
+([model.md](model.md#2-kind)). A check only one kind needs may live with its provider; it
+is still a check, and the core asks it like any other ([model.md](model.md#4-check)). Every
+kind also gets, without saying so, the [checks that apply to every
+resource](#checks-that-apply-to-every-resource).
 
-The two general checks kinds choose today:
+In the tables below, "Found by" says which check: a check in the provider, a check the kind
+chooses, or a check on every resource.
+
+The two checks many kinds choose today:
 
 - **Recent use**: a set of paths, and a number of days from the settings. A date that can't
   be told is an unknown holding.
@@ -176,16 +178,16 @@ counted in every place that has them), what removing frees at least ("Measuring"
 branch, and whether it is merged (`git rev-list --count <default>..HEAD` is 0; squash merges
 are caught with `git cherry`).
 
-| Holding | Type | Checked by |
+| Holding | Type | Found by |
 |---|---|---|
-| uncommitted changes (`git status --porcelain` is not empty) | value | the provider |
-| ignored files that aren't build output, over `save_limit_mb` (100 MB) together | value | the provider |
-| a finished package in one of its build folders (see `build-dir`) | value | the provider |
-| git can't list its ignored files, or a build folder in it can't be read | unknown | the provider |
-| locked (`git worktree list` says `locked`) | review | the provider |
-| a process inside | use | the core (general check) |
-| recent use, when no holder's records cover it: touched within `recent_days` (7) | use | the core (general check) |
-| an open conversation, a running session or a lease that names it | use | the holders and the general holder |
+| uncommitted changes (`git status --porcelain` is not empty) | value | a check in the provider |
+| ignored files that aren't build output, over `save_limit_mb` (100 MB) together | value | a check in the provider |
+| a finished package in one of its build folders (see `build-dir`) | value | a check in the provider |
+| git can't list its ignored files, or a build folder in it can't be read | unknown | a check in the provider |
+| locked (`git worktree list` says `locked`) | review | a check in the provider |
+| a process inside | use | a chosen check |
+| recent use, when no program's records cover it: touched within `recent_days` (7) | use | a chosen check |
+| an open conversation, a running session or a lease that names it | use | every resource: programs' records |
 
 "Touched" for recent use is the newest of the worktree's folder, its index, its HEAD and its
 HEAD reflog. A worktree a session holds counts its quiet days from git's reflog, not from the
@@ -206,14 +208,14 @@ gigabytes of `target` and `node_modules`. Those can go without it, and `restore`
 back from the Trash. Every holding below is checked at the scan and again right before the
 removal:
 
-| Holding | Type | Checked by |
+| Holding | Type | Found by |
 |---|---|---|
-| it isn't plainly build output: not a known build name, git doesn't ignore it, git tracks something in it, it is a symlink, or a git repo sits anywhere inside it | value | the provider |
-| what that needs can't be read | unknown | the provider |
-| a finished package, or a file a build doesn't make, in it | value | the provider |
-| the worktree is locked in git | review | the provider |
-| a process inside the worktree, or an agent session running in it | use | the core (general check) and the holders |
-| recent use: someone worked there within `worktree_build_days` (7) | use | the core (general check) |
+| it isn't plainly build output: not a known build name, git doesn't ignore it, git tracks something in it, it is a symlink, or a git repo sits anywhere inside it | value | a check in the provider |
+| what that needs can't be read | unknown | a check in the provider |
+| a finished package, or a file a build doesn't make, in it | value | a check in the provider |
+| the worktree is locked in git | review | a check in the provider |
+| a process inside the worktree, or an agent session running in it | use | a chosen check, and every resource: programs' records |
+| recent use: someone worked there within `worktree_build_days` (7) | use | a chosen check |
 
 - **The one repo allowed inside** (approved by the owner on 2026-12-15) is a Swift package
   its package manager downloaded: in a `checkouts` folder, with a remote, no changed or
@@ -224,7 +226,7 @@ removal:
   folder's own upper levels, and the last activity of the session that holds it. If one of
   them can't be told, the folder is kept. The date of the index isn't proof of work: an app
   running `git status` rewrites it (on the test Mac, in 11 idle worktrees on the same day).
-  It still counts, as in recent use of a worktree, for a worktree no holder's records cover.
+  It still counts, as in recent use of a worktree, for a worktree no program's records cover.
   No flag and no agent tool lowers the 7 days; only the user's own settings file does, and
   the scan then says so.
 - **Not holdings here**: uncommitted changes and an open, quiet session (safety rule 4).
@@ -265,7 +267,8 @@ repos that name versions.
   take them along, so moving them out is left to the person.
 - **Nothing is offered when removing it frees nothing**, or under 5% of its size and less
   than the size floor: the rest is shared with files that stay. Nor when it is on another
-  disk than the Trash, where it couldn't be moved.
+  disk than the Trash, where it couldn't be moved. Both are review holdings, found by checks
+  on every resource ([below](#checks-that-apply-to-every-resource)).
 - **Package caches are only shown**: each tool's own clean command knows what is in use, and
   sparekit can't.
 
@@ -322,7 +325,7 @@ Five kinds. These are the largest resources that general cleaners only flag.
 
 | Kind | Action | Kept when (holdings) |
 |---|---|---|
-| `ai-model`: a model in the Hugging Face hub, LM Studio or Whisper's folder | trash | use: a file of it open (general holder), or a file in it read or written within `model_idle_days` (30). A model in LM Studio's folder is only shown: nothing there tells a download from a model the user converted or trained |
+| `ai-model`: a model in the Hugging Face hub, LM Studio or Whisper's folder | trash | use: a file of it open (a check on every resource), or a file in it read or written within `model_idle_days` (30). A model in LM Studio's folder is only shown: nothing there tells a download from a model the user converted or trained |
 | `ai-data`: what holders say their programs keep (the conversations and data of Claude Code, the Claude app, Codex, Gemini, Cursor and AnythingLLM), and Ollama's models | show | always |
 
 - **Hugging Face's shared files.** Newer versions keep big files once, in `hub/blobs`, and
@@ -338,13 +341,13 @@ One kind, `agent-temp`, action trash. Claude Code gives every session a scratch 
 the folder its holder names (`claude-<uid>` under the system's temp folder), and nothing
 clears them until a reboot. Each session's folder is one resource.
 
-| Holding | Type | Checked by |
+| Holding | Type | Found by |
 |---|---|---|
-| its session is running, or is open in the Claude app even with no process, when the folder's name is the session's id | use | the holders and the general holder |
-| a record of sessions can't be read | unknown | the holders |
-| a process inside, or a file in it open | use | the core |
-| a change anywhere in it within `recent_days` (7); every file is looked at | use | the core (general check) |
-| a file in it can't be read for its date | unknown | the core |
+| its session is running, or is open in the Claude app even with no process, when the folder's name is the session's id | use | every resource: programs' records |
+| a record of sessions can't be read | unknown | every resource: programs' records |
+| a process inside, or a file in it open | use | a chosen check; every resource: open files |
+| a change anywhere in it within `recent_days` (7); every file is looked at | use | a chosen check |
+| a file in it can't be read for its date | unknown | a chosen check |
 
 Most of the space is in folders named by a number sparekit can't tie to a session. Those go
 by the last change alone, and the resource says so. What a scratch folder holds may be the
@@ -386,8 +389,9 @@ second and 0.5% of the time that passed; 10% for an emulator).
   and end by themselves.
 - **An unknown program is never listed**: an orphan can also be someone's own server,
   started on purpose.
-- **An agent's shell left behind is recognized only for Claude Code**, from its holder's
-  shell snapshots. The others' look like any other `zsh -c`, so they aren't offered.
+- **An agent's shell left behind is recognized only for Claude Code**, from its shell
+  snapshots, which its holder reads. The others' look like any other `zsh -c`, so they
+  aren't offered.
 - **Stopping** sends SIGTERM to the process, waits, and then to what is left of the ones it
   had started. One that ignores it is reported as still running. Simulators go with
   `simctl shutdown`. `sparekit stop` and the MCP's `stop` ask the user the way `remove`
@@ -428,32 +432,28 @@ Other agents' sessions are shown and no more. Codex and Antigravity serve all th
 conversations from one process, and neither they nor the command-line agents keep a record
 sparekit can read of when a session last worked.
 
-## The general holder
+## Checks that apply to every resource
 
-Its holdings apply to every resource, and no kind can refuse them
-([model.md](model.md#4-check)). A change to it needs the owner's word, and a
-test fails when it changes.
+These checks apply to every resource, and no kind can refuse them
+([model.md](model.md#4-check)). Removing or weakening one needs the owner's word
+([model.md](model.md#8-rules)), and a test fails when one changes.
 
 - **A file open in it** (use): one look at the machine's open files per scan, a fresh one per
   recheck (safety rule 11).
 - **On the user's `keep` list** (use): places, not spelling (safety rule 12). Nothing in
   `keep` is offered, whatever else says.
-- **Named by a claim** (use). A tool sparekit doesn't know (a private agent, a nightly
-  script, a company's own tool) writes a small file into `claims/` and takes it away when it
-  is done:
+- **What programs' records say** (use, or unknown): see below.
+- **Whether the action can be done here** (review): a resource on another disk than the
+  Trash, where it couldn't be moved, or a method this system can't carry out
+  ([systems.md](systems.md)).
+- **Whether it frees enough** (review): removing it frees nothing, or under 5% of its size
+  and less than the size floor.
 
-  ```json
-  { "v": 1, "by": "my-agent", "paths": ["/abs/path/to/folder"], "until": 1767000000 }
-  ```
+### What programs' records say
 
-  A claim can only keep: nothing in the file can say a folder is free, so nobody has to be
-  trusted to write one. Everything at, under or holding a claimed path stays. A claim file
-  that can't be read may name anything, so while one is there nothing with a place on disk
-  is offered. `until` (unix seconds) is optional: without it a claim holds until its file is
-  removed, and one whose time has passed is ignored.
-
-**What a state shared by every holder means** is the general holder's, so no holder can
-leave it out:
+Each holder reads its program's records into states ("a session idle since 26 hours,
+working in folder X"). This check reads every holder's states and says what each state
+holds, once for every program, so no holder can leave one out:
 
 - an open conversation, thread or chat holds the folder it works in, however old it is;
 - a running session holds itself and what it was asked to run; a process that started more
@@ -466,12 +466,28 @@ leave it out:
   that worked last says how quiet the worktree is, for its build folders too, and one whose
   time can't be read counts as the last.
 
+**Claims** are records in sparekit's own format, for a program sparekit has no holder for
+(a private agent, a nightly script, a company's own tool). It writes a small file into
+`claims/` and takes it away when it is done:
+
+```json
+{ "v": 1, "by": "my-agent", "paths": ["/abs/path/to/folder"], "until": 1767000000 }
+```
+
+A claim can only keep: nothing in the file can say a folder is free, so nobody has to be
+trusted to write one. Everything at, under or holding a claimed path stays. A claim file
+that can't be read may name anything, so while one is there nothing with a place on disk
+is offered. `until` (unix seconds) is optional: without it a claim holds until its file is
+removed, and one whose time has passed is ignored.
+
 ## Holders and their records
 
-A holder reads one place's records, reports states and names what they hold; it decides
-nothing ([model.md](model.md#6-holder)). Each is a file in `holders/`. Each also says where
-its program keeps what it makes, so providers can find those resources and say whose they
-are. The records below are private data of other programs, not published interfaces:
+A holder is what sparekit knows of one program: how to tell its processes, where it makes
+what it makes, and, if it keeps records of what it uses, how to read them. It finds no
+holding: it reads records into states, and the [check on programs'
+records](#what-programs-records-say) says what each state holds
+([model.md](model.md#6-holder)). Each is a file in `holders/`. Where a program makes things
+lets providers find those resources and say whose they are. The records below are private data of other programs, not published interfaces:
 sparekit reads each only in the form it was written against, and any other form is records
 that couldn't be read.
 
@@ -490,12 +506,12 @@ that couldn't be read.
 
 ### The Claude app
 
-A holder of its own, because its records are in another place and format.
+Another program than Claude Code, so a holder of its own.
 
 - **Its registry** of the worktrees it made, `~/Library/Application Support/Claude/git-worktrees.json`,
   read only at schema version 2. Each entry has `leasedBy: local_<session id>`. The
   session's own file, `claude-code-sessions/*/*/local_<id>.json`, says `isArchived`.
-- **States it reports**: a worktree held by a session, and a session open in the app. A
+- **States it reads**: a worktree leased by a session, and a session open in the app. A
   worktree leased by a session that isn't archived is held, however old it is. One whose
   session is archived is judged by the other holdings, recent use among them. On the test
   Mac, 17 of 23 leased worktrees had not been touched for more than 7 days: recent use alone
@@ -553,8 +569,10 @@ Called Grok Build since 2026-11-30.
 | Cursor | `cursor-agent` only | yes | no |
 | Gemini CLI, Aider, opencode, Amp, Copilot CLI | yes, by program | recent use | no |
 
-Programs with no records sparekit reads (Gemini CLI, Windsurf, a terminal) have no holder:
-they keep a folder only while they have a process in it, through the general check.
+Programs with no records sparekit reads (Gemini CLI, Windsurf, a terminal) keep a folder
+only while they have a process in it, through the check for a process inside. Those
+sparekit must tell by their processes (the last row) still have a holder, with no records
+to read.
 
 ### Who works in a folder
 
@@ -572,30 +590,37 @@ whoever's it is.
 
 ### Where knowing a program frees something
 
-A holder only adds. In two places a rule that uses what holders report lets something go
-that otherwise would stay, and each is the general holder's rule, not a holder's:
+A holder finds no holding, so it can't take one away. In two places a rule that uses the
+states holders read lets something go that otherwise would stay, and each is a check's rule,
+not a holder's:
 
 1. a worktree a session holds counts its quiet days from git's reflog, not from the dates of
    its files;
 2. a shell that an agent started and left is a process that can be asked to end.
 
-Another needs the owner's word, like any change that offers more for removal.
+Another needs the owner's word, like any change that offers more for removal
+([model.md](model.md#8-rules)).
 
 ## The core
 
-The core gathers every holding of a resource, treats what couldn't be read as an unknown
-holding, and gives one of the four answers ([model.md](model.md#5-holding)): use and value
-over unknown, unknown over review, so an answer never understates. It holds the closed list
-of actions and the closed list of methods: `none`, `trash`, `simctl-delete`,
-`simctl-runtime-delete`, `rustup-uninstall`, `terminate`, `simctl-shutdown`, `worktree`. A
-report that names another method isn't read. Adding to either list needs the owner's word.
+The core asks every check that applies to a resource, counts a check that didn't answer as
+an unknown holding, and gives one of the four answers ([model.md](model.md#5-holding)): use
+and value over unknown, unknown over review, so an answer never understates
+([model.md](model.md#7-core)). It holds the closed list of actions, the closed list of
+methods (`none`, `trash`, `simctl-delete`, `simctl-runtime-delete`, `rustup-uninstall`,
+`terminate`, `simctl-shutdown`, `worktree`) and the closed list of kinds a policy may name.
+A report that names another method isn't read. Adding to any list needs the owner's word.
+
+An approval is a person's yes to exactly what they were shown, or a policy installed
+beforehand ([policy.md](policy.md)). A policy only narrows, and never acts on a kind that is
+off.
 
 ### Removal
 
 1. The ids come from the last scan (safety rule 1). The core takes the lock.
 2. It finds each resource again through its provider: the same key, the same fingerprint,
-   every holding gathered again, and the token the person approved matched against what is
-   there now (safety rule 2).
+   every check asked again, and the approval (the token the person approved, or the policy) matched
+   against what is there now (safety rule 2).
 3. It writes the intent to the log and syncs it (safety rule 6).
 4. It carries out the kind's method, one resource at a time.
 5. It writes the result, the receipt and what was freed, as measured.
@@ -674,9 +699,9 @@ path, it refuses.
 ### A machine with no trash
 
 Approved by the owner on 2026-12-19: where the system has no trash folder, what would go to
-the Trash goes to a folder of sparekit's own, `held`, and is deleted after `hold_days` (30).
-It is the one place sparekit deletes for good something that was the user's. Every rule of
-it is in [systems.md](systems.md#a-machine-with-no-trash).
+the Trash goes to sparekit's own trash, the folder `held`, and is deleted after `hold_days`
+(30). It is the one place sparekit deletes for good something that was the user's. Every
+rule of it is in [systems.md](systems.md#a-machine-with-no-trash).
 
 ### Scanning
 
@@ -701,7 +726,7 @@ developer can change it. `settings.json` in the state folder holds what they cha
 
 | Key | Default | What it sets |
 |---|---|---|
-| `recent_days` | 7 | how long a worktree no holder's records cover, or a scratch folder, is kept after its last change |
+| `recent_days` | 7 | how long a worktree no program's records cover, or a scratch folder, is kept after its last change |
 | `device_days` | 7 | how long a simulator, its runtime or an emulator is kept after its last use |
 | `tool_days` | 7 | the same for DerivedData, device support and versions of tools |
 | `worktree_build_days` | 7 | how long a kept worktree must be quiet before its build folders are offered |

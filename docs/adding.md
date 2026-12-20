@@ -1,130 +1,108 @@
-# Adding a kind, a provider, a check or a holder
+# Adding, taking out, keeping and testing a module
 
 *English · [עברית](he/adding.md)*
 
-Step by step, with a whole example of each. What each part is, is in [model.md](model.md);
-how they fit, in [architecture.md](architecture.md); every field, in
-[providers.md](providers.md); the safety rules, in
-[design.md](design.md#safety-rules--every-module-keeps-them).
+A module is a kind, a provider, a check or a holder. For each: how to add it, take it out,
+keep it working and test it, with a short whole example. This page follows
+[model.md](model.md#9-modules-adding-taking-out-keeping-testing). How the parts fit is in
+[architecture.md](architecture.md); every field, in [providers.md](providers.md); the
+safety rules, in [design.md](design.md#safety-rules--every-module-keeps-them).
+
+The examples are illustrations in the model's formats, not code that exists. Where the code
+doesn't match them yet is in [model.md](model.md#where-the-code-doesnt-match-yet).
 
 ## Which one you need
 
 | You want sparekit to… | Add |
 |---|---|
-| find a new family of resources from a source a provider already asks (a folder under `~/.gradle`, another of Xcode's folders) | **a kind** in that provider |
-| find resources that only a new source says exist (a tool's own list, a command no provider runs) | **a provider**, with its kinds |
-| check something on resources of more than one kind | **a general check** |
-| read the records of an agent, an app or a tool that says what it uses | **a holder** |
+| find a new family of resources from a source a provider already reads | **a kind** in that provider |
+| find resources that only a new source says exist | **a provider**, with its kinds |
+| keep a resource for a reason no check looks at yet | **a check** |
+| tell a program's processes, or read its records | **a holder** |
 | keep a folder while your own tool works in it, with no code in sparekit | **a claim**: a file, see [providers.md](providers.md#a-claim) |
 
-None of them decides or removes: the core does. Each of them can only make sparekit keep
-more, except moving a kind from `show` to removing, which needs the owner's word.
+**Adding keeps more; taking away needs the owner** ([model.md](model.md#8-rules)). Adding a
+check, a holder or a kind that only shows needs no one's word. Removing or weakening a
+check, or letting a kind act, needs the owner's word. None of them decides or acts: the
+core does.
 
-## A kind in an existing provider
+## A kind
 
-The example: the Gradle daemon's folders, `~/.gradle/daemon/<version>`, one for each Gradle
-version that ran a daemon. They sit beside the Gradle distributions the caches provider
-already finds, so this is a new kind there, not a new provider.
+**Add:** a line in the provider of its source: its action, the checks it chooses, its
+words. A new kind only shows until the owner's word.
 
-### 1. The declaration
-
-In the provider's `kinds` (`caches.rs`):
+The example: the Gradle daemon's folders, `~/.gradle/daemon/<version>`. They sit beside the
+Gradle distributions the caches provider already finds, so this is a new kind there, not a
+new provider. In `caches.rs`:
 
 ```rust
 Kind {
     id: "gradle-daemon",
     name: "Gradle daemon folder",
-
-    // A new kind starts as show: listed, never offered.
-    action: Action::Show,
-
-    // General checks: chosen here, run by the core.
-    general: &[
+    action: Action::Show,                 // only shows, until the owner's word
+    checks: &[
         Check::Recent { days: Rule::ToolDays, paths: &["."] },
-        Check::ProcessInside,
+        Check::ProcessInside,             // a daemon running from it
     ],
-
-    // Its own check: is this version still asked for by a project's Gradle wrapper?
-    // The provider runs it, and answers it with facts it declares.
-    own: &["needed"],
-
-    loses: "gradle_daemon",          // the daemon's logs and registry for this version
-    comes_back: "cb_gradle_daemon",  // the next build with this version makes it again
+    loses: "gradle_daemon",               // the daemon's logs and registry for this version
+    comes_back: "cb_gradle_daemon",       // the next build with this version makes it again
 }
 ```
 
-Not in it, because it always applies: the general holder (a file open in it, "always
-keep", a claim) and every holder whose records name the folder.
+In the provider's `discover`: one resource for each folder under `daemon/`, keyed by its
+path, named by its version, with a source for the folder it read. Its `find` already finds
+a folder again by its path. The folder comes from `Config`, so tests point it at a temp
+dir.
 
-### 2. The provider's code
+**Words in ten languages:** in each `crates/sparekit-core/src/lang/*.json` (ar, de, en,
+es, fr, he, ja, pt, ru, zh): `kind_gradle-daemon` (one), `kinds_gradle-daemon` (the
+group), `f_gradle_daemon`, `f_cb_gradle_daemon`, and `s_` for a new source. The tests in
+`contract.rs` name every one missing, in every language.
 
-- **`discover`**: one resource for each folder under `daemon/`, keyed by its path, named
-  by its version, with a source for the folder it read.
-- **The own check**: whether a project's wrapper asks for that version. Each fact that
-  answers it goes in `answers` under `needed` (`version_used`, `version_unclear`), with its
-  English in `words`. "Couldn't tell" is a fact too: it holds, as unknown.
-- **`find`**: the same folder as it is now, for the look again; None when it is gone.
+**Let it act:** one line, `action: Action::Show` to `Action::Trash` (or `Vendor`, `Stop`),
+with the owner's word. That review is where its checks are judged enough: recent use above
+all. Its tests show its resources held by each of them.
 
-The folder comes from `Config`, so the provider's tests point it at a temp dir.
+**Take out:** the user turns it off with its switch on the page, or its id in `skip_kinds`
+([providers.md](providers.md#turning-a-kind-off-skip_kinds)). In code, delete its line;
+the tests say what still names it.
 
-### 3. Words in ten languages
+**Keep working:** its words exist in all ten languages, and every check it chooses exists.
+The core's tests fail on either.
 
-In each `crates/sparekit-core/src/lang/*.json` (ar, de, en, es, fr, he, ja, pt, ru, zh):
-`kind_gradle-daemon` (one), `kinds_gradle-daemon` (the group), `f_` and the code of every
-fact it adds (`f_gradle_daemon`, `f_cb_gradle_daemon`, those of its own check), and `s_`
-for a new source. The tests in `contract.rs` name every one missing, in every language.
+**Test:** in its provider's tests, in a temp dir they made: a daemon folder is found, and
+one used today is held. Add a daemon folder to the made-up machine in `tests/providers.rs`,
+and `gradle-daemon` to the kinds that must be found there.
 
-### 4. Tests
+## A provider
 
-- In the provider, in a temp dir: what it finds, and what its own check holds.
-- In `tests/providers.rs`, the made-up machine every provider runs on together: put a
-  daemon folder there, and add `gradle-daemon` to the kinds that must be found.
+**Add:** only for a new source: its kinds, its words, `discover` and `find`. A kind found
+from a source a provider already reads is a new kind there, not a new provider.
 
-## A provider for a new source
-
-The example: conda's environments. Only conda's own list says where they are, and no
-provider reads it, so this is a new provider. Each environment is a folder; its action
-will be `trash`.
-
-### 1. The file
-
-`crates/sparekit-core/src/conda.rs`:
+The example: conda's environments. Only conda's own list, `~/.conda/environments.txt`,
+says where they are, and no provider reads it. `crates/sparekit-core/src/conda.rs`:
 
 ```rust
-//! Conda's environments: each a folder conda made, listed in `~/.conda/environments.txt`.
-//! It removes nothing and decides nothing.
-
-use crate::model::{Fact, Method, Resource, Source};
-use crate::provider::{Action, Check, Found, Kind, Look, Provider, Rule};
-use crate::util::id_for;
-use std::path::Path;
-
-pub const KIND: &str = "conda-env";
+//! Conda's environments, from conda's own list. It finds; it decides and acts on nothing.
 
 pub const PROVIDER: Provider = Provider {
     id: "conda",
     kinds: &[Kind {
-        id: KIND,
+        id: "conda-env",
         name: "conda environment",
-        action: Action::Show, // the owner moves it to Trash
-        general: &[
+        action: Action::Show,
+        checks: &[
             Check::Recent { days: Rule::ToolDays, paths: &["conda-meta"] },
             Check::ProcessInside,
         ],
-        own: &["needed"],
         loses: "conda_env",
         comes_back: "cb_conda_env",
     }],
-    // For each own check, every fact that may answer it.
-    answers: &[("needed", &["conda_base"])],
-    // Its facts in English. `{name}` is the fact's value of that name.
     words: &[
         ("conda_env", "the packages installed in this environment"),
         ("cb_conda_env", "`conda env create` from its environment file, if you kept one (a download)"),
-        ("conda_base", "conda's base environment: conda itself runs from it"),
     ],
     needs: &[],
-    on: |cfg| cfg.caches,
     discover,
     find: |_, old| one(Path::new(&old.key)),
 };
@@ -136,128 +114,122 @@ fn discover(look: &mut Look) -> Found {
         Err(e) => {
             // Not there: conda isn't used here. There and unreadable: said, and nothing found.
             let state = if e.kind() == std::io::ErrorKind::NotFound { "not on this machine" } else { "couldn't be read" };
-            look.sources.push(Source::new("conda", KIND, "s_conda", &[], format!("conda's list: {state}")));
+            look.sources.push(Source::new("conda", "conda-env", "s_conda", &[], format!("conda's list: {state}")));
             return vec![];
         }
     };
-    look.sources.push(Source::new("conda", KIND, "s_conda", &[], "conda's list: read".into()));
-    text.lines()
-        .filter_map(|l| one(Path::new(l.trim())))
-        .map(|it| { let dir = it.path.clone(); (it, dir) })
-        .collect()
+    look.sources.push(Source::new("conda", "conda-env", "s_conda", &[], "conda's list: read".into()));
+    text.lines().filter_map(|l| one(Path::new(l.trim()))).map(|r| { let d = r.path.clone(); (r, d) }).collect()
 }
 
-/// One environment as it is now; None when it is gone.
+/// One environment as it is now, by its key; None when it is gone.
 fn one(dir: &Path) -> Option<Resource> {
     let m = std::fs::metadata(dir.join("conda-meta")).ok()?;
     let key = dir.to_string_lossy().into_owned();
     Some(Resource {
-        id: id_for(Path::new(&format!("{KIND}:{key}"))),
-        kind: KIND.into(),
+        id: id_for(Path::new(&format!("conda-env:{key}"))),
+        kind: "conda-env".into(),
         name: dir.file_name()?.to_string_lossy().into_owned(),
-        key,
         fingerprint: format!("{:?}", m.modified().ok()),
         path: Some(dir.to_path_buf()),
         method: Method::Trash,
-        // Its own check: a holding of type value when it is the base environment.
-        holdings: needed(dir).into_iter().collect(),
-        facts: vec![Fact::new("conda_env", &[]), Fact::new("cb_conda_env", &[])],
+        key,
         ..Default::default()
     })
 }
-
-fn needed(dir: &Path) -> Option<Fact> {
-    dir.join("condabin").is_dir().then(|| Fact::new("conda_base", &[]))
-}
 ```
 
-What each part says is in [providers.md](providers.md#a-provider). `conda_list` is a new
-field of `Config`, so the tests point it at a temp dir.
+Register it: `mod conda;` in `lib.rs`, and a line in `provider::ALL` in `provider.rs`.
+Order matters only for a provider that `needs` another. `conda_list` is a new field of
+`Config`, so tests point it at a temp dir. Words as for a kind: `kind_conda-env`,
+`kinds_conda-env`, `f_conda_env`, `f_cb_conda_env` and `s_conda` in the ten languages.
 
-### 2. Register it
+**Take out:** delete its file, its line in `provider::ALL` and its kinds.
 
-- `lib.rs`: `mod conda;`
-- `provider.rs`: a line in `ALL`. Order matters only for a provider that `needs` another.
+**Keep working:** a source that changes finds nothing until the provider is fixed, and the
+scan says the source couldn't be read. It never guesses.
 
-### 3. Words and tests
+**Test:** real files in a temp dir: a list and two environments are found; a missing list
+finds nothing and says so; `find` gives None for an environment that is gone. Never a real
+worktree. Add an environment and its list to the made-up machine in `tests/providers.rs`.
 
-As for a kind: `kind_conda-env`, `kinds_conda-env`, `f_conda_env`, `f_cb_conda_env`,
-`f_conda_base` and `s_conda` in the ten languages; its own tests in a temp dir; an
-environment and its list on the made-up machine in `tests/providers.rs`.
+## A check
 
-## A general check
+**Add:** free, since it only keeps more. It is written once, wherever many kinds need it.
 
-When a check is needed by more than one kind, it is written once, in the core. The example:
-a git repository of its own inside a folder (another project's work), which build folders
-and worktrees' build folders both check today in their own code (`nested_repo`).
+The example: a git repository of its own inside a folder (another project's work). Build
+folders and worktrees' build folders both need it.
 
-1. **The check**, in the core's `Check`, with its parameters: `Check::RepoInside`.
-2. **Its implementation**, once, in the core: it looks for a `.git` under the resource's
-   folder, and gives `nested_repo` when it finds one (a holding of type value) and a fact of
-   its own when it can't read the folder (unknown).
-3. **Its facts and their words**, the core's: English beside the check, `f_` and each code
-   in the ten languages, and `ev_q_` and the check's id if it is new.
-4. **Its tests**, once, in the core: found, not found, can't be read.
-5. **The kinds that need it** list it in `general`, and their providers drop their own
-   code for it and its facts from their `answers`. Each kind's checks then stay what they
-   were, or grow; a test of each provider shows it.
+```rust
+/// A `.git` under the resource's folder: another project's work. Applies to the kinds that
+/// choose it.
+Check::RepoInside
+```
 
-Adding a general check only adds holdings. Changing or removing one changes every kind that
-chose it, and needs the owner's word.
+- **The holdings it can find:** `nested_repo`, of type value; and "couldn't look" when the
+  folder can't be read, which is `unknown`.
+- **Its implementation**, once: walk the folder for a `.git`; any error says "couldn't
+  look", never "none found".
+- **Its words:** `f_nested_repo` in the ten languages, and `ev_q_` with its id.
+- **The kinds that need it** add `Check::RepoInside` to their `checks`. Their checks stay
+  what they were, or grow.
+
+A check only one kind needs may live with its provider; it is still a check, and the core
+asks it as any other. When a second kind needs it, it moves out and is written once. A
+check that applies to every resource is added the same way, and no kind can refuse it.
+
+**Take out:** only with the owner's word. Removing or weakening a check lets more go,
+for every kind that chose it.
+
+**Keep working:** every failure says "couldn't look". A check that wasn't asked, was cut
+off or is turned off is `unknown` too.
+
+**Test:** once, beside it: it finds the holding (a folder with a `.git` inside), finds
+none where there is none, and a failure (a folder that can't be read) is `unknown`.
 
 ## A holder
 
-### 1. The file
+**Add:** one file for the program, in `crates/sparekit-core/src/holders/`, and a line in
+`holders::ALL` (`holders/mod.rs`).
 
-One file in `crates/sparekit-core/src/holders/`. A holder sparekit knows only by the
-programs it runs as is a few lines, in `holders/others.rs`:
+A program sparekit knows only by its processes is a few lines, in `holders/others.rs`:
 
 ```rust
 pub const MYAGENT: Holder = Holder {
-    id: "myagent",
-    name: "My Agent",
-    programs: &["myagent"],
-    packages: &["@example/myagent"],
+    id: "myagent", name: "My Agent",
+    programs: &["myagent"], packages: &["@example/myagent"],
     ..Holder::NONE
 };
 ```
 
-That tells its processes apart. It holds nothing by itself: what holds is what the general
-holder and the kinds see.
-
-A holder whose program keeps records says where, and how to read them. The example: My
-Agent keeps one file for each conversation in `~/.myagent/threads/`, with the folder it
-works in.
+What it holds is then found by checks that read the system. A program that keeps records
+says where, and how to read them. The example: My Agent keeps one file for each
+conversation in `~/.myagent/threads/`, with the folder it works in.
 
 ```rust
 pub const MYAGENT: Holder = Holder {
-    id: "myagent",
-    name: "My Agent",
-    programs: &["myagent"],
-    packages: &["@example/myagent"],
-
-    // Where it keeps what it makes. Not a holding.
+    id: "myagent", name: "My Agent",
+    programs: &["myagent"], packages: &["@example/myagent"],
     makes: Makes {
         worktrees: Some(".myagent/worktrees"),
         scratch: None,
         data: &[("My Agent", ".myagent/threads", "chats")],
     },
-
-    // Its records, and how to read them.
     records: &[Records { place: ".myagent/threads", read: read_threads }],
-
     child: None,
     ..Holder::NONE
 };
 
 /// One conversation for each file: `{ "cwd": "/abs/path", "archived": false }`.
-/// States only: that an open conversation holds its folder is the general holder's rule.
-fn read_threads(dir: &Path) -> Read<Vec<State>> {
+/// States only: what an open conversation holds is said by the check, not here.
+fn read_threads(dir: &Path, running: bool) -> Read<Vec<State>> {
     let rd = match std::fs::read_dir(dir) {
         Ok(rd) => rd,
-        // No folder: it doesn't run on this machine.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Read::Absent,
-        // There and can't be opened: unknown on everything it could name.
+        // Not there, and none runs: it doesn't run on this machine.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !running => return Read::Absent,
+        // Not there while one runs: it may keep them elsewhere.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Read::Unreadable { place: dir.into(), how: "elsewhere" },
+        // There and can't be opened.
         Err(_) => return Read::Unreadable { place: dir.into(), how: "closed" },
     };
     let mut states = Vec::new();
@@ -277,23 +249,18 @@ fn read_threads(dir: &Path) -> Read<Vec<State>> {
 }
 ```
 
-The reader is given its folder, under the home folder, so its tests point it at a temp
-dir. What it doesn't do: decide, give a state its meaning, take a holding away, or choose
-resources ([model.md](model.md#11-an-example-a-holder)).
+A holder finds no holding, decides nothing and chooses no resources
+([model.md](model.md#11-an-example-a-holder)). It needs no words: texts take its `name`.
 
-### 2. Register it
+**Take out:** delete its file and its line; its records stop being read.
 
-A line in `holders::ALL` (`holders/mod.rs`). No text in any language names a holder: the
-texts take its `name`.
+**Keep working:** a changed record format reads as `unknown` (`broken` or `version`) until
+the holder follows it, never as an empty list.
 
-### 3. Tests
-
-Every holder with records passes
+**Test:** fixture records in a temp dir, for each of: read (an open conversation is
+reported, an archived one isn't), broken, absent, and elsewhere (not there while the
+program runs). Every holder with records passes
 `a_list_that_is_not_there_is_absent_and_one_that_is_broken_is_unreadable`: add it there.
-Then its own tests, in a temp dir: an open conversation is reported, an archived one isn't.
-
-A new holder whose holdings would let something be stopped or removed that wasn't before
-needs the owner's word, as the general holder does.
 
 ## Run
 
@@ -304,34 +271,23 @@ cargo clippy --workspace --all-targets
 
 and a real `sparekit scan` on your machine: never `remove`.
 
-## From show to removing
+## What the core's tests hold for every module
 
-A new kind is listed and never offered. Moving it is one line in its declaration,
-`action: Action::Show` to `Action::Trash` (or `Vendor`, `Stop`), reviewed by the owner.
-That review is where its checks are judged enough: recent use above all, and what its own
-checks hold. Its tests show its resources held by each of them.
-
-## Taking one out
-
-- **One kind, by the user**: its id in `skip_kinds` in the settings, or its switch on the
-  page ([providers.md](providers.md#turning-a-kind-off-skip_kinds)).
-- **A whole part of the scan, by the user**: `skip` in the settings (`devices`, `caches`,
-  `ai`, `processes`), or `scan --no-devices`, `--no-caches`, `--no-ai`, `--no-processes`
-  for one run.
-- **In code**: delete its line from `provider::ALL`, `holders::ALL` or its provider's
-  `kinds`. The file stands by itself, and the tests say what still names it.
+Every kind's checks exist; every holding a module can find is declared and has words in
+every language; a check not answered is `unknown`; nothing acts without its line in the
+log.
 
 Nothing is loaded while sparekit runs: every kind, provider, check and holder is compiled
 in. Code from outside, in a program that deletes files, is a risk sparekit doesn't take.
-The one way in with no code is a claim.
+The one way in with no code is a claim, and a claim only keeps.
 
 ## Checklist
 
-| | Kind | Provider | General check | Holder |
+| | Kind | Provider | Check | Holder |
 |---|---|---|---|---|
-| Where | a `Kind` in its provider's `kinds` | `src/<name>.rs` | the core's `Check` | `src/holders/<name>.rs`, or a line in `others.rs` |
-| Registered | in `kinds` | `provider::ALL`, `mod` in `lib.rs` | listed in each kind's `general` | `holders::ALL` |
-| Words | `kind_`, `kinds_`, `f_`, `s_` in ten languages | the same, for each kind | `f_`, `ev_q_` in ten languages | none |
-| Tests | its provider's, and `tests/providers.rs` | its own, and `tests/providers.rs` | once, in the core | the records test, and its own |
-| Removes anything? | never: the core does; it starts as `show` | never: the core does; its kinds start as `show` | never | never |
-| Owner's word | to leave `show` | to leave `show` | to change or remove one | when it would let more go |
+| Add | a line in its provider's `kinds` | `src/<name>.rs`, `provider::ALL`, `mod` in `lib.rs` | once, where many kinds need it; listed in each kind's `checks`, or applying to every resource | `src/holders/<name>.rs` or a line in `others.rs`; `holders::ALL` |
+| Words | `kind_`, `kinds_`, `f_`, `s_` in ten languages | the same, for each kind | `f_` for each holding, `ev_q_` in ten languages | none |
+| Take out | the user's switch (`skip_kinds`); in code, delete the line | delete it and its kinds | the owner's word | delete it; its records stop being read |
+| Keep working | its words; the checks it chooses exist | a changed source finds nothing until fixed | every failure says "couldn't look" | a changed format reads as `unknown` |
+| Test | its provider's, in a temp dir; `tests/providers.rs` | real files in a temp dir; `tests/providers.rs` | finds the holding; a failure is `unknown` | read, broken, absent, elsewhere |
+| Owner's word | to let it act | to let its kinds act | to take out or weaken | none to read records; a `child` that lets more be stopped needs it |

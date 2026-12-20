@@ -8,6 +8,7 @@ every kind (the owner's word, 2026-12-19; `platform::ONLY_KINDS` is empty), from
 command line, through an agent, by a policy and in the app. Not on Linux: what only macOS
 has (Xcode, simulators, iPhone backups, the Claude app).
 
+The platform ([model.md](model.md#7-core)) is how sparekit looks and acts on each system.
 `platform/procfs.rs` reads a folder shaped like `/proc`, and has tests on a made-up one;
 `platform/linux.rs` points it at the real one and answers the rest. Shared with macOS in
 `platform/unix.rs`: `meta`, `symlink`, `private`, `only_mine`, `path_of`, `pid_alive`,
@@ -15,9 +16,9 @@ has (Xcode, simulators, iPhone backups, the Claude app).
 
 ## Who works inside a folder
 
-This answer decides safety: on it rest the general holder's "a file open in it" and the
-general check "a process runs from it". It is read from `/proc` directly: `lsof` is not
-installed by default (*seen*).
+This answer decides safety. Two checks rest on it ([model.md](model.md#4-check)): "a file
+open in it", which applies to every resource, and "a process runs from it", which the kinds
+choose. It is read from `/proc` directly: `lsof` is not installed by default (*seen*).
 
 - **For each process**: `/proc/<pid>/cwd` (its working folder), `exe` (its program),
   `fd/*` (each open file) and `maps` (each file mapped into memory). Files under `/usr/lib`,
@@ -123,10 +124,11 @@ note in `Trash/info/<name>.trashinfo` (its path, every byte but letters, digits 
 written as `%XX`, and when), so the file manager can put it back too. The note goes when
 `restore` moves the thing back. Tried in the tests; not yet in a file manager.
 
-- **A resource on another disk than the trash is kept** (`other_disk`). The volume's own
+- **A resource on another disk than the trash is kept.** The check of whether the action
+  can be done here finds a holding of type review on it (`other_disk`). The volume's own
   `<top>/.Trash-<uid>` isn't used yet.
 - **A machine with no trash folder** (a server, or a new desktop before anything was thrown
-  away) uses sparekit's holding folder:
+  away) uses sparekit's own trash:
   [systems.md](systems.md#a-machine-with-no-trash). Nothing is written beside it.
 
 ## Asking a person
@@ -162,9 +164,9 @@ A Linux server or a small board is the case `run-policy` was built for
 ([policy.md](policy.md)). There:
 
 - no dialog and no page: the command line and the policy only;
-- no trash: what a policy removes waits in the holding folder for `hold_days`, and is then
-  deleted. Only what is on the holding folder's disk can go there: a repo on another disk is
-  kept (`other_disk`);
+- no trash: what a policy removes waits in sparekit's own trash for `hold_days`, and is then
+  deleted. Only what is on that folder's disk can go there: a repo on another disk is kept
+  (`other_disk`, a holding of type review);
 - a slow disk: a first scan may take minutes. Measure before changing anything.
 
 ## What was tried
@@ -180,9 +182,9 @@ are macOS's only. A scan of two made-up repos and a pip cache gave, to the byte,
   `free` gives, in a tenth of a second.
 - Made-up repos and a pip cache in a folder of their own: the sizes are `du`'s to the byte,
   and the repo a process stood in was kept.
-- By a policy, of three old repos the build folder of the one nobody stood in went to the
-  holding folder, readable by its owner only; the one a process stood in stayed, and so did
-  the one a Docker container stood in through a mount. Git saw the repo as before;
+- By a policy, of three old repos the build folder of the one nobody stood in went to
+  sparekit's own trash, readable by its owner only; the one a process stood in stayed, and
+  so did the one a Docker container stood in through a mount. Git saw the repo as before;
   `restore` put the folder back to the byte. Removed again and made to look 31 days old, it
   was deleted by the next policy run, logged, and the disk got its 30 MB back.
 
@@ -191,7 +193,7 @@ branch and commit stayed, and it can be restored); a process working in a repo k
 repo's build folder; a dev server left behind by a closed terminal was kept while younger
 than the rule and stopped once older: it ended, its port was free, and the build folder it
 had kept was offered. A new Ubuntu has no trash folder until something is thrown away, so
-sparekit held what it removed itself.
+sparekit kept what it removed in its own trash.
 
 ## What macOS has and Linux doesn't yet
 
