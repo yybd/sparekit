@@ -48,6 +48,24 @@ good.**
   from a source a provider already asks is a new kind in that provider.
 - **Every provider has one format** (`Provider`: its kinds, the facts that answer each
   holding, its words, `discover` and `find`). How it finds is its own code.
+- **A kind is the unit the user turns on and off**, not a provider: a provider stays one
+  way of finding, and each kind it finds has a switch of its own.
+
+### Turning a kind off
+
+- **In the settings**, `skip_kinds` lists the kinds that are off, by their ids
+  (`"skip_kinds": ["ios-backup"]`). An id no kind has is an error in the settings, which
+  stops every removal until it is fixed, as any error in them does.
+- **A kind that is off is not listed, not offered and not acted on.** Its provider may
+  still find it in the same pass; the core drops it before the report. The report names
+  the kinds that are off, so nothing is hidden without the page saying so.
+- **Turning a kind off keeps more, and is saved at once. Turning one on offers more**, and
+  is saved only after the person says yes in a dialog of the system, as a rule that offers
+  more is. Either change is written to the log before the settings.
+- **A removal or a stop refuses a resource of a kind turned off since the scan.**
+- **On the page**, each kind's row under "how each kind is judged" has its switch.
+- `skip`, which turns off whole parts of the scan (`devices`, `caches`, `ai`,
+  `processes`), stays as it is.
 
 ## 2. Holding
 
@@ -185,6 +203,7 @@ checks, never kinds.
   `sessions` and `desktop`, which are Claude Code's and the Claude app's records. By the
   model these come from the holder and apply to whatever it names, as `chat` already does:
   it is asked once for each holder that has a list of conversations.
+- **There is no switch per kind yet**: only `skip`, for whole parts of the scan.
 - **There are no general checks yet.** Checks several kinds share, such as recent use,
   are written in each provider.
 - **The code says "blockers" and "facts"** where this model says holdings. The four types
