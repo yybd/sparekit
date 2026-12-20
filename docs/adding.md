@@ -285,32 +285,46 @@ program runs). Every holder with records passes
 ## Documenting a module
 
 Every module says what it is in one fixed form, **in its own code, beside its
-declaration**: a doc comment at the top of its file (a provider, a holder, a platform), or
-on its line (a kind, a check). No module has a page of its own in `docs/`: a page apart
-from the code falls behind it. The declaration's fields already say much (a kind's id,
-action, checks, what it loses and how it comes back), and the page shows them; the comment
+declaration**. No module has a page of its own in `docs/`: a page apart from the code
+falls behind it.
+
+**Document what the declaration can't say; never keep one fact in two places.** A kind's
+id, action, checks, and the words for what it loses and how it comes back are in its
+declaration, and the page shows them; a provider's kinds are in its `kinds`. The comment
 says the rest, under the same headings for every module of a sort. A heading with nothing
-to say says "none". Every comment ends with **Tested by**, naming its tests.
+to say says "none". Every comment ends with **Tested by**: the file and the name of each
+test, and the documentation test fails when a named test doesn't exist.
+
+**Where the comment goes**, so the compiler keeps it:
+
+| The module is | The comment |
+|---|---|
+| a file of its own (a provider, a holder, a platform) | `//!` at the top |
+| a named item (a function, a const, a check) | `///` above it |
+| a line in a list (a kind in its provider's `kinds`) | `//` above the line: `///` there is a warning (`unused_doc_comments`) and reaches no docs |
+
+**What a kind loses is said in three parts**, in its declared words, not in the comment:
+what is lost, what comes back and how, and **what can't come back**. Xcode's DerivedData
+loses build products, the index and the build logs; the next build makes products and an
+index again, with a full re-index; the old build logs never come back.
 
 **A kind**
 
 ```rust
-/// What it is: Xcode's derived data, one folder per project.
-/// Found from: the caches provider, walking ~/Library/Developer/Xcode/DerivedData.
-/// Lost, and how it comes back: build products, logs, index; the next build, with a full re-index.
-/// The owner's word: may move to the Trash (date).
-/// Tested by: tests/providers.rs (xcode-derived).
+// Found from: ~/Library/Developer/Xcode/DerivedData, one folder per project.
+// The owner's word: may move to the Trash (date).
+// Tested by: tests/caches.rs derived_data_used_recently_is_kept_and_an_old_one_is_removable
+to_trash("xcode-derived", "Xcode DerivedData", &["use", "recent"]),
 ```
 
 **A provider**
 
 ```rust
 //! Source: what it reads to know the resources exist (git, simctl, a tool's folder).
-//! Kinds: the ids it finds.
 //! Source absent: what it finds then (nothing), and what the scan says.
 //! Source unreadable: what it finds then (nothing), and what the scan says.
 //! Doesn't see: what it can't find, and why.
-//! Tested by: tests/providers.rs (its fixture).
+//! Tested by: tests/<file>.rs <test name>, one line each.
 ```
 
 **A check**
@@ -320,32 +334,35 @@ to say says "none". Every comment ends with **Tested by**, naming its tests.
 /// Applies to: every resource, or the kinds that choose it; when it doesn't apply, and why.
 /// Finds: the holdings, each with its type (use, value, unknown, review).
 /// Couldn't look: what counts as that, a partial answer included.
-/// Tested by: a holding found, none found, and a failure that is unknown.
+/// Tested by: a holding found, none found, and a failure that is unknown, each by name.
 ```
 
 **A holder**
 
 ```rust
 //! Program: its name, and how its processes are told (program names, packages).
-//! Records: where they are on each system; their format, and the versions it knows.
+//! Records: which ones (its sessions, its worktrees), their format, and the versions it
+//!   knows. Where they are on each system is the platform's, not written here.
 //! Not read: what reads as unreadable (closed, broken, a version it doesn't know, elsewhere).
-//! States: what it reads them into.
 //! Processes under a session: what is Own, what is Asked; the rest is Unknown.
-//! Makes: where the program makes worktrees, scratch folders, data.
-//! Tested by: fixture records, read, broken, absent and elsewhere.
+//! Tested by: fixture records, read, broken, absent and elsewhere, each by name.
 ```
+
+What it reads its records into, and where the program makes worktrees and scratch
+folders, are in its code (`states`, `makes`): not repeated here.
 
 **A platform**
 
 ```rust
 //! System: which one, and its step in the order a system opens in.
-//! Facts it gives: and the ones it can't, which are unknown.
+//! Facts it gives: and the ones it can't, which are unknown; where each program keeps
+//!   its records on this system.
 //! Methods it carries out: and the ones it can't, which are review.
-//! Tested by: the shared cases on this system, and its own tests.
+//! Tested by: the shared cases on this system, and its own tests, by name.
 ```
 
 **A test holds the form**, as one holds the words in ten languages: a module whose comment
-lacks a heading fails it.
+lacks a heading, or names a test that doesn't exist, fails it.
 
 ## Run
 
@@ -375,5 +392,5 @@ The one way in with no code is a claim, and a claim only keeps.
 | Take out | the user's switch (`skip_kinds`); in code, delete the line and add its id to the retired ids | delete it and its kinds, their ids retired | the owner's word | the owner's word; the same fixture before and after, every newly offered resource named |
 | Keep working | its words; the checks it chooses exist | a changed source finds nothing until fixed | every failure says "couldn't look" | a changed format reads as `unknown` |
 | Test | its provider's, in a temp dir; `tests/providers.rs` | real files in a temp dir; `tests/providers.rs` | finds the holding; a failure is `unknown` | read, broken, absent, elsewhere |
-| Document | its line's comment: what, found from, lost, owner's word, tested by | its file's comment: source, kinds, absent, unreadable, doesn't see, tested by | reads, applies to, finds, couldn't look, tested by | program, records, not read, states, processes, makes, tested by |
+| Document | `//` over its line: found from, owner's word, tested by; its words say lost, comes back, can't come back | `//!`: source, absent, unreadable, doesn't see, tested by | `///`: reads, applies to, finds, couldn't look, tested by | `//!`: program, records and format, not read, processes, tested by |
 | Owner's word | to let it act | to let its kinds act | to take out or weaken | none to read records; a `child` that lets more be stopped needs it |

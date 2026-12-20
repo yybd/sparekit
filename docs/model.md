@@ -239,8 +239,9 @@ back; 4. kinds that come back by themselves; 5. worktrees and the other kinds th
 work; 6. stopping processes, as far as the system can.
 
 **Every module is documented in its own code**, beside its declaration, under the same
-headings for every module of a sort, ending with the tests that hold it; a test fails when a
-heading is missing. No module has a page of its own. The headings are in
+headings for every module of a sort, saying only what the declaration can't (one fact
+is never kept in two places) and ending with the tests that hold it, by name; a test fails
+when a heading is missing or a named test doesn't exist. No module has a page of its own. The headings are in
 [adding.md](adding.md#documenting-a-module).
 
 **The core's tests hold the rules for every module:** every kind's checks exist, every
@@ -261,8 +262,9 @@ Kind {
                         paths: &[".", "info.plist", "Logs/Build", "Index.noindex", "Build/Products"] },
         Check::ProcessInside,       // Xcode building in it
     ],
-    loses: "derived_data",          // build products, logs, index
-    comes_back: "cb_derived",       // the next build, with a full re-index
+    loses: "derived_data",          // build products, the index, the build logs
+    comes_back: "cb_derived",       // products and index: the next build, with a full
+                                    // re-index; the old build logs never come back
 }
 ```
 
