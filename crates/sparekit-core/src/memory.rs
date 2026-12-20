@@ -17,12 +17,14 @@ pub struct Memory {
     /// Files kept around in case they are read again: macOS gives this up when asked.
     pub cached_bytes: u64,
     pub free_bytes: u64,
-    /// The part of `used_bytes` no program can give up: the system's own, and the memory of
-    /// running virtual machines. Stopping programs doesn't make it smaller.
+    /// The part of `used_bytes` no program can give up: the system's own, its drivers and the
+    /// graphics. Stopping programs doesn't make it smaller.
     pub wired_bytes: u64,
-    /// The virtual machines running now, which hold memory in `wired_bytes`: `apple` (a VM
-    /// on Apple's Virtualization, as Docker, OrbStack and UTM run), `parallels`, `qemu` (the
-    /// Android emulator and others). sparekit shows them and doesn't stop them.
+    /// The virtual machines running now: `apple` (a VM on Apple's Virtualization, as Docker,
+    /// OrbStack and UTM run), `parallels`, `qemu` (the Android emulator and others). Their
+    /// memory is their process's own, not wired: macOS compresses an Apple VM's like any
+    /// program's (seen 2026-12-20: 0 wired, 706 MB compressed). sparekit shows them and
+    /// doesn't stop them.
     pub vms: Vec<String>,
     /// Memory moved out to the disk; not part of `total_bytes`.
     pub swap_used_bytes: u64,
