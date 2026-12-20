@@ -6,7 +6,7 @@
 והמבחנים שמסיימים אותו. שלב גמור רק כשהמבחנים שלו עוברים והשורות שלו יצאו מ-[gaps.md](gaps.md);
 כשהשלב האחרון גמור, ל-gaps.md ולדף הזה כבר אין מה לומר, והם נמחקים.
 
-**מעמד:** שלבים 0 ו-1 בנויים (20.12.2026). השלבים שאחריהם מחכים.
+**מעמד:** שלבים 0, 1 ו-2 בנויים (20.12.2026). השלבים שאחריהם מחכים.
 
 ## מה מגדיר מה
 
@@ -272,16 +272,16 @@ fn scan(look) -> Report {
 
 **המבחנים שמסיימים אותו:**
 
-- [ ] `a_folder_made_again_at_the_same_path_is_another_resource` (המקרה הראשון);
-- [ ] `a_replaced_process_needs_a_new_approval`, עם אותו מספר תהליכים (המקרה השני);
-- [ ] `a_process_started_with_the_session_is_not_its_own_by_that`: תהליך בן אחרי 60 שניות
+- [x] `a_folder_made_again_at_the_same_path_is_another_resource` (המקרה הראשון);
+- [x] `a_replaced_process_needs_a_new_approval`, עם אותו מספר תהליכים (המקרה השני);
+- [x] `a_process_started_with_the_session_is_not_its_own_by_that`: תהליך בן אחרי 60 שניות
       שהמחזיק לא מזהה שומר על הסשן;
-- [ ] `an_mcp_server_by_name_is_its_own`, `a_shell_command_is_asked`;
-- [ ] `a_server_two_sessions_share_is_never_ended` ו-
+- [x] `an_mcp_server_by_name_is_its_own`, `a_shell_command_is_asked`;
+- [x] `a_server_two_sessions_share_is_never_ended` ו-
       `…_no_stop_is_offered_when_it_cant_be_told` (המקרה השלישי);
-- [ ] `a_folder_and_one_inside_it_are_counted_once_and_acted_on_once` (המקרה השישי);
-- [ ] `the_dialog_names_every_process_the_stop_ends`;
-- [ ] על `simctl` ורשימת תהליכים מדומים: `a_simulator_a_process_names_is_kept`,
+- [x] `a_folder_and_one_inside_it_are_counted_once_and_acted_on_once` (המקרה השישי);
+- [x] `the_dialog_names_every_process_the_stop_ends`;
+- [x] על `simctl` ורשימת תהליכים מדומים: `a_simulator_a_process_names_is_kept`,
       `…_a_process_without_a_udid_keeps_every_booted_one`,
       `a_simulator_with_its_window_open_is_kept`,
       `…_window_titles_unread_keep_every_one`,
@@ -292,9 +292,24 @@ fn scan(look) -> Report {
       `a_simulator_no_sign_holds_is_offered`, כשכל סימן בתורו מוכח כשומר עליו;
 - [ ] על Mac אמיתי, ידנית: סשן שקט של אפליקציית Claude מוצג עם התהליכים שהעצירה שלו הייתה
       מסיימת; `--dry-run` בלבד;
-- [ ] ה-diff של סביבת הבדיקה מראה סשנים שזזו לכיוון שמירה, ואף משאב שמוצע ולא הוצע קודם,
+- [x] ה-diff של סביבת הבדיקה מראה סשנים שזזו לכיוון שמירה, ואף משאב שמוצע ולא הוצע קודם,
       חוץ מסימולטורים שרצים שאף סימן לא מחזיק בהם (המילה של הבעלים, 20.12.2026);
 - [ ] רשימת סוף השלב.
+
+*איפה שלב 2 עומד:* כל המבחנים שלמעלה עוברים, ומקרים 1, 2, 3 ו-14 יצאו מ-ignore. *נבנה כך:*
+הטביעה לוקחת את הכרך של התיקייה, את המספר שלה בו ואת מועד היצירה שלה (השינוי האחרון בתיקייה
+עצמה, היכן שהמערכת לא שומרת תאריך כזה), כי מספר יכול להינתן שוב מיד אחרי מחיקה. מעטפת שעוטפת
+(`sh -c …`) היא בתפקיד של מה שהיא עוטפת, עותק של תהליך שעוד לא הוחלף במה שהוא מפעיל הוא אותו
+תהליך, ומה שתהליך מזהה עובר לכל מה שמתחתיו. ל-`Reach` אין `known`: מקור שלא נקרא הוא החזקה
+בפני עצמה, כמו בכל מקום אחר. שיתוף מזוהה מחיבורי TCP בלבד. מה שהסרת תיקייה מגיעה אליו נאסף
+בסריקה; בהסרה התיקייה נמצאת שוב דרך הספק שלה. לא קוראים איזה מכשיר מוצג בחלון של
+Simulator.app, אז Simulator.app פתוח מחזיק בכולם. כל המבחנים עוברים ב-macOS, וב-Linux arm64
+בקונטיינר כמשתמש רגיל, מבחן אחר מבחן (מבחן זיכרון אחד רוצה יותר תהליכים ממה שיש בקונטיינר).
+Clippy לא נותן אזהרה. סריקה של Mac אמיתי לפני ואחרי: מתוך 525 משאבים אף אחד לא זז, ושום דבר
+חדש לא מוצע; הסימולטור שרץ מוחזק על ידי `simctl spawn` של אפליקציית Claude. לא היה ב-Mac הזה
+סשן שקט, אז הבדיקה הידנית ראתה סשנים מוצגים עם התהליכים שהעצירה שלהם הייתה מסיימת, ואף אחד מהם
+לא מוצע. הרצה יבשה של משאב אחד מכל פעולה עובדת. לא נעשה: CI, מכונת Linux אמיתית, הדף בשתי
+השפות.
 
 ---
 

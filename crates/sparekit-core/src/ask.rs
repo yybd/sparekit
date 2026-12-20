@@ -497,6 +497,18 @@ fn item_row(w: &Words, i: &Resource) -> Row {
             }
         }));
     }
+    // Every process the stop ends, by program, as the approval names them.
+    if let Some(r) = i.reach.as_ref().filter(|r| !r.processes.is_empty()) {
+        let mut seen: Vec<(String, usize)> = vec![];
+        for p in &r.processes {
+            match seen.iter_mut().find(|(n, _)| *n == p.name) {
+                Some((_, k)) => *k += 1,
+                None => seen.push((p.name.clone(), 1)),
+            }
+        }
+        let list = seen.iter().map(|(n, k)| if *k > 1 { format!("{n} ×{k}") } else { n.clone() }).collect::<Vec<_>>().join(", ");
+        lines.push(Line::of(&w.app.l_ends, ltr(&list)));
+    }
     for l in &i.loses {
         let loss = !NOTHING_LOST.contains(&l.code.as_str());
         let (goes, stays) = match w.app.halves.get(&l.code) {
@@ -630,7 +642,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_session_is_asked_about_as_a_session() {
+    fn the_dialog_names_every_process_the_stop_ends() {
         let s = crate::AgentSession {
             id: "5e55".into(),
             kind: "proc-session".into(),
@@ -644,6 +656,14 @@ pub(crate) mod tests {
             loses: vec![crate::model::Fact::new("session_loses", &[])],
             comes_back: crate::model::Fact::new("cb_session", &[]),
             method: crate::model::Method::Terminate,
+            reach: Some(crate::model::Reach {
+                processes: [("claude", "session"), ("some-mcp", "own"), ("node", "own"), ("node", "own")]
+                    .iter()
+                    .enumerate()
+                    .map(|(n, (name, role))| crate::model::Reached { pid: n as i32 + 10, start: "s".into(), role: (*role).into(), name: (*name).into() })
+                    .collect(),
+                inside: vec![],
+            }),
             session: Some(crate::model::SessionParts {
                 agent: "Claude Code".into(),
                 cwd: Some("/w/atlas".into()),
@@ -662,6 +682,9 @@ pub(crate) mod tests {
         assert!(!q.details().contains('{'), "{}", q.details());
         let en = question(words::for_locale(None), &req, &scan, &req.ids, 0);
         assert!(en.title.starts_with("Stop 1 session") && en.details().contains("Quiet: 5 days"), "{en:?}");
+        // The dialog names every process the stop ends.
+        assert!(en.details().contains("Ends: ") && en.details().contains("claude, some-mcp, node ×2"), "{}", en.details());
+        assert!(q.details().contains("מסיים:"), "{}", q.details());
     }
 
     #[test]

@@ -101,6 +101,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
     for it in processes.iter_mut() {
         crate::evidence::settle_item(cfg, it, &open);
     }
+    reach_inside(cfg, &mut worktrees, &mut dev.items, &open);
     // The project each thing belongs to: a checkout that is a worktree counts for its repo.
     let project = |p: &std::path::Path| -> Option<PathBuf> {
         let c = crate::util::canon(crate::holders::checkout(p)?);
@@ -439,4 +440,96 @@ pub fn removal_summary(w: &Worktree) -> String {
     }
     out.push("Loses: no uncommitted work (sparekit only removes clean worktrees).".into());
     out.join("\n")
+}
+
+/// What removing a folder reaches: every resource found inside it. One inside that stays
+/// keeps the folder too, and one that couldn't be checked leaves it unknown: an action goes
+/// only when all it reaches passed its checks.
+fn reach_inside(
+    cfg: &Config,
+    worktrees: &mut [crate::model::Worktree],
+    items: &mut [crate::model::Resource],
+    open: &Result<Vec<crate::hosts::CwdProc>, String>,
+) {
+    struct Inner {
+        id: String,
+        path: PathBuf,
+        removable: bool,
+        unknown: bool,
+    }
+    let inner: Vec<Inner> = worktrees
+        .iter()
+        .map(|w| (w, crate::outcome::of_worktree(w)))
+        .chain(items.iter().map(|i| (i, crate::outcome::of_item(i))))
+        .filter_map(|(r, o)| Some(Inner { id: r.id.clone(), path: r.path.clone()?, removable: r.removable, unknown: o == "missing" }))
+        .collect();
+    let judge = |r: &mut crate::model::Resource, is_item: bool| {
+        let Some(outer) = r.path.clone() else { return };
+        let inside: Vec<&Inner> = inner.iter().filter(|i| i.id != r.id && i.path != outer && i.path.starts_with(&outer)).collect();
+        if inside.is_empty() {
+            return;
+        }
+        r.reach.get_or_insert_with(Default::default).inside = inside.iter().map(|i| i.id.clone()).collect();
+        if !r.removable {
+            return;
+        }
+        let Some(kept) = inside.iter().find(|i| !i.removable) else { return };
+        let code = if kept.unknown { "reach_unknown" } else { "reach_kept" };
+        let f = crate::model::Fact::new(code, &[("path", tilde(&kept.path))]);
+        r.blockers.push(f.clone());
+        r.removable = false;
+        if is_item {
+            crate::evidence::settle_item(cfg, r, open);
+        } else if let Some(w) = r.worktree.as_mut() {
+            w.kept_by.push(f);
+        }
+    };
+    for w in worktrees.iter_mut() {
+        judge(w, false);
+    }
+    for it in items.iter_mut() {
+        judge(it, true);
+    }
+}
+
+#[cfg(test)]
+mod reach_tests {
+    use super::*;
+    use crate::model::{Fact, Method};
+
+    fn item(path: &str, blockers: &[&str]) -> Resource {
+        let mut it = Resource {
+            id: path.into(),
+            kind: "build-dir".into(),
+            path: Some(path.into()),
+            method: Method::Trash,
+            blockers: blockers.iter().map(|c| Fact::new(c, &[])).collect(),
+            removable: blockers.is_empty(),
+            ..Default::default()
+        };
+        it.looked_at(&["recent", "work"]);
+        it
+    }
+
+    /// A folder whose removal would take something kept inside it with it is kept too.
+    #[test]
+    fn a_folder_with_a_kept_resource_inside_is_kept() {
+        let cfg = Config::isolated("/nonexistent".into());
+        let open = Ok(vec![]);
+        let mut items = vec![item("/w/a", &[]), item("/w/a/b", &["kept_by_you"]), item("/w/c", &[]), item("/w/c/d", &[])];
+        for it in items.iter_mut() {
+            crate::evidence::settle_item(&cfg, it, &open);
+        }
+        reach_inside(&cfg, &mut [], &mut items, &open);
+        assert!(!items[0].removable && items[0].blockers.iter().any(|b| b.code == "reach_kept"), "{:?}", items[0].blockers);
+        assert_eq!(items[0].reach.as_ref().unwrap().inside, ["/w/a/b"]);
+        assert!(items[2].removable, "what is inside is offered too: {:?}", items[2].blockers);
+        // One inside that couldn't be checked leaves it unknown.
+        let mut items = vec![item("/w/a", &[]), item("/w/a/b", &["open_unknown"])];
+        for it in items.iter_mut() {
+            crate::evidence::settle_item(&cfg, it, &open);
+        }
+        reach_inside(&cfg, &mut [], &mut items, &open);
+        assert_eq!(crate::outcome::of_item(&items[0]), "missing", "{:?}", items[0].blockers);
+    }
 }

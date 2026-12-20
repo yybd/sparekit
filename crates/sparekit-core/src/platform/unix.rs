@@ -75,3 +75,18 @@ pub fn one_form(p: PathBuf) -> PathBuf {
 pub fn inside(p: &Path, dir: &Path) -> bool {
     p.starts_with(dir)
 }
+
+/// Which file a path names now, apart from what it holds: its volume, its number there, and
+/// when it was made (the last change to the file itself where the system keeps no such
+/// date). A folder made again at the same path is another one, even when the system gives it
+/// the old number. Empty when nothing is there. Links aren't followed.
+pub fn identity(p: &std::path::Path) -> String {
+    let Ok(m) = std::fs::symlink_metadata(p) else { return String::new() };
+    let made = m
+        .created()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| format!("b{}.{:09}", d.as_secs(), d.subsec_nanos()))
+        .unwrap_or_else(|| format!("c{}.{:09}", m.ctime(), m.ctime_nsec()));
+    format!("{}:{}:{made}", m.dev(), m.ino())
+}

@@ -62,6 +62,8 @@ pub struct App {
     pub l_where: String,
     pub l_quiet: String,
     pub l_closing: String,
+    /// Before the processes a stop ends.
+    pub l_ends: String,
     pub l_lost: String,
     pub l_stays: String,
     pub l_back: String,

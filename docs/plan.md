@@ -7,7 +7,7 @@ builds, its steps, and the tests that end it. A stage is done only when its test
 its lines have left [gaps.md](gaps.md); when the last stage is done, gaps.md and this page
 have nothing left to say and go.
 
-**Status:** stages 0 and 1 are built (20.12.2026). The stages after them wait.
+**Status:** stages 0, 1 and 2 are built (20.12.2026). The stages after them wait.
 
 ## What specifies what
 
@@ -284,17 +284,17 @@ simulator kept by a question no source answers.
 
 **Tests that end it:**
 
-- [ ] `a_folder_made_again_at_the_same_path_is_another_resource` (the first case);
-- [ ] `a_replaced_process_needs_a_new_approval`, with the same number of processes (the
+- [x] `a_folder_made_again_at_the_same_path_is_another_resource` (the first case);
+- [x] `a_replaced_process_needs_a_new_approval`, with the same number of processes (the
       second case);
-- [ ] `a_process_started_with_the_session_is_not_its_own_by_that`: a child at +60 seconds
+- [x] `a_process_started_with_the_session_is_not_its_own_by_that`: a child at +60 seconds
       that the holder can't tell keeps the session;
-- [ ] `an_mcp_server_by_name_is_its_own`, `a_shell_command_is_asked`;
-- [ ] `a_server_two_sessions_share_is_never_ended` and
+- [x] `an_mcp_server_by_name_is_its_own`, `a_shell_command_is_asked`;
+- [x] `a_server_two_sessions_share_is_never_ended` and
       `…_no_stop_is_offered_when_it_cant_be_told` (the third case);
-- [ ] `a_folder_and_one_inside_it_are_counted_once_and_acted_on_once` (the sixth case);
-- [ ] `the_dialog_names_every_process_the_stop_ends`;
-- [ ] on a made-up `simctl` and process list: `a_simulator_a_process_names_is_kept`,
+- [x] `a_folder_and_one_inside_it_are_counted_once_and_acted_on_once` (the sixth case);
+- [x] `the_dialog_names_every_process_the_stop_ends`;
+- [x] on a made-up `simctl` and process list: `a_simulator_a_process_names_is_kept`,
       `…_a_process_without_a_udid_keeps_every_booted_one`,
       `a_simulator_with_its_window_open_is_kept`,
       `…_window_titles_unread_keep_every_one`,
@@ -305,9 +305,27 @@ simulator kept by a question no source answers.
       `a_simulator_no_sign_holds_is_offered`, with each sign in turn shown to keep it;
 - [ ] on a real Mac, by hand: a quiet session of the Claude app is listed with the
       processes its stop would end; `--dry-run` only;
-- [ ] the fixture's diff shows sessions that moved toward keeping, and no resource offered
+- [x] the fixture's diff shows sessions that moved toward keeping, and no resource offered
       that wasn't, except booted simulators no sign holds (the owner's word, 20.12.2026);
 - [ ] the end-of-stage list.
+
+*Where stage 2 stands:* every named test above passes, and cases 1, 2, 3 and 14 are
+un-ignored. *Built as:* a fingerprint takes the folder's volume, its number there and when
+it was made (the last change to the folder itself where the system keeps no such date),
+since a number may be given again right after a delete. A wrapping shell (`sh -c …`) is
+the role of what it wraps, a copy of a process not yet replaced by what it starts is that
+process, and what a process tells passes to everything under it. `Reach` has no `known`:
+a source that couldn't be read is a holding of its own, as everywhere else. A share is
+told from TCP connections only. A folder's reach is gathered at the scan; at the removal
+the folder is found again through its provider. Which device a Simulator.app window shows
+isn't read, so an open Simulator.app holds every one. The suite passes on macOS, and on
+Linux arm64 in a container as an ordinary user, one test at a time (one memory test wants
+more processes than a container has). Clippy gives no warning. A scan of a real Mac before
+and after: of 525 resources none moved, and nothing new is offered; the running simulator
+is held by the Claude app's `simctl spawn`. No quiet session existed on that Mac, so the
+hand check saw sessions listed with the processes their stop would end, none of them
+offered. A dry run of one resource of each action works. Not done: CI, a real Linux
+machine, the page in both languages.
 
 ---
 

@@ -33,39 +33,6 @@ fn looks_like_session_id(name: &str) -> bool {
     name.len() == 36 && name.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
-/// The newest change of anything under `p`, the folders themselves included. None when
-/// something couldn't be read: then nothing is known. Links aren't followed.
-fn newest(p: &Path) -> Option<u64> {
-    let mut newest = 0u64;
-    let mut stack = vec![p.to_path_buf()];
-    while let Some(d) = stack.pop() {
-        let m = fs::symlink_metadata(&d).ok()?;
-        newest = newest.max(crate::platform::meta(&m).modified.unwrap_or(0));
-        if !m.is_dir() {
-            continue;
-        }
-        if let Some(all) = crate::list::in_full(&d, false) {
-            for e in all {
-                newest = newest.max(e.modified.unwrap_or(0));
-                if e.is_dir {
-                    stack.push(d.join(e.name));
-                }
-            }
-            continue;
-        }
-        for e in fs::read_dir(&d).ok()? {
-            let e = e.ok()?;
-            if e.file_type().ok()?.is_dir() {
-                stack.push(e.path());
-            } else {
-                let m = fs::symlink_metadata(e.path()).ok()?;
-                newest = newest.max(crate::platform::meta(&m).modified.unwrap_or(0));
-            }
-        }
-    }
-    Some(newest)
-}
-
 /// The facts this provider answers each question with. It says no other: a test build stops on one.
 pub const ANSWERS: &[(&str, &[&str])] = &[
     ("use", &["procs_unknown_repo", "temp_in_use"]),
@@ -170,7 +137,7 @@ fn judge(cfg: &Config, now: u64, look: &Look, agent: &str, dir: &Path, name: &st
         }
         Err(_) => it.blockers.push(Fact::new("procs_unknown_repo", &[])),
     }
-    it.last_used = newest(dir);
+    it.last_used = crate::util::newest_under(dir);
     match it.last_used {
         Some(t) => {
             let d = now.saturating_sub(t) / 86_400;

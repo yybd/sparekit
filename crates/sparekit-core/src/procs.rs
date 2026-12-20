@@ -225,6 +225,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
         return vec![];
     }
     let Ok(procs) = ps() else { return vec![] };
+    let tcp: Result<Vec<Tcp>, String> = crate::platform::sockets().map(|v| v.into_iter().map(|s| (s.pid, s.name, s.connected)).collect());
     let named = crate::hosts::load(cfg).claude_procs;
     let claims = crate::claims::load(cfg);
     let dirs = if cfg.measure_size { crate::hosts::cwd_processes().unwrap_or_default() } else { vec![] };
@@ -270,7 +271,18 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
         let sid = record.and_then(|c| c.session_id.as_deref()).unwrap_or_default();
         let back = Back { saved: conversation_saved(cfg, sid), in_app: open.contains(sid) };
         let me = std::process::id() as i32;
-        let (mut blockers, quiet_secs) = keeps(agent, record, p, &all, back, now_secs(), cfg.session_quiet_hours, me);
+        let shared = tcp.as_ref().map(|t| shown_names(shared_with(t, &all, &procs).into_iter())).map_err(Clone::clone);
+        let (mut blockers, quiet_secs) = keeps(agent, record, p, &all, back, now_secs(), cfg.session_quiet_hours, me, shared);
+        let role = roles(p, &all);
+        let reached = all
+            .iter()
+            .map(|c| crate::model::Reached {
+                pid: c.pid,
+                start: c.start.clone(),
+                role: if c.pid == p.pid { "session".into() } else { role.get(&c.pid).copied().unwrap_or(Role::Unknown).word().into() },
+                name: program(c).to_string(),
+            })
+            .collect();
         if let Some(k) = cwd.as_deref().and_then(|c| crate::settings::kept(cfg, c)) {
             blockers.push(Fact::new("kept_by_you", &[("path", crate::util::tilde(k))]));
         }
@@ -295,6 +307,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
             method: crate::model::Method::Terminate,
             fingerprint: format!("{}|{}", p.pid, p.start),
             looked: ["use", "recent", "made_by"].map(String::from).to_vec(),
+            reach: Some(crate::model::Reach { processes: reached, inside: vec![] }),
             session: Some(crate::model::SessionParts {
                 agent: agent.into(),
                 pid: p.pid,
@@ -330,29 +343,116 @@ struct Back {
     in_app: bool,
 }
 
-/// What a session starts for itself (its MCP servers) starts with it. This much later, it is
-/// something it was asked to run.
-const WITH_IT: u64 = 180;
+/// A record's start time and its process's may differ by this much and still be one.
+const RECORD_SLACK: u64 = 180;
 
-/// Something the session was asked to run, as far as can be told: a command of its shell
-/// tool, a dev server, or anything that began well after it and isn't an MCP server.
-fn asked_to_run(root: &P, c: &P) -> bool {
-    if c.args.iter().any(|a| a.contains("/shell-snapshots/")) {
-        return true;
+/// What a process under a session is to it. Only what is told positively is its own; when
+/// timing alone would decide, it isn't told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Role {
+    /// What the session runs for itself, told by name: an MCP server, its own look at a repo.
+    Own,
+    /// Something it was asked to run: a command of its shell tool, a dev server, another agent.
+    Asked,
+    Unknown,
+}
+
+impl Role {
+    fn word(self) -> &'static str {
+        match self {
+            Role::Own => "own",
+            Role::Asked => "asked",
+            Role::Unknown => "unknown",
+        }
     }
-    // Another agent it was told to run, however early.
-    if crate::holders::agent(&c.exe, &c.args).is_some_and(|a| a != "Claude Code") {
-        return true;
+}
+
+/// The role a process tells by itself, if it tells one.
+fn told(c: &P) -> Option<Role> {
+    if c.args.iter().any(|a| a.contains("/shell-snapshots/")) {
+        return Some(Role::Asked);
+    }
+    // Another agent, or another session of the same one, under it: work it started.
+    if crate::holders::agent(&c.exe, &c.args).is_some() {
+        return Some(Role::Asked);
     }
     // Claude Code's own look at a repo's history, which it runs with this and a user doesn't.
     if c.args.iter().any(|a| a.contains("protocol.ext.allow=never")) {
-        return false;
+        return Some(Role::Own);
     }
     match leftover(c).map(|l| l.0) {
-        Some("proc-mcp") => false,
-        Some("proc-dev") => true,
-        _ => root.elapsed.saturating_sub(c.elapsed) > WITH_IT,
+        Some("proc-mcp") => Some(Role::Own),
+        Some("proc-dev") => Some(Role::Asked),
+        _ => None,
     }
+}
+
+/// A shell that only starts what it is given (`sh -c …`), not one of the agent's own.
+fn wrapper(c: &P) -> bool {
+    matches!(program(c), "sh" | "bash" | "zsh" | "dash") && c.args.first().is_some_and(|a| a == "-c")
+}
+
+/// The role of each process under `root`. What a process tells passes to everything under
+/// it, from the top: a server's own helpers are its own. A wrapping shell is what it wraps:
+/// its own only when everything under it is.
+fn roles(root: &P, all: &[&P]) -> HashMap<i32, Role> {
+    let by_pid: HashMap<i32, &P> = all.iter().map(|p| (p.pid, *p)).collect();
+    let mut out = HashMap::new();
+    fn under<'a>(all: &[&'a P], pid: i32) -> Vec<&'a P> {
+        all.iter().filter(|p| p.ppid == pid).copied().collect()
+    }
+    fn of(c: &P, all: &[&P], by_pid: &HashMap<i32, &P>, root: i32, depth: u32) -> Role {
+        // A copy of its parent not yet replaced by what it starts (between fork and exec) is
+        // its parent: of the session itself, its own.
+        if let Some(parent) = by_pid.get(&c.ppid).filter(|p| p.exe == c.exe && p.args == c.args) {
+            return if parent.pid == root { Role::Own } else { of(parent, all, by_pid, root, depth + 1) };
+        }
+        // The topmost that tells, from just under the session down to this one.
+        let mut chain = vec![c];
+        let mut up = c.ppid;
+        while up != root {
+            let Some(p) = by_pid.get(&up) else { break };
+            chain.push(p);
+            up = p.ppid;
+        }
+        if let Some(r) = chain.iter().rev().find_map(|p| told(p)) {
+            return r;
+        }
+        if wrapper(c) && depth < 8 {
+            let kids = under(all, c.pid);
+            let rs: Vec<Role> = kids.iter().map(|k| of(k, all, by_pid, root, depth + 1)).collect();
+            if rs.contains(&Role::Asked) {
+                return Role::Asked;
+            }
+            if !rs.is_empty() && rs.iter().all(|r| *r == Role::Own) {
+                return Role::Own;
+            }
+        }
+        Role::Unknown
+    }
+    for c in all.iter().filter(|c| c.pid != root.pid) {
+        out.insert(c.pid, of(c, all, &by_pid, root.pid, 0));
+    }
+    out
+}
+
+/// Whoever outside a session's processes is connected to one of them: a server it shares.
+/// Its own parts talking to each other don't count.
+fn shared_with<'a>(t: &[Tcp], all: &[&P], procs: &'a [P]) -> Vec<&'a P> {
+    let inside = |pid: i32| all.iter().any(|x| x.pid == pid);
+    let mut out: Vec<&P> = vec![];
+    for (pid, name, _) in t.iter().filter(|c| c.2 && inside(c.0)) {
+        let Some((a, b)) = name.split_once("->") else { continue };
+        let back = format!("{b}->{a}");
+        for other in t.iter().filter(|c| c.2 && c.1 == back && !inside(c.0) && c.0 != *pid) {
+            if let Some(p) = procs.iter().find(|p| p.pid == other.0) {
+                if !out.iter().any(|o| o.pid == p.pid) {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Why a session can't be stopped here, and how long it has been quiet. Only what its own
@@ -367,12 +467,13 @@ fn keeps(
     now: u64,
     limit: u64,
     me: i32,
+    shared: Result<Vec<String>, String>,
 ) -> (Vec<Fact>, Option<u64>) {
     let unknown = || (vec![Fact::new("session_no_record", &[("agent", agent.into())])], None);
     // The record's pid may have gone to another program since.
     let same = |c: &&crate::hosts::ClaudeProc| {
         crate::holders::cli_agent(&root.exe) == Some(agent)
-            && c.started.is_some_and(|s| s.abs_diff(now.saturating_sub(root.elapsed)) <= WITH_IT)
+            && c.started.is_some_and(|s| s.abs_diff(now.saturating_sub(root.elapsed)) <= RECORD_SLACK)
     };
     let Some((c, status, since)) = record.filter(same).and_then(|c| Some((c, c.status.as_deref()?, c.status_since?))) else {
         return unknown();
@@ -389,13 +490,28 @@ fn keeps(
     if quiet < limit.saturating_mul(3600) {
         no.push(Fact::new("session_recent", &[("hours", (quiet / 3600).to_string()), ("limit", limit.to_string())]));
     }
-    let run: Vec<&P> = all.iter().filter(|c| c.pid != root.pid && asked_to_run(root, c)).copied().collect();
-    if !run.is_empty() {
+    let role = roles(root, all);
+    let names = |of: Role| {
+        let run: Vec<&P> = all.iter().filter(|c| role.get(&c.pid) == Some(&of)).copied().collect();
         let mut names = shown_names(run.iter().copied());
         if names.is_empty() {
             names = run.iter().take(3).map(|c| program(c).to_string()).collect();
         }
-        no.push(Fact::new("session_running", &[("names", names.join(", "))]));
+        (!run.is_empty()).then(|| names.join(", "))
+    };
+    if let Some(n) = names(Role::Asked) {
+        no.push(Fact::new("session_running", &[("names", n)]));
+    }
+    // One it can't tell may be work of the user's: what a stop would end isn't known.
+    if let Some(n) = names(Role::Unknown) {
+        no.push(Fact::new("session_role_unknown", &[("names", n)]));
+    }
+    match shared {
+        Err(_) => no.push(f("session_share_unknown")),
+        Ok(with) if !with.is_empty() => {
+            no.push(Fact::new("session_shared", &[("names", with.join(", "))]));
+        }
+        Ok(_) => {}
     }
     let cpu: f64 = all.iter().map(|x| x.cpu).sum();
     if cpu >= BUSY {
@@ -412,8 +528,8 @@ fn keeps(
 
 /// The facts this provider answers each question with. It says no other: a test build stops on one.
 pub const ANSWERS: &[(&str, &[&str])] = &[
-    ("use", &["proc_agent_inside", "proc_busy", "proc_connected", "proc_net_unknown", "proc_self", "proc_tests", "proc_tty", "proc_window", "session_busy", "session_running"]),
-    ("recent", &["proc_age_unknown", "proc_young", "session_recent"]),
+    ("use", &["proc_agent_inside", "proc_busy", "proc_connected", "proc_net_unknown", "proc_self", "proc_tests", "proc_tty", "proc_window", "session_busy", "sim_held", "session_role_unknown", "session_running", "session_share_unknown", "session_shared"]),
+    ("recent", &["proc_age_unknown", "proc_young", "session_recent", "sim_use_unknown", "sim_used_recent"]),
     ("made_by", &["proc_launchd_unknown", "proc_parent", "proc_server_yours", "session_elsewhere", "session_no_record", "session_unsaved"]),
 ];
 
@@ -448,8 +564,14 @@ pub const WORDS: &[(&str, &str)] = &[
     ("session_quiet", "quiet for {hours} hours"),
     ("session_quiet_days", "quiet for {days} days"),
     ("session_recent", "quiet for {hours} hour(s); it can be stopped after {limit} hours"),
+    ("session_role_unknown", "running under it, and not told as its own or as something it was asked to run: {names}"),
     ("session_running", "something it was asked to run is still running: {names}"),
+    ("session_share_unknown", "couldn't check whether another program uses what runs under it"),
+    ("session_shared", "{names} uses a server that runs under it"),
     ("session_unsaved", "its conversation wasn't found on disk, so it might not come back"),
+    ("sim_held", "{names} is using it"),
+    ("sim_use_unknown", "couldn't read its data, so when it was last used isn't known"),
+    ("sim_used_recent", "used {hours} hour(s) ago; anything used within {limit} hours is kept"),
 ];
 
 /// Emulators, simulators and servers left running. Their memory, not disk: each is stopped,
@@ -458,7 +580,7 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
     id: "processes",
     kinds: &[
         crate::provider::stop("proc-emulator", "Android emulator"),
-        crate::provider::stop("proc-simulator", "iOS simulator"),
+        crate::provider::stop_asking("proc-simulator", "iOS simulator", crate::provider::SIMULATOR),
         crate::provider::stop("proc-dev", "dev server"),
         crate::provider::stop("proc-mcp", "MCP server"),
         crate::provider::stop("proc-shell", "agent's shell"),
@@ -611,7 +733,11 @@ fn it_is_own_server(name: &str) -> bool {
 /// Whether it did real work between two looks: more processor time than an idle program
 /// needs. A single look can fall between two bursts.
 fn worked(old: &Resource, new: &Resource, secs: u64) -> bool {
-    let idle = if new.kind == "proc-emulator" { EMULATOR_BUSY } else { 0.5 } / 100.0;
+    let idle = match new.kind.as_str() {
+        "proc-emulator" => EMULATOR_BUSY,
+        "proc-simulator" => SIMULATOR_BUSY,
+        _ => 0.5,
+    } / 100.0;
     match (old.cpu_secs, new.cpu_secs) {
         (Some(a), Some(b)) => b - a > 1.0 + secs as f64 * idle,
         _ => new.cpu_secs.is_some(), // A scan from before this was measured.
@@ -625,53 +751,117 @@ fn describe(it: &mut Resource) {
     it.removable = it.blockers.is_empty();
 }
 
-/// Booted simulators, and what keeps each.
-fn simulators(list: &Value, procs: &[P], now: u64, min_hours: u64) -> Vec<(Resource, Vec<i32>)> {
-    let window = procs.iter().any(|p| p.exe.ends_with("/Simulator.app/Contents/MacOS/Simulator"));
-    let tests = procs.iter().any(|p| matches!(program(p), "xcodebuild" | "xctest"));
+/// Whether a process's arguments name `pid` as a whole number.
+fn names_pid(p: &P, pid: i32) -> bool {
+    let want = pid.to_string();
+    p.args.iter().any(|a| a.split(|c: char| !c.is_ascii_digit()).any(|n| n == want))
+}
+
+/// An idle simulator runs a whole system's daemons: measured near 1% on a Mac.
+const SIMULATOR_BUSY: f64 = 2.0;
+
+/// Booted simulators, and what keeps each. Each device apart: who holds it now (a process
+/// naming it, one addressing every booted one, its window, a debugger, Xcode, processor time)
+/// and when it was last used (the newest change in its data, not its boot).
+fn simulators(list: &Value, procs: &[P], now: u64, min_hours: u64, me: i32) -> Vec<(Resource, Vec<i32>)> {
+    let devices: Vec<&Value> = list
+        .get("devices")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|m| m.values())
+        .flat_map(|d| d.as_array().into_iter().flatten())
+        .filter(|d| d.get("state").and_then(Value::as_str) == Some("Booted") && d.get("udid").and_then(Value::as_str).is_some_and(|u| !u.is_empty()))
+        .collect();
+    let udid = |d: &Value| d.get("udid").and_then(Value::as_str).unwrap_or("").to_string();
+    let root_of = |u: &str| procs.iter().find(|p| program(p) == "launchd_sim" && p.args.iter().any(|a| a.contains(u)));
+    // The devices' own processes, and sparekit's: none of them holds a device.
+    let mut theirs: HashSet<i32> = tree(procs, me).iter().map(|p| p.pid).collect();
+    let trees: HashMap<String, Vec<&P>> = devices.iter().map(|d| (udid(d), root_of(&udid(d)).map(|r| tree(procs, r.pid)).unwrap_or_default())).collect();
+    theirs.extend(trees.values().flatten().map(|p| p.pid));
+    let others: Vec<&P> = procs.iter().filter(|p| !theirs.contains(&p.pid)).collect();
+    let window = others.iter().any(|p| p.exe.ends_with("/Simulator.app/Contents/MacOS/Simulator"));
+    let says = |p: &P, w: &str| p.args.iter().any(|a| a.contains(w));
+    // What holds every booted device: it addresses simulators without naming one.
+    let every: Vec<&P> = others
+        .iter()
+        .copied()
+        .filter(|p| match program(p) {
+            "simctl" | "xcrun" => says(p, "booted") && !devices.iter().any(|d| says(p, &udid(d))),
+            "xcodebuild" | "xctest" => !devices.iter().any(|d| says(p, &format!("id={}", udid(d)))),
+            // A debugger tied to no device's process could be on any of them.
+            "debugserver" => !trees.values().flatten().any(|t| names_pid(p, t.pid)),
+            _ => false,
+        })
+        .collect();
     let mut out = Vec::new();
-    for d in list.get("devices").and_then(Value::as_object).into_iter().flat_map(|m| m.values()) {
-        for d in d.as_array().into_iter().flatten() {
-            let s = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or("");
-            if s("state") != "Booted" || s("udid").is_empty() {
-                continue;
-            }
-            // simctl doesn't give the time for a running simulator, but its first process does.
-            let root = procs.iter().find(|p| program(p) == "launchd_sim" && p.args.iter().any(|a| a.contains(s("udid"))));
-            let booted = parse_iso(s("lastBootedAt")).max(root.map(|r| now.saturating_sub(r.elapsed)));
-            // Seconds differ between two looks, so the identity is the process itself.
-            let boot = root.map(|r| format!("{}|{}", r.pid, r.start)).unwrap_or_else(|| s("lastBootedAt").into());
-            let mut it = Resource {
-                id: id_for(Path::new(&format!("proc-simulator:{}:{boot}", s("udid")))),
-                kind: "proc-simulator".into(),
-                key: s("udid").into(),
-                name: s("name").into(),
-                method: crate::model::Method::SimctlShutdown,
-                fingerprint: boot,
-                last_used: booted,
-                ..Default::default()
-            };
-            match booted {
-                None => it.blockers.push(f("proc_age_unknown")),
-                Some(b) => {
-                    let h = now.saturating_sub(b) / 3600;
-                    if h < min_hours {
-                        it.blockers.push(Fact::new("proc_young", &[("hours", h.to_string()), ("limit", min_hours.to_string())]));
-                    }
+    for d in devices {
+        let s = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or("");
+        let u = udid(d);
+        let root = root_of(&u);
+        let mine = &trees[&u];
+        // simctl doesn't give the time for a running simulator, but its first process does.
+        let booted = parse_iso(s("lastBootedAt")).max(root.map(|r| now.saturating_sub(r.elapsed)));
+        // Seconds differ between two looks, so the identity is the process itself.
+        let boot = root.map(|r| format!("{}|{}", r.pid, r.start)).unwrap_or_else(|| s("lastBootedAt").into());
+        // Its last use: the newest change in its data. Not known, not old.
+        let used = (!s("dataPath").is_empty()).then(|| crate::util::newest_under(Path::new(s("dataPath")))).flatten();
+        let mut it = Resource {
+            id: id_for(Path::new(&format!("proc-simulator:{u}:{boot}"))),
+            kind: "proc-simulator".into(),
+            key: u.clone(),
+            name: s("name").into(),
+            method: crate::model::Method::SimctlShutdown,
+            fingerprint: boot,
+            last_used: used,
+            cpu_secs: root.map(|_| mine.iter().map(|p| p.cpu_secs).sum()),
+            ..Default::default()
+        };
+        match booted {
+            None => it.blockers.push(f("proc_age_unknown")),
+            Some(b) => {
+                let h = now.saturating_sub(b) / 3600;
+                if h < min_hours {
+                    it.blockers.push(Fact::new("proc_young", &[("hours", h.to_string()), ("limit", min_hours.to_string())]));
                 }
             }
-            if window {
-                it.blockers.push(f("proc_window"));
-            }
-            if tests {
-                it.blockers.push(f("proc_tests"));
-            }
-            // Who started a simulator isn't asked: simctl doesn't say.
-            it.looked_at(&["use", "recent"]);
-            describe(&mut it);
-            let pids = root.map(|r| tree(procs, r.pid).iter().map(|p| p.pid).collect()).unwrap_or_default();
-            out.push((it, pids));
         }
+        match used {
+            None => it.blockers.push(f("sim_use_unknown")),
+            Some(t) => {
+                let h = now.saturating_sub(t) / 3600;
+                if h < min_hours {
+                    it.blockers.push(Fact::new("sim_used_recent", &[("hours", h.to_string()), ("limit", min_hours.to_string())]));
+                }
+            }
+        }
+        // Who holds it now: a process naming it, or one that addresses every booted one.
+        let named: Vec<&P> = others
+            .iter()
+            .copied()
+            .filter(|p| says(p, &u) || (program(p) == "debugserver" && mine.iter().any(|t| names_pid(p, t.pid))))
+            .chain(every.iter().copied())
+            .collect();
+        if !named.is_empty() {
+            let mut names = shown_names(named.iter().copied());
+            if names.is_empty() {
+                names = named.iter().take(3).map(|p| program(p).to_string()).collect();
+            }
+            names.dedup();
+            it.blockers.push(Fact::new("sim_held", &[("names", names.join(", "))]));
+        }
+        // Its window: which device a window shows isn't read, so an open Simulator.app holds
+        // every one.
+        if window {
+            it.blockers.push(f("proc_window"));
+        }
+        let cpu: f64 = mine.iter().map(|p| p.cpu).sum();
+        if cpu >= SIMULATOR_BUSY {
+            it.blockers.push(Fact::new("proc_busy", &[("cpu", format!("{cpu:.0}"))]));
+        }
+        it.looked_at(&["use", "recent"]);
+        describe(&mut it);
+        let pids = mine.iter().map(|p| p.pid).collect();
+        out.push((it, pids));
     }
     out
 }
@@ -709,7 +899,7 @@ pub fn discover(cfg: &Config, scope: &mut ProcScope) -> Vec<Resource> {
     if let Some((prog, pre)) = cfg.simctl.as_ref().and_then(|c| c.split_first()) {
         let list = Command::new(prog).args(pre).args(["list", "devices", "booted", "-j"]).output();
         if let Some(v) = list.ok().and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok()) {
-            for (mut it, pids) in simulators(&v, &s.procs, now_secs(), cfg.min_process_hours) {
+            for (mut it, pids) in simulators(&v, &s.procs, now_secs(), cfg.min_process_hours, s.me) {
                 if cfg.measure_size {
                     let m: Mem = pids.into_iter().map(memory).sum();
                     (it.mem_bytes, it.swap_bytes) = (Some(m.ram), Some(m.swapped));
@@ -763,9 +953,15 @@ pub fn stop_approved(cfg: &Config, approved: &[(String, String)], via: &str) -> 
     stop_run(cfg, &ids, false, via)
 }
 
+/// The approval: the resource, its fingerprint, its method, and every process its stop ends
+/// by pid, start time and role. A process added, gone or replaced since is another approval.
 fn token_of(i: &Resource) -> String {
+    let mut reach: Vec<String> =
+        i.reach.iter().flat_map(|r| &r.processes).map(|p| format!("{}|{}|{}", p.pid, p.start, p.role)).collect();
+    reach.sort();
+    let reach = reach.join(",");
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in [i.id.as_str(), &i.kind, &i.key, &i.fingerprint, i.method.as_str()].iter().flat_map(|p| p.bytes().chain(std::iter::once(0))) {
+    for b in [i.id.as_str(), &i.kind, &i.key, &i.fingerprint, i.method.as_str(), &reach].iter().flat_map(|p| p.bytes().chain(std::iter::once(0))) {
         h ^= b as u64;
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
@@ -1107,22 +1303,133 @@ mod tests {
         assert!(worked(&Resource::default(), &at(1.0), 600), "an old scan didn't measure it");
     }
 
+    /// A booted device with data last changed `hours` ago.
+    fn device(dir: &std::path::Path, udid: &str, hours: u64, now: u64) -> Value {
+        let data = dir.join(udid);
+        std::fs::create_dir_all(&data).unwrap();
+        let f = std::fs::File::create(data.join("x")).unwrap();
+        let t = std::time::UNIX_EPOCH + Duration::from_secs(now - hours * 3600);
+        f.set_modified(t).unwrap();
+        std::fs::File::open(&data).unwrap().set_modified(t).unwrap();
+        json!({"udid": udid, "name": udid, "state": "Booted", "lastBootedAt": "2026-01-01T00:00:00Z", "dataPath": data})
+    }
+
+    fn sims(list: Vec<Value>, procs: &[P], now: u64) -> Vec<Vec<String>> {
+        let v = json!({"devices": {"rt": list}});
+        simulators(&v, procs, now, 24, 99_999).into_iter().map(|(r, _)| codes(&r).into_iter().map(String::from).collect()).collect()
+    }
+
     #[test]
     fn simulators_by_boot_time() {
-        let v = json!({"devices": {"rt": [
-            {"udid": "A", "name": "Old", "state": "Booted", "lastBootedAt": "2026-01-01T00:00:00Z"},
-            {"udid": "B", "name": "Off", "state": "Shutdown"},
-            {"udid": "C", "name": "No date", "state": "Booted"}]}});
+        let d = tempfile::tempdir().unwrap();
         let now = parse_iso("2026-01-03T00:00:00Z").unwrap();
-        let r = simulators(&v, &[], now, 24);
+        let v = json!({"devices": {"rt": [
+            device(d.path(), "A", 48, now),
+            {"udid": "B", "name": "Off", "state": "Shutdown"},
+            {"udid": "C", "name": "No date", "state": "Booted", "dataPath": d.path().join("A")}]}});
+        let r = simulators(&v, &[], now, 24, 99_999);
         assert_eq!(r.len(), 2);
-        assert!(r[0].0.removable);
+        assert!(r[0].0.removable, "{:?}", r[0].0.blockers);
         assert_eq!(codes(&r[1].0), ["proc_age_unknown"]);
         // The process tells the time when simctl doesn't.
         let root = p(4, 1, "launchd_sim", "/x/Devices/C/data/launchd_bootstrap.plist");
-        assert!(simulators(&v, &[root], now, 24)[1].0.removable);
+        assert!(simulators(&v, &[root], now, 24, 99_999)[1].0.removable);
+    }
+
+    #[test]
+    fn a_simulator_a_process_names_is_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let now = parse_iso("2026-01-03T00:00:00Z").unwrap();
+        let list = || vec![device(d.path(), "A", 48, now), device(d.path(), "B", 48, now)];
+        let spawn = P { ppid: 50, ..p(60, 50, "/x/simctl", "spawn A notifyutil -w x") };
+        let r = sims(list(), &[spawn], now);
+        assert_eq!((r[0].clone(), r[1].is_empty()), (vec!["sim_held".to_string()], true));
+        // The device's own processes name it too, and don't hold it.
+        let own = p(5, 4, "/x/Devices/A/data/app", "A");
+        let root = p(4, 1, "launchd_sim", "/x/Devices/A/data/launchd_bootstrap.plist");
+        assert!(sims(list(), &[root, own], now).iter().all(Vec::is_empty));
+    }
+
+    #[test]
+    fn a_simulator_a_process_without_a_udid_keeps_every_booted_one() {
+        let d = tempfile::tempdir().unwrap();
+        let now = parse_iso("2026-01-03T00:00:00Z").unwrap();
+        let list = || vec![device(d.path(), "A", 48, now), device(d.path(), "B", 48, now)];
+        let booted = p(60, 1, "/x/simctl", "io booted screenshot");
+        assert!(sims(list(), &[booted], now).iter().all(|c| c == &["sim_held"]));
+        let test = p(61, 1, "/x/xcodebuild", "test -scheme App");
+        assert!(sims(list(), &[test], now).iter().all(|c| c == &["sim_held"]));
+        // One that names its device holds that one only.
+        let one = p(62, 1, "/x/xcodebuild", "test -destination platform=iOS Simulator,id=B");
+        assert_eq!(sims(list(), &[one], now), [vec![], vec!["sim_held".to_string()]]);
+    }
+
+    #[test]
+    fn a_simulator_with_its_window_open_is_kept_and_window_titles_unread_keep_every_one() {
+        let d = tempfile::tempdir().unwrap();
+        let now = parse_iso("2026-01-03T00:00:00Z").unwrap();
         let app = p(5, 1, "/X/Simulator.app/Contents/MacOS/Simulator", "");
-        assert_eq!(codes(&simulators(&v, &[app], now, 24)[0].0), ["proc_window"]);
+        let r = sims(vec![device(d.path(), "A", 48, now), device(d.path(), "B", 48, now)], &[app], now);
+        assert!(r.iter().all(|c| c == &["proc_window"]), "{r:?}");
+    }
+
+    #[test]
+    fn a_simulator_xcode_debugs_is_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let now = parse_iso("2026-01-03T00:00:00Z").unwrap();
+        let list = || vec![device(d.path(), "A", 48, now), device(d.path(), "B", 48, now)];
+        let root = p(4, 1, "launchd_sim", "/x/Devices/A/data/launchd_bootstrap.plist");
+        let app = p(7, 4, "/x/App", "");
+        let dbg = p(60, 1, "/x/debugserver", "--attach=7");
+        assert_eq!(sims(list(), &[root.clone(), app.clone(), dbg], now), [vec!["sim_held".to_string()], vec![]]);
+        // A debugger tied to no device's process could be on any.
+        let loose = p(61, 1, "/x/debugserver", "--attach=12345");
+        assert!(sims(list(), &[root, app, loose], now).iter().all(|c| c == &["sim_held"]));
+    }
+
+    #[test]
+    fn a_simulator_used_lately_is_kept_whatever_its_boot() {
+        let d = tempfile::tempdir().unwrap();
+        let now = parse_iso("2026-01-10T00:00:00Z").unwrap();
+        // Booted a week and more ago; its data changed an hour ago.
+        assert_eq!(sims(vec![device(d.path(), "A", 1, now)], &[], now), [vec!["sim_used_recent".to_string()]]);
+        // Data that can't be read: when it was used isn't known.
+        let gone = json!({"udid": "G", "name": "G", "state": "Booted", "lastBootedAt": "2026-01-01T00:00:00Z", "dataPath": d.path().join("none")});
+        assert_eq!(sims(vec![gone], &[], now), [vec!["sim_use_unknown".to_string()]]);
+    }
+
+    /// Its processes' processor time, from the scan to right before the stop.
+    #[test]
+    fn a_simulator_that_worked_since_the_scan_is_not_stopped() {
+        let it = |cpu: f64| Resource { kind: "proc-simulator".into(), cpu_secs: Some(cpu), ..Default::default() };
+        // An idle device in a minute: under 1 second and 2% of the time.
+        assert!(!worked(&it(100.0), &it(101.5), 60));
+        assert!(worked(&it(100.0), &it(110.0), 60));
+    }
+
+    /// Booted again since the scan: another instance, another resource.
+    #[test]
+    fn a_simulator_replaced_since_the_scan_is_not_stopped() {
+        let d = tempfile::tempdir().unwrap();
+        let now = parse_iso("2026-01-10T00:00:00Z").unwrap();
+        let list = json!({"devices": {"rt": [device(d.path(), "A", 48, now)]}});
+        let first = p(4, 1, "launchd_sim", "/x/Devices/A/data/launchd_bootstrap.plist");
+        let again = P { start: "later".into(), ..p(8, 1, "launchd_sim", "/x/Devices/A/data/launchd_bootstrap.plist") };
+        let a = simulators(&list, &[first], now, 24, 99_999).remove(0).0;
+        let b = simulators(&list, &[again], now, 24, 99_999).remove(0).0;
+        assert!(!b.same(&a) && a.fingerprint != b.fingerprint);
+    }
+
+    #[test]
+    fn a_simulator_no_sign_holds_is_offered() {
+        let d = tempfile::tempdir().unwrap();
+        let now = parse_iso("2026-01-10T00:00:00Z").unwrap();
+        let root = p(4, 1, "launchd_sim", "/x/Devices/A/data/launchd_bootstrap.plist");
+        let r = simulators(&json!({"devices": {"rt": [device(d.path(), "A", 48, now)]}}), std::slice::from_ref(&root), now, 24, 99_999);
+        assert!(r[0].0.removable, "{:?}", r[0].0.blockers);
+        // Working: its processes use the processor.
+        let busy = P { cpu: 5.0, ..p(5, 4, "/x/backboardd", "") };
+        assert_eq!(sims(vec![device(d.path(), "A", 48, now)], &[root, busy], now), [vec!["proc_busy".to_string()]]);
     }
 
     /// What the system said about a process, as `known` gets it.
@@ -1181,16 +1488,16 @@ mod tests {
         let look = |rec: &crate::hosts::ClaudeProc, root: P, kids: Vec<P>| -> Vec<String> {
             let all: Vec<&P> = std::iter::once(&root).chain(&kids).collect();
             let back = Back { saved: true, in_app: true };
-            keeps("Claude Code", Some(rec), &root, &all, back, now, 24, 1).0.into_iter().map(|b| b.code).collect()
+            keeps("Claude Code", Some(rec), &root, &all, back, now, 24, 1, Ok(vec![])).0.into_iter().map(|b| b.code).collect()
         };
         let root = || p(10, 1, "/x/claude", "");
         let later = |exe: &str, args: &str| P { elapsed: DAY, ..p(11, 10, exe, args) };
         let none: [&str; 0] = [];
-        assert_eq!(look(&rec, root(), vec![p(11, 10, "node", "/s/server.js")]), none);
         assert_eq!(look(&rec, root(), vec![later("/b/some-mcp", ""), later("node", "/s/x-mcp/index.js")]), none);
         assert_eq!(look(&rec, root(), vec![later("git", "-c protocol.ext.allow=never log")]), none);
         let run = ["session_running"];
-        assert_eq!(look(&rec, root(), vec![later("node", "server.js")]), run);
+        // Timing alone tells nothing: started a day later, it isn't known what it is.
+        assert_eq!(look(&rec, root(), vec![later("node", "server.js")]), ["session_role_unknown"]);
         assert_eq!(look(&rec, root(), vec![later("/x/claude", "-p go")]), run);
         assert_eq!(look(&rec, root(), vec![p(11, 10, "/bin/zsh", "-c source /h/.claude/shell-snapshots/s.sh")]), run);
         assert_eq!(look(&rec, root(), vec![p(11, 10, "/n/vite", "")]), run);
@@ -1202,6 +1509,62 @@ mod tests {
         assert_eq!(look(&rec, p(10, 1, "/x/other", ""), vec![]), ["session_no_record"]);
         let old = crate::hosts::ClaudeProc { status: None, ..rec.clone() };
         assert_eq!(look(&old, root(), vec![]), ["session_no_record"]);
+    }
+
+    /// Started with the session is not told as its own by that: a child at +60 seconds that
+    /// nothing names keeps the session.
+    #[test]
+    fn a_process_started_with_the_session_is_not_its_own_by_that() {
+        let root = p(10, 1, "/x/claude", "");
+        let kid = P { elapsed: root.elapsed.saturating_sub(60), ..p(11, 10, "node", "/s/server.js") };
+        let all = [&root, &kid];
+        assert_eq!(roles(&root, &all)[&11], Role::Unknown);
+    }
+
+    #[test]
+    fn an_mcp_server_by_name_is_its_own() {
+        let root = p(10, 1, "/x/claude", "");
+        // Through the shell that ends it when its input closes, with a helper of its own.
+        let sh = p(11, 10, "/bin/sh", "-c exec 3<&0; \"$@\" & wait sh /b/npx some-mcp");
+        let npx = p(12, 11, "/b/npx", "-y @x/some-mcp");
+        let mcp = p(13, 12, "/b/some-mcp", "");
+        let helper = p(14, 13, "/usr/bin/caffeinate", "");
+        let all = [&root, &sh, &npx, &mcp, &helper];
+        let r = roles(&root, &all);
+        assert!([11, 12, 13, 14].iter().all(|p| r[p] == Role::Own), "{r:?}");
+        // A wrapper of something no one names is not its own.
+        let other = p(15, 10, "/bin/sh", "-c run-it");
+        let what = p(16, 15, "/opt/tool", "");
+        let all = [&root, &other, &what];
+        assert_eq!(roles(&root, &all)[&15], Role::Unknown);
+    }
+
+    #[test]
+    fn a_shell_command_is_asked() {
+        let root = p(10, 1, "/x/claude", "");
+        let sh = p(11, 10, "/bin/zsh", "-c source /h/.claude/shell-snapshots/s.sh && make");
+        let make = p(12, 11, "/usr/bin/make", "");
+        let all = [&root, &sh, &make];
+        let r = roles(&root, &all);
+        assert_eq!((r[&11], r[&12]), (Role::Asked, Role::Asked));
+    }
+
+    /// A server under one session that something outside it is connected to keeps it.
+    #[test]
+    fn a_server_two_sessions_share_is_told() {
+        let root = p(10, 1, "/x/claude", "");
+        let srv = p(11, 10, "/b/some-mcp", "");
+        let other = p(20, 1, "/b/client", "");
+        let procs = vec![root.clone(), srv.clone(), other.clone()];
+        let all = [&root, &srv];
+        let t: Vec<Tcp> = vec![
+            (11, "127.0.0.1:7000->127.0.0.1:50000".into(), true),
+            (20, "127.0.0.1:50000->127.0.0.1:7000".into(), true),
+        ];
+        assert_eq!(shared_with(&t, &all, &procs).iter().map(|p| p.pid).collect::<Vec<_>>(), [20]);
+        // Its own parts talking to each other don't count.
+        let t2: Vec<Tcp> = vec![(11, "a->b".into(), true), (10, "b->a".into(), true)];
+        assert!(shared_with(&t2, &all, &procs).is_empty());
     }
 
     /// The only process ever signalled here is one this test started.

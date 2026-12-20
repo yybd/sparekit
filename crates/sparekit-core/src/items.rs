@@ -738,6 +738,8 @@ pub fn fact_en(x: &Fact) -> String {
         "downloaded_only" => "nothing of yours: only downloaded files".into(),
         "frees_nothing" => "removing it frees nothing: all of it is shared with files that stay (hard links or clones)".into(),
         "frees_little" => format!("removing it frees only {}: the rest is shared with files that stay", a("bytes")),
+        "reach_kept" => format!("{} inside it is kept, and removing this would remove it", a("path")),
+        "reach_unknown" => format!("{} inside it couldn't be checked, and removing this would remove it", a("path")),
         "cb_none" => "nothing brings it back".into(),
         "temp_session_open" => format!("its {} session is running", a("agent")),
         "temp_in_use" => format!("{} (pid {}) is working in it", a("command"), a("pid")),

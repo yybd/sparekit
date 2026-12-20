@@ -43,7 +43,6 @@ fn the_session(r: &ScanReport, pid: i32) -> Resource {
 /// Case 1: A folder removed and made again at the same path between the dry run and the approval
 /// is another folder: the approval no longer matches.
 #[test]
-#[ignore = "stage 2: a resource's fingerprint is its last use"]
 fn a_folder_made_again_at_the_same_path_is_another_resource() {
     let m = Machine::full(here());
     let it = get(&m, &m.scan(), "build-dir", BUILD).clone();
@@ -61,16 +60,18 @@ fn a_folder_made_again_at_the_same_path_is_another_resource() {
 /// Case 2: A process under a session replaced by another, with the same number of processes: the
 /// approval named every process the stop ends, so it no longer matches.
 #[test]
-#[ignore = "stage 2: a stop's approval names the session only"]
 fn a_replaced_process_needs_a_new_approval() {
     let mut m = Machine::empty(here());
-    // Its one child is a new `sleep` every second.
-    let pid = m.session_running("while :; do sleep 1; done");
+    // Its one child is a new MCP server every two seconds: told as its own, and another each
+    // time. (A process caught while it ends can't be read, and is unknown: not this test's.)
+    let mcp = m.mcp();
+    let pid = m.session_running(&format!("while :; do '{}' 2; done", mcp.display()));
     std::thread::sleep(Duration::from_millis(300));
     let s = the_session(&m.scan(), pid);
     let dry = stop(&m.cfg, std::slice::from_ref(&s.id), true, "app").unwrap().remove(0);
+    assert_eq!(dry.outcome, "would-stop", "{:?}", dry.reason);
     let token = dry.token.expect("a dry run gives a token");
-    std::thread::sleep(Duration::from_millis(1500));
+    std::thread::sleep(Duration::from_millis(2500));
     let r = stop_approved(&m.cfg, &[(s.id.clone(), token)], "app").unwrap().remove(0);
     assert_eq!(r.outcome, "refused", "{:?}", r.reason);
 }
@@ -78,9 +79,33 @@ fn a_replaced_process_needs_a_new_approval() {
 /// Case 3: Two sessions share one MCP server: stopping one never ends what the other uses, and when
 /// that can't be told, no stop is offered.
 #[test]
-#[ignore = "stage 2: what a session's processes are shared with isn't told"]
 fn a_server_two_sessions_share_is_never_ended() {
-    panic!("stage 2 builds the holder's answer of whose a process is, which this case needs");
+    let mut m = Machine::empty(here());
+    // A server of its own, told by name, that listens on the loopback and writes its port.
+    let srv = m.write(
+        "bin/srv.pl",
+        "use IO::Socket::INET; my $s = IO::Socket::INET->new(Listen => 5, LocalAddr => '127.0.0.1', LocalPort => 0) or die; \
+         open(my $f, '>', \"$ARGV[0].tmp\"); print $f $s->sockport; close $f; rename(\"$ARGV[0].tmp\", $ARGV[0]); \
+         my $c = $s->accept; sleep 90;",
+    );
+    let cli = m.write("bin/cli.pl", "use IO::Socket::INET; my $c = IO::Socket::INET->new(\"127.0.0.1:$ARGV[0]\") or die; sleep 90;");
+    let port_file = m.home.join("port");
+    let net = m.program("net-mcp", "/usr/bin/perl");
+    let pid = m.session_running(&format!("'{}' '{}' '{}' & wait", net.display(), srv.display(), port_file.display()));
+    let port = (0..100)
+        .find_map(|_| {
+            std::thread::sleep(Duration::from_millis(50));
+            fs::read_to_string(&port_file).ok()
+        })
+        .expect("the server listens");
+    // Alone, nothing outside uses its server. (Just started, it may still count as busy.)
+    let alone = the_session(&m.scan(), pid);
+    assert!(!alone.blockers.iter().any(|b| b.code.starts_with("session_share")), "{:?}", alone.blockers);
+    // Another program, as another session's would be, connects to it.
+    m.start(Path::new("/usr/bin/perl"), &[cli.to_str().unwrap(), port.trim()]);
+    std::thread::sleep(Duration::from_millis(400));
+    let s = the_session(&m.scan(), pid);
+    assert!(!s.removable && s.blockers.iter().any(|b| b.code == "session_shared"), "{:?}", s.blockers);
 }
 
 /// Case 4: A kind turned off, inside a resource of another kind: an action that would remove it is
@@ -249,11 +274,10 @@ fn a_method_the_system_cant_carry_out_is_review_and_shown() {
 
 /// Case 14: A process under a session whose role can't be told keeps the stop.
 #[test]
-#[ignore = "stage 2: a process started within three minutes of its session counts as its own"]
 fn a_process_whose_role_cant_be_told_keeps_the_stop() {
     let mut m = Machine::empty(here());
     // A `sleep` no holder can name, started with the session.
-    let pid = m.session();
+    let pid = m.session_running("sleep 90 & sleep 90; :");
     std::thread::sleep(Duration::from_millis(300));
     let s = the_session(&m.scan(), pid);
     assert!(!s.removable, "offered with a process no one can tell: {:?}", s.blockers);

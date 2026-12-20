@@ -33,6 +33,31 @@ pub struct SessionParts {
     pub quiet_secs: Option<u64>,
 }
 
+/// What a resource's action reaches: every process a stop ends, every resource inside a
+/// folder that goes with it. An approval covers all of it, and all of it is gathered again
+/// right before the action.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Reach {
+    /// The processes a stop ends, the one it is asked of first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub processes: Vec<Reached>,
+    /// The resources found inside a folder, by id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inside: Vec<String>,
+}
+
+/// One process a stop ends: by its pid and start time, so one that replaced it is another.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Reached {
+    pub pid: i32,
+    pub start: String,
+    /// `session` for the one asked; under it `own` (what it runs for itself, told by name),
+    /// `asked` (something it was asked to run) or `unknown`.
+    pub role: String,
+    /// Its program, as shown.
+    pub name: String,
+}
+
 /// A running agent session is a resource: a `Resource` of kind `proc-session`, with its parts.
 /// Only a person can stop it, in the app or on the page: no agent and no command can.
 pub type AgentSession = Resource;
@@ -170,7 +195,7 @@ pub struct Totals {
 }
 
 /// Raised whenever a reader of an older report would get a newer one wrong.
-pub const REPORT_VERSION: u32 = 5;
+pub const REPORT_VERSION: u32 = 6;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ScanReport {
@@ -430,6 +455,9 @@ pub struct Resource {
     /// Made again by every look, so never saved.
     #[serde(skip)]
     pub looked: Vec<String>,
+    /// What its action reaches, besides itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<Reach>,
     /// What else is worth knowing.
     #[serde(default)]
     pub facts: Vec<Fact>,

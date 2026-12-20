@@ -330,9 +330,16 @@ impl Machine {
     }
 
     /// A session of the Claude app idle for three days, working in a folder of its own, with
-    /// a process started under it.
+    /// an MCP server of its own, told by name, started under it.
     pub fn session(&mut self) -> i32 {
-        self.session_running("sleep 90 & sleep 90; :")
+        let mcp = self.mcp();
+        self.session_running(&format!("'{0}' 90 & '{0}' 90; :", mcp.display()))
+    }
+
+    /// An MCP server by its name: a `sleep` called `fixture-mcp`, the seconds it runs its
+    /// argument.
+    pub fn mcp(&self) -> PathBuf {
+        self.program("fixture-mcp", "/bin/sleep")
     }
 
     /// The same session, its process a shell running `script`.
@@ -356,7 +363,7 @@ impl Machine {
     /// Programs left behind once what started them ended: an MCP server, a dev server, an
     /// agent's shell and an emulator.
     fn leftovers(&mut self) {
-        let mcp = self.program("fixture-mcp", "/bin/sleep");
+        let mcp = self.mcp();
         self.start(&mcp, &["90"]);
         let vite = self.program("vite", "/bin/sleep");
         self.start(&vite, &["90"]);

@@ -31,23 +31,17 @@ follows; when the page is empty it goes. The order the lines are closed in is
   `holders` field, which lists every process in a folder; `memory::Holder` for a program's
   share of memory; `held` for sparekit's own trash; `model::Check` for an entry of the
   evidence set.
-- **A process under a session that started within three minutes of it counts as its own**
-  (`WITH_IT` in `procs.rs`): by the model only one told positively is `Own`, and any other
-  is `Unknown`.
-- **A stop's approval names the session only** (`token_of`: its id, key, fingerprint and
-  method), and the stop gathers the processes under it again.
-- **A booted simulator is kept by a question no source answers**: who booted it
-  (`made_by`), so no simulator is offered to stop. By the model the question leaves the
-  kind and "in use" asks who holds each device now (the owner's word, 20.12.2026; plan.md,
-  stage 2). Today Simulator.app open holds every simulator, and a simulator's last use is
-  its boot.
+- **Which device a Simulator.app window shows isn't read**: an open Simulator.app holds
+  every booted simulator, the fallback stage 2 allows.
+- **A server a session shares over a Unix socket isn't seen**: only TCP connections tell
+  that another program uses what runs under a session.
+- **A folder's reach is gathered at the scan only**: right before a removal its provider
+  looks at the folder again, but the resources found inside it aren't gathered again.
 
 ## In the interfaces
 
 Where an interface doesn't yet do what [interface.md](interface.md) says.
 
-- **The dialog doesn't list what a stop ends.** It names the session; the processes under
-  it are gathered again at the stop and not shown.
 - **"Couldn't check" and "yours to decide" aren't told apart everywhere**: what can't be
   done here is shown as couldn't check.
 - **No interface names kinds that are off**, and the Rules screen has no switch per kind:
@@ -73,9 +67,9 @@ today. Each is a test in `crates/sparekit-core/tests/cases.rs`, ignored until it
 
 | Case | Today |
 |---|---|
-| A folder is removed and made again at the same path between the dry run and the approval | no: an item's fingerprint is its last use |
-| A process under a session is replaced, with the same number of processes | no: the approval names the session only |
-| Two sessions share one MCP server | not checked |
+| A folder is removed and made again at the same path between the dry run and the approval | yes: the fingerprint names the folder itself (its volume, its number there, when it was made) |
+| A process under a session is replaced, with the same number of processes | yes: the approval names every process the stop ends |
+| Two sessions share one MCP server | yes over TCP: a server under a session that another program is connected to keeps it; a share over a Unix socket isn't seen |
 | A kind is off, inside a resource of another kind | no: there is no switch per kind yet |
 | A holder's records can't be read, or changed format | yes for Claude Code and the Claude app |
 | A folder and one inside it chosen together, or two resources sharing data | yes for a folder and one inside it: what is inside an offered resource isn't offered apart; two resources sharing data not checked |
@@ -86,5 +80,5 @@ today. Each is a test in `crates/sparekit-core/tests/cases.rs`, ignored until it
 | A process's working folder is read but its open files can't be | yes: on Linux one of the user's processes read in part, and on macOS an `lsof` that couldn't read a process, leave the "open in it" check unknown for every resource |
 | A worktree holds a build folder of a kind that is off | no: there is no switch per kind yet |
 | The system can't carry out the kind's method | in part: `no_trash`, `not_here` give missing |
-| A process under a session whose role can't be told | no: the three-minute rule |
+| A process under a session whose role can't be told | yes: only a process told by name is its own, and any other keeps the session |
 | Bringing back to a path something now holds | yes (`restore.rs`) |

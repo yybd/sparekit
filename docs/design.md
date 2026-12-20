@@ -385,9 +385,8 @@ these holdings:
   Simulator.app open holds every one); Xcode's debugger is attached to a process in it, or
   Xcode builds or tests for it; its processor time moves. Its last use is the latest
   change in its data folder, not its boot. Who booted it isn't asked: no source tells.
-  **Not yet so in the code:** Simulator.app open, or Xcode building or testing anything,
-  holds every simulator; its last use is its boot; and the unasked "who booted it" keeps
-  every one (plan.md, stage 2);
+  **Not yet so in the code:** which device a window shows isn't read, so Simulator.app
+  open holds every one;
 - **emulators**: what started it still runs; it has a window (one started by Android Studio
   shows inside Studio's, so it counts as hidden only once Studio is gone); something other
   than `adb` is connected to it; it uses 10% CPU or more;

@@ -21,12 +21,12 @@ fn stays(code: &str) -> &'static str {
     match code {
         "kept_by_you" => "you",
         "booted" | "emulator_running" | "devices_booted" | "procs_in_repo" | "model_open" | "wt_in_use" | "proc_window"
-        | "proc_connected" | "proc_busy" | "proc_tty" | "proc_agent_inside" | "proc_self" | "proc_tests" | "proc_parent"
+        | "proc_connected" | "proc_busy" | "proc_tty" | "proc_agent_inside" | "proc_self" | "proc_tests" | "proc_parent" | "sim_held"
         | "session_busy" | "session_running" | "temp_session_open" | "temp_in_use" | "files_open" | "claimed" => "use",
         "temp_session_idle" => "session",
         "used_by_avds" | "devices_with_apps" | "not_deletable" | "newest_support" | "version_used" | "version_default" | "version_newest"
         | "playwright_used" | "rust_default" => "needed",
-        "release_files" | "not_ignored" | "tracked_files" | "build_local_files" | "wt_nested_repo" | "nested_repo" => "holds",
+        "release_files" | "not_ignored" | "tracked_files" | "build_local_files" | "wt_nested_repo" | "nested_repo" | "reach_kept" => "holds",
         "frees_little" | "frees_nothing" | "other_disk" => "little",
         "proc_young" => "recent",
         "session_no_record" | "session_unsaved" => "unchecked",
@@ -108,6 +108,9 @@ const PROTECTED: &[&str] = &[
     "kept_by_you", "claimed", "wt_changes_stay", "wt_session_stays", "temp_session_open", "temp_session_idle", "temp_in_use", "files_open",
     // Work that exists nowhere else: a built package, a file the build folder alone keeps.
     "release_files", "build_local_files",
+    // Something kept inside it that its removal would take with it.
+    "reach_kept",
+    "sim_held", "sim_used_recent",
 ];
 
 pub(crate) fn missing(code: &str) -> bool {
@@ -133,7 +136,7 @@ pub fn of_worktree(w: &Worktree) -> &'static str {
     if w.removable {
         return "candidate";
     }
-    let by_you = w.wt().kept_by.iter().any(|f| f.code == "kept_by_you");
+    let by_you = w.wt().kept_by.iter().any(|f| matches!(f.code.as_str(), "kept_by_you" | "reach_kept"));
     let finished = !w.wt().release_files.is_empty();
     if w.wt().dirty.is_some_and(|d| d > 0) || !w.wt().in_use.is_empty() || w.wt().held.is_some() || by_you || finished {
         "protected"

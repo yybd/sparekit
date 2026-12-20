@@ -125,7 +125,7 @@ pub const ENGINE_ASKS: &[&str] = &["use", "keep", "claims", "worth"];
 
 /// The facts the engine answers its own questions with, for every provider.
 pub const ENGINE_ANSWERS: &[(&str, &[&str])] = &[
-    ("use", &["files_open", "open_unknown"]),
+    ("use", &["files_open", "open_unknown", "reach_kept", "reach_unknown"]),
     ("keep", &["kept_by_you", "not_here"]),
     ("claims", &["claimed", "unread_claim"]),
     ("worth", &["frees_little", "frees_nothing", "other_disk", "no_trash"]),
@@ -208,6 +208,15 @@ pub const ALL: &[&Provider] = &[
 /// What every process is asked before it is stopped.
 pub const STOP: &[&str] = &["use", "recent", "made_by"];
 
+/// A booted simulator: who booted it no source tells, so that isn't asked; whether anyone
+/// still needs it is, through who holds it now (the owner's word, 20.12.2026).
+pub const SIMULATOR: &[&str] = &["use", "recent"];
+
+/// A kind stopped with only these questions.
+pub const fn stop_asking(id: &'static str, name: &'static str, asks: &'static [&'static str]) -> Kind {
+    Kind { id, name, action: Action::Stop, asks }
+}
+
 /// Every provider.
 pub fn every() -> impl Iterator<Item = &'static Provider> {
     ALL.iter().copied()
@@ -258,6 +267,13 @@ pub fn admit_one(p: &Provider, it: &mut Resource) {
         "{} removes a {} by {}, which its action doesn't allow", p.id, it.kind, it.method.as_str());
     if !allowed {
         it.method = Method::None;
+    }
+    // The thing itself, not only what it holds: a folder made again at the same path is
+    // another resource. A worktree's own classification adds it.
+    if it.kind != "worktree" {
+        if let Some(id) = it.path.as_deref().map(crate::platform::identity).filter(|i| !i.is_empty()) {
+            it.fingerprint = format!("{}|{id}", it.fingerprint);
+        }
     }
     let may = it.blockers.is_empty() && it.method != Method::None;
     // A worktree comes judged by its provider, with more than its blockers: the engine only
