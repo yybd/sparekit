@@ -1,0 +1,148 @@
+# The model: resources, holdings, holders and the core
+
+*English · [עברית](he/model.md)*
+
+**Status: written at the owner's request on 2026-12-20, as the definition to build on.** Where
+the code doesn't match it yet is listed at the end. The safety rules in
+[design.md](design.md#safety-rules--every-module-keeps-them) stand above it: nothing here
+weakens one.
+
+## In one paragraph
+
+A **resource** is one thing that can be freed. A **holding** is any reason to keep it.
+Holdings are declared in three places: by the resource's kind, by the **general holder**
+for every resource, and by **holders**, one file for each program, for what they name. The
+**core** declares nothing: it gathers every holding, treats what couldn't be read as one,
+lets a resource go only when it has none, and is the only part that removes.
+
+## 1. Resource
+
+**A resource is one thing that can be freed by one action, and has a key that names it for
+good.**
+
+| | Disk | Memory |
+|---|---|---|
+| What it is | a folder or a set of files, a worktree, a simulator, a runtime, a toolchain | a running process with what it started |
+| Its key | a path, a UDID, a toolchain's name | the pid and the start time |
+| Freed by | moving to the Trash, deleting by the tool that made it, removing a worktree | stopping it |
+| What freeing gives back | the bytes on the disk, measured after | its resident memory and its swap, said before |
+
+- **Its kind** says which action it may take and which holdings are checked on it. A
+  resource provider finds resources of the kinds it declares.
+- **Its fingerprint** is what must be unchanged between the scan and the removal.
+- **Not a resource:** an amount of memory in the RAM; what takes room that no action frees
+  (the RAM's wired part, the system's cached files, the images inside a VM); a program
+  sparekit may not stop.
+
+## 2. Holding
+
+**A holding is any reason to keep a resource.** Every holding is of one of four types,
+because each one is shown and answered differently:
+
+| Type | What it means | Examples | The answer it gives |
+|---|---|---|---|
+| **Use** | something uses it, now or lately | a file open in it, a running session working in it, a terminal holding a process, recent use | `protected` |
+| **Value** | it holds something that would be lost | uncommitted changes, a finished package, a file no build makes | `protected` |
+| **Unknown** | something needed to check it couldn't be read | a list that can't be read, processes that can't be listed | `missing` |
+| **Review** | no reason to keep is known, but removing it isn't sparekit's call | a locked worktree, a cache its own tool cleans | `review` |
+
+A resource with no holding of any type is a `candidate`. When it has several, the
+strongest answer wins: use and value over unknown, unknown over review.
+
+## 3. Who declares holdings
+
+Three sources, and only these. Each one only adds holdings: none can take one away, and
+none can say a resource is free.
+
+### 3.1 The resource's kind
+
+Each kind declares the holdings checked on resources of that kind, and its provider checks
+them by signs the system shows to anyone: a terminal, a window, a parent that still runs,
+an open connection, uncommitted changes, a package in a build folder. These are holdings
+that only make sense for that kind.
+
+### 3.2 The general holder
+
+**The holdings that apply to every resource, always.** No kind can refuse them.
+
+| Holding | Type | Applies to |
+|---|---|---|
+| A file open in it | use | every resource with a place on the disk |
+| On the user's "always keep" list | use (the user holds it) | every resource |
+| Named by a claim | use (the tool that wrote the claim holds it) | every resource with a place on the disk |
+
+A change to the general holder is a change to safety: it needs the owner's word, and a test
+fails when it changes. How much removing frees is not a holding: it is measured by the core
+as part of removal.
+
+### 3.3 Holders
+
+**A holder is a file that declares the holdings of one program, read from that program's
+own records.** Claude Code is a holder: its records say which folder a conversation works
+in, which session is running, idle or busy, and which worktree its app keeps.
+
+- **A holder names what it holds**: a path, a pid. Its holdings apply to every resource it
+  names. The resource doesn't choose whether to accept them.
+- **A holder reports states; what a state shared by every holder means is the general
+  holder's.** A holder says a conversation is open in a folder, or a session is idle
+  since an hour. That an open conversation holds the folder it works in is one rule for
+  every holder, so that no holder can leave it out.
+- **A holder only adds.** A holder that says it holds nothing frees nothing, and a
+  holder's records that can't be read are an `unknown` holding on everything they could
+  name, never an empty list.
+- **A holder is a kind of program, never a running one.** A session of Claude Code running
+  now is a resource; its holder is how sparekit reads what that session holds.
+- **A holder also says where its program keeps what it makes**: the folder it makes
+  worktrees in, the folder its sessions make scratch folders in, where its data is. That
+  isn't a holding. It lets providers find those resources and say whose they are.
+- **There is a holder only for what no sign shows.** A terminal, an editor with a file
+  open, Xcode building: the kind and the general holder find those. A program sparekit has
+  no file for is not a holder, however much it uses.
+
+Why holders are files of their own: what one program knows reaches many kinds. Claude's
+records matter to worktrees, scratch folders, agents' data and processes. Written into
+each provider, every program would be code in every provider, and one missed place a hole.
+As a holder it is written once, and the core applies it to every resource it names.
+
+## 4. The core
+
+**The core enforces. It declares no holding and knows no kind and no program.** For every
+resource it:
+
+1. **gathers** the holdings of its kind, of the general holder, and of every holder that
+   names it;
+2. **treats what couldn't be read as a holding** of type unknown;
+3. **decides**: the resource may go only when it has no holding of any type;
+4. **removes**, and is the only part that does: it looks again through the provider (the
+   same key, the same fingerprint, every holding gathered again), matches a person's
+   approval against what is there now, carries out one method of the closed list, writes
+   the log, and measures what was freed.
+
+The core also holds the two closed lists, the actions and the methods that carry them out.
+A kind chooses from them; adding to either needs the owner's word.
+
+## 5. Rules that follow from the model
+
+- **Holdings only add.** No source can remove a holding found by another.
+- **Holdings apply by what they name, not by the resource's choice.** A new kind gets the
+  general holder's holdings and every holder's, without saying so.
+- **What wasn't read holds.**
+- **Only the core decides, and only the core removes.**
+- **A new holder whose holdings would let something be stopped or removed that wasn't
+  before** needs the owner's word, as the general holder does.
+
+## Where the code doesn't match yet
+
+- **The general holder lives inside the core** (`ENGINE_ASKS`, `ENGINE_ANSWERS`), and it
+  includes "how much removing frees", which is a measurement. It is to be a file of its
+  own, without the measurement.
+- **A session's holdings are written in the processes provider** (`procs.rs`) for Claude
+  Code alone, not read from its holder's file:
+  [proposal-process-holders.md](proposal-process-holders.md).
+- **The code says "blockers" and "facts"** where this model says holdings. The four types
+  are the four answers (`outcome`).
+- **The memory bar's grouping by program is called `memory::Holder`**, and the page's
+  memory texts say a program "holds" memory. Neither is a holder or a holding; both are to
+  be renamed.
+- **[architecture.md](architecture.md)** still defines holding as a program's use only; it
+  is to follow this page.

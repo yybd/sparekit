@@ -1,6 +1,7 @@
 # Architecture
 
-How sparekit is built, and where each rule lives. The safety rules are in
+How sparekit is built, and where each rule lives. The words it is built on, resource,
+holding, holder and core, are defined in [model.md](model.md). The safety rules are in
 [design.md](design.md#safety-rules--every-module-keeps-them); every field of a provider and
 a holder is in [providers.md](providers.md); adding one, step by step, is in
 [adding.md](adding.md).
