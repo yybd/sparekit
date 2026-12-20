@@ -601,7 +601,7 @@ fn item_row(w: &Words, i: &Resource) -> Row {
 }
 
 /// What can't come back and is nothing of the user's: the same list as the page's.
-const GONE_NOT_MINE: &[&str] = &["gone_nothing", "gone_logs", "gone_temp"];
+const GONE_NOT_MINE: &[&str] = &["gone_nothing", "gone_logs", "gone_temp", "gone_settings"];
 
 /// What can't come back, as its kind declares it: said in every form of the dialog.
 fn gone(w: &Words, kind: &str) -> Vec<Line> {

@@ -832,6 +832,7 @@
     "f_gone_chats": "conversaciones y datos que solo se guardan aquí",
     "f_gone_temp": "lo que haya dentro que ninguna sesión guardó en otro sitio",
     "f_gone_device": "lo que guardaron sus apps",
+    "f_gone_settings": "sus ajustes",
     "f_gone_avd": "lo que guardaron sus apps, y sus instantáneas",
     "f_gone_vm": "todo lo que hay dentro y no se guarda en otro sitio",
     "f_gone_memory": "lo que tenía en memoria y no guardó",

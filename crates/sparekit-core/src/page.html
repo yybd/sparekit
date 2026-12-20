@@ -40,6 +40,9 @@
   .empty { color: var(--muted); padding: 18px 0; }
   .locked { margin: 14px 0 0; padding-bottom: 12px; border-bottom: 1px solid var(--ink); }
   .broken { font-weight: 600; }
+  /* The modules view: three columns that wrap, at any width. */
+  table.mods { table-layout: fixed; overflow-wrap: anywhere; }
+  table.mods th:nth-child(1) { width: 26%; } table.mods th:nth-child(2) { width: 30%; }
 
   header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; padding: 20px 0 14px; }
   .brand { display: flex; align-items: baseline; gap: 12px; }
@@ -1223,13 +1226,13 @@ function renderModules(r) {
   const off = kindsOff(r), switches = inApp && Array.isArray(data.kinds_off);
   $("mods").replaceChildren(...m.lists.filter(([, rows]) => rows.length).map(([head, rows]) => el("div", {},
     el("h3", {}, t(head)),
-    el("div", { class: "tablewrap" }, el("table", {},
+    el("table", { class: "mods" },
       el("thead", {}, el("tr", {}, ["m_name", "m_decl", "m_run"].map(h => el("th", {}, t(h))))),
       el("tbody", {}, rows.map(x => el("tr", {},
-        el("td", { dir: "ltr" }, head === "modKinds" && switches ? [kindSwitch(x.id, off), " ", x.id] : x.id,
+        el("td", {}, head === "modKinds" && switches ? kindSwitch(x.id, off) : null, " ", ltr(x.id, ""),
           x.broken ? el("div", { class: "broken" }, t("m_mark")) : null),
-        el("td", { dir: "ltr", class: "sub" }, x.decl),
-        el("td", { class: x.broken ? "broken" : "" }, x.run)))))))));
+        el("td", { class: "sub" }, x.decl),
+        el("td", { class: x.broken ? "broken" : "" }, x.run))))))));
 }
 // The kinds turned off: as the settings say now, or as the scan was made.
 const kindsOff = r => (Array.isArray(data.kinds_off) ? data.kinds_off : r.kinds_off) || [];
@@ -1422,7 +1425,7 @@ const details = x => isWt(x) ? detail(x) : itemDetail(x);
 // What each way to use an id needs, kept out of the rows.
 function idLine(x) { return el("div", { class: "sub", style: "margin-top:10px" }, t("thId") + " ", ltr(x.id), x.sized_at && data.report.scanned_at - x.sized_at > 600 ? " · " + t("sizedAgo", { ago: ago(x.sized_at) }) : ""); }
 // What can't come back and is nothing of the user's: the same list as ask.rs's.
-const GONE_NOT_MINE = ["gone_nothing", "gone_logs", "gone_temp"];
+const GONE_NOT_MINE = ["gone_nothing", "gone_logs", "gone_temp", "gone_settings"];
 function itemDetail(i) {
   const box = el("div", { class: "detail" }), proc = i.kind.startsWith("proc-");
   if (i.path) box.append(el("div", { class: "sub", style: "margin-bottom:8px" }, ltr(tilde(i.path))));
@@ -1436,7 +1439,8 @@ function itemDetail(i) {
   box.append(el("h4", {}, t(proc ? (i.removable ? "ifStopped" : "ifStoppedWould") : i.removable ? "ifRemoved" : "ifRemovedWould")));
   const kv = el("div", { class: "kv", style: "margin-bottom:10px" });
   const add = (k, v, cls) => kv.append(el("div", {}, t(k)), el("div", cls ? { class: cls } : {}, v));
-  const losesMine = i.loses.some(f => !["downloaded_only", "model_setup", "build_output", "derived_data", "cache_downloads", "proc_state", "proc_device_state", "session_loses"].includes(f.code));
+  // The same list as ask.rs's NOTHING_LOST.
+  const losesMine = i.loses.some(f => !["downloaded_only", "model_setup", "build_output", "derived_data", "cache_downloads", "proc_state", "proc_device_state", "session_loses", "device_empty"].includes(f.code));
   add(proc ? "k_stopLoses" : "loses", i.loses.map(f => el("div", {}, rich(fx(f)))), losesMine ? "lost" : null);
   add(proc ? "k_stopBack" : "comesBackK", rich(fx(i.comes_back)));
   // What can't come back: a part of its own, marked when something of the user's is in it.

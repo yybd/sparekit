@@ -100,7 +100,7 @@ pub const DEVICE_WORDS: &[(&str, &str)] = &[
 pub const DEVICES: crate::provider::Provider = crate::provider::Provider {
     id: "devices",
     kinds: &[
-        crate::provider::Kind { id: "sim-device", name: "iOS simulator", action: crate::provider::Action::Vendor, checks: &["device_running", "recent", "device_needed"], loses: &["device_apps", "device_empty"], comes_back: &["cb_device"], gone: &["gone_device"] },
+        crate::provider::Kind { id: "sim-device", name: "iOS simulator", action: crate::provider::Action::Vendor, checks: &["device_running", "recent", "device_needed"], loses: &["device_apps", "device_empty"], comes_back: &["cb_device"], gone: &["gone_device", "gone_settings"] },
         crate::provider::Kind { id: "sim-runtime", name: "simulator runtime", action: crate::provider::Action::Vendor, checks: &["device_running", "recent", "device_needed"], loses: &["downloaded_only", "runtime_devices"], comes_back: &["cb_runtime"], gone: &["gone_nothing"] },
         crate::provider::Kind { id: "android-avd", name: "Android emulator", action: crate::provider::Action::Trash, checks: &["device_running", "recent"], loses: &["avd_data"], comes_back: &["cb_avd"], gone: &["gone_avd"] },
         crate::provider::Kind { id: "android-image", name: "Android system image", action: crate::provider::Action::Trash, checks: &["recent", "device_needed"], loses: &["downloaded_only"], comes_back: &["cb_android_image"], gone: &["gone_nothing"] },

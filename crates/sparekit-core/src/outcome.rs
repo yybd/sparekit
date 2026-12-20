@@ -58,7 +58,22 @@ pub fn declare(r: &mut Resource) {
     let kind = crate::provider::kind(&r.kind);
     let stop = kind.is_some_and(|k| k.action == crate::provider::Action::Stop) || r.kind == "proc-session";
     r.frees = if stop { "memory" } else { "disk" }.into();
-    r.gone = kind.map(|k| k.gone.iter().map(|c| Fact::new(c, &[])).collect()).unwrap_or_default();
+    // A simulator with no apps has only its settings to lose: that is all that can't come
+    // back. Every other code of the kind applies as it is declared.
+    let empty = r.loses.iter().any(|l| l.code == "device_empty");
+    r.gone = kind
+        .map(|k| {
+            k.gone
+                .iter()
+                .filter(|c| match **c {
+                    "gone_device" => !empty,
+                    "gone_settings" => empty,
+                    _ => true,
+                })
+                .map(|c| Fact::new(c, &[]))
+                .collect()
+        })
+        .unwrap_or_default();
     let kind = r.kind.clone();
     for h in &mut r.holdings {
         h.ty = type_name(&kind, &h.code).into();

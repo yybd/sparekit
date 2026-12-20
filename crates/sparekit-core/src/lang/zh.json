@@ -832,6 +832,7 @@
     "f_gone_chats": "只保存在这里的对话和数据",
     "f_gone_temp": "其中没有任何会话在别处保存的内容",
     "f_gone_device": "其中的应用存储的内容",
+    "f_gone_settings": "它的设置",
     "f_gone_avd": "其中的应用存储的内容，以及它的快照",
     "f_gone_vm": "其中没有在别处保存的一切",
     "f_gone_memory": "它在内存中且未保存的内容",

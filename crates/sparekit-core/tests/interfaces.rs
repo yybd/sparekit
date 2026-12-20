@@ -480,3 +480,29 @@ fn the_page_keeps_its_look() {
         }
     }
 }
+
+/// The page and the dialog mark the same losses as the user's own: their two lists of what
+/// isn't are the same.
+#[test]
+fn the_page_and_the_dialog_mark_the_same_losses() {
+    let ask = include_str!("../src/ask.rs");
+    let quoted = |s: &str| -> Vec<String> {
+        let mut v: Vec<String> = s.split('"').skip(1).step_by(2).map(String::from).collect();
+        v.sort();
+        v
+    };
+    let between = |src: &'static str, from: &str, to: &str| -> &'static str {
+        let a = src.find(from).unwrap_or_else(|| panic!("{from}")) + from.len();
+        &src[a..a + src[a..].find(to).unwrap()]
+    };
+    assert_eq!(
+        quoted(between(ask, "const NOTHING_LOST: &[&str] = &[", "];")),
+        quoted(between(PAGE, "const losesMine = i.loses.some(f => ![", "].includes")),
+        "what isn't a loss of the user's own"
+    );
+    assert_eq!(
+        quoted(between(ask, "const GONE_NOT_MINE: &[&str] = &[", "];")),
+        quoted(between(PAGE, "const GONE_NOT_MINE = [", "];")),
+        "what can't come back and isn't the user's"
+    );
+}
