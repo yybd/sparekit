@@ -384,8 +384,10 @@ fn handle(
         }
         ("GET", "/api/id") => respond(&mut s, "200 OK", "text/plain", id),
         ("GET", "/api/state") => {
+            // Only a scan of this computer, by this version: another is not shown, and the
+            // next scan replaces it.
             let report: Value = state
-                .load_scan()
+                .scan_to_act_on()
                 .ok()
                 .and_then(|r| serde_json::to_value(r).ok())
                 .unwrap_or(Value::Null);

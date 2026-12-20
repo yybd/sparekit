@@ -38,6 +38,7 @@
   .now:disabled { background: var(--bar); color: var(--bg); }
   .err { color: var(--bad); }
   .empty { color: var(--muted); padding: 18px 0; }
+  .locked { color: var(--bad); margin: 14px 0 0; }
 
   header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; padding: 20px 0 14px; }
   .brand { display: flex; align-items: baseline; gap: 12px; }
@@ -239,6 +240,7 @@
     </div>
   </header>
   <nav class="views" id="views"></nav>
+  <p class="locked" id="locked" role="alert" hidden></p>
 
   <div id="v_space">
     <div class="hero">
@@ -637,7 +639,7 @@ function nameButton(x, withKind) {
 }
 function check(on, some, label, key, change) {
   const c = el("input", { type: "checkbox", "aria-label": label, "data-k": key });
-  c.checked = on; c.indeterminate = !on && some; c.disabled = moving();
+  c.checked = on; c.indeterminate = !on && some; c.disabled = moving() || !screen.ticks;
   c.onchange = () => { change(c.checked); render(); };
   return c;
 }
@@ -800,7 +802,7 @@ function renderBar(proc) {
   const b = el("button", { class: "now", "data-k": "act" }, inApp
     ? t(!list.length ? (proc ? "go_stopNone" : "go_removeNone") : (proc ? (list.every(isSess) ? "go_stopSess" : "go_stop") : "go_remove") + (list.length === 1 ? "One" : ""), { n: list.length, size })
     : t("goCommands", { n: list.length, size }));
-  b.disabled = !list.length || moving();
+  b.disabled = !list.length || moving() || !!screen.locked;
   b.onclick = () => inApp ? act(list.map(x => x.id), proc) : go("agent");
   box.replaceChildren(b, el("p", { class: "sub", role: "status" }, [note, more].filter(Boolean).join(" ")));
 }
@@ -1027,16 +1029,39 @@ function drawWho() {
   box.replaceChildren(...out);
 }
 
+// What a screen is in, from the page's state alone (interface.md, "The states of a
+// screen"): what the header says, the line at the top of every screen, whether ticks and
+// the button work, what an empty list says, and whether there are totals. Pure: `d` is
+// /api/state, `can` whether this page can ask, `req` where its last request stands.
+function screenState(d, can, req) {
+  const r = d.report;
+  const s = { status: [], error: d.last_error || null, locked: null, ticks: true, act: can, empty: null, totals: !!r, commands: !can, open: false };
+  if (d.scanning) s.status.push(["scanning"]);
+  // An earlier scan stays on the screen while the next one runs, marked with its time.
+  if (r) s.status.push(["scanned", { at: r.scanned_at }]);
+  if (!d.scanning && d.next_scan_at > d.now) s.status.push(["next", { n: Math.max(1, Math.round((d.next_scan_at - d.now) / 60)) }]);
+  if (!s.status.length) s.status.push(["noScan"]);
+  if (!r) {
+    Object.assign(s, { empty: "firstScan", ticks: false, act: false });
+    return s;
+  }
+  if (![...(r.worktrees || []), ...(r.items || [])].some(x => x.removable)) s.empty = "nothingCan";
+  // Settings that can't be read: nothing may be removed, so nothing can be ticked or asked.
+  if (r.settings_error) Object.assign(s, { locked: r.settings_error, ticks: false, act: false });
+  // A question open in a dialog: the button waits for it.
+  if (req && ["checking", "asking", "working"].includes(req.state)) Object.assign(s, { open: true, act: false });
+  return s;
+}
+let screen = { ticks: true, act: true };
 function render() {
   // Everything is drawn again: the keyboard's place is kept.
   const at = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null;
   const r = data.report;
-  const st = [];
-  if (data.scanning) st.push(t("scanning"));
-  else if (r) st.push(t("scanned", { ago: ago(r.scanned_at) }));
-  if (!data.scanning && data.next_scan_at > data.now) st.push(t("next", { n: Math.max(1, Math.round((data.next_scan_at - data.now) / 60)) }));
-  $("status").textContent = st.join(" · ") || t("noScan");
-  if (data.last_error) $("status").append(" · ", el("span", { class: "err" }, said(data.last_error)));
+  screen = screenState(data, inApp, says);
+  $("status").textContent = screen.status.map(([k, a]) => k === "scanned" ? t(k, { ago: ago(a.at) }) : t(k, a)).join(" · ");
+  if (screen.error) $("status").append(" · ", el("span", { class: "err" }, said(screen.error)));
+  $("locked").hidden = !screen.locked;
+  if (screen.locked) $("locked").replaceChildren(...rich(t("y_error", { e: said(screen.locked) })));
   $("rescan").disabled = data.scanning;
   const stop = r ? stoppable(r).filter(x => x.removable).length : 0;
   $("views").replaceChildren(...VIEWS.map(v => {
@@ -1069,8 +1094,12 @@ function render() {
     $("notesBox").hidden = !pn.length;
     $("notes").replaceChildren(...pn.map(x => el("li", {}, x)));
   } else {
+    // No scan: no totals, and every list says so in one line.
+    for (const id of ["rem", "memCan"]) $(id).textContent = "–";
+    for (const id of ["remK", "memCanK"]) $(id).textContent = "";
     $("staysBox").hidden = true;
-    $("groups").replaceChildren(el("p", { class: "empty" }, t("firstScan")));
+    $("groups").replaceChildren(el("p", { class: "empty" }, t(screen.empty)));
+    $("procs").replaceChildren(el("p", { class: "empty" }, t(screen.empty)));
   }
   if (at) { const e = document.querySelector(`[data-k="${CSS.escape(at)}"]`); if (e) e.focus({ preventScroll: true }); }
 }

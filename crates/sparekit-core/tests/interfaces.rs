@@ -358,3 +358,98 @@ fn the_modules_view_changes_nothing_but_a_switch_and_a_threshold() {
     }
     assert!(!tool_schemas().to_string().contains("module"));
 }
+
+/// Each row of interface.md's "The states of a screen": the page given that state, through
+/// its own `screenState`, and what it shows.
+#[test]
+fn every_state_of_a_screen_shows_what_it_says() {
+    use serde_json::json;
+    let m = Machine::full(here());
+    let r = serde_json::to_value(m.scan()).unwrap();
+    let with = |f: &dyn Fn(&mut serde_json::Value)| {
+        let mut x = r.clone();
+        f(&mut x);
+        x
+    };
+    let nothing = with(&|x| {
+        for list in ["worktrees", "items"] {
+            for it in x[list].as_array_mut().unwrap() {
+                it["removable"] = json!(false);
+            }
+        }
+    });
+    let locked = with(&|x| x["settings_error"] = json!("settings.json couldn't be read: expected value at line 1"));
+    let base = json!({"now": 1000, "scanning": false, "next_scan_at": 0, "last_error": null});
+    let state = |report: &serde_json::Value, extra: serde_json::Value| {
+        let mut d = base.clone();
+        d["report"] = report.clone();
+        for (k, v) in extra.as_object().unwrap() {
+            d[k] = v.clone();
+        }
+        d
+    };
+    // (row, data, can the page ask, the last request)
+    let cases = [
+        ("no scan yet", state(&json!(null), json!({"scanning": true})), true, json!(null)),
+        ("scanning, with an earlier scan", state(&r, json!({"scanning": true})), true, json!(null)),
+        ("the scan failed", state(&r, json!({"last_error": "the disk couldn't be read"})), true, json!(null)),
+        ("nothing can go", state(&nothing, json!({})), true, json!(null)),
+        ("a source couldn't be read", state(&r, json!({})), true, json!(null)),
+        ("the settings can't be read", state(&locked, json!({})), true, json!(null)),
+        ("another machine or version", state(&json!(null), json!({})), true, json!(null)),
+        ("the page can't ask", state(&r, json!({})), false, json!(null)),
+        ("a request is with the person", state(&r, json!({})), true, json!({"state": "asking", "verb": "remove"})),
+        ("a request ended", state(&r, json!({})), true, json!({"state": "done", "verb": "remove", "done": ["a"], "kept": [{"id": "b", "why": "changed"}]})),
+        ("a resource changed since the scan", state(&r, json!({})), true, json!({"state": "done", "verb": "remove", "done": [], "kept": [{"id": "b", "because": [{"code": "tree_dirty", "args": {"n": "1"}}]}]})),
+        ("the MCP's own page", state(&r, json!({})), true, json!(null)),
+    ];
+    let js = format!(
+        "{}\nconst cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));\n\
+         console.log(JSON.stringify(cases.map(([d, can, req]) => screenState(d, can, req))));",
+        page_fn("screenState")
+    );
+    let input = serde_json::to_string(&cases.iter().map(|(_, d, can, req)| json!([d, can, req])).collect::<Vec<_>>()).unwrap();
+    let Some(out) = node(&js, &input) else { return };
+    let got: Vec<serde_json::Value> = serde_json::from_str(&out).unwrap();
+    let says = |s: &serde_json::Value| -> Vec<String> { s["status"].as_array().unwrap().iter().map(|x| x[0].as_str().unwrap().to_string()).collect() };
+    for ((row, ..), s) in cases.iter().zip(&got) {
+        match *row {
+            "no scan yet" => {
+                assert_eq!(says(s), ["scanning"], "{row}");
+                assert!(s["empty"] == "firstScan" && s["totals"] == false && s["ticks"] == false, "{row}: {s}");
+            }
+            "scanning, with an earlier scan" => {
+                assert_eq!(says(s), ["scanning", "scanned"], "{row}: the earlier scan, marked with its time");
+                assert!(s["ticks"] == true && s["act"] == true && s["totals"] == true, "{row}: {s}");
+            }
+            "the scan failed" => assert!(s["error"] == "the disk couldn't be read" && s["totals"] == true, "{row}: {s}"),
+            "nothing can go" => assert!(s["empty"] == "nothingCan", "{row}: {s}"),
+            "a source couldn't be read" => {
+                // What couldn't be checked stays as "couldn't check", and its source is named.
+                let all: Vec<&serde_json::Value> = ["worktrees", "items", "processes", "sessions"].iter().flat_map(|k| r[k].as_array().unwrap()).collect();
+                assert!(all.iter().filter(|x| x["outcome"] == "missing").all(|x| x["stays"] == "unchecked" && x["removable"] == false));
+                assert!(!r["scope"]["sources"].as_array().unwrap().is_empty());
+            }
+            "the settings can't be read" => {
+                assert!(s["locked"].as_str().unwrap().contains("settings.json"), "{row}: {s}");
+                assert!(s["ticks"] == false && s["act"] == false, "{row}: {s}");
+            }
+            "another machine or version" => assert!(s["empty"] == "firstScan" && s["totals"] == false, "{row}: {s}"),
+            "the page can't ask" => assert!(s["act"] == false && s["commands"] == true, "{row}: {s}"),
+            "a request is with the person" => assert!(s["open"] == true && s["act"] == false, "{row}: {s}"),
+            "a request ended" | "a resource changed since the scan" => assert!(s["open"] == false && s["act"] == true, "{row}: {s}"),
+            // The same state as the app's page given the same scan.
+            "the MCP's own page" => assert_eq!(s, &got[4], "{row}"),
+            _ => unreachable!(),
+        }
+    }
+    // The page tells what the dialog left out, and why, from the request's `kept`.
+    assert!(page_fn("renderSaid").contains("k.because") && page_fn("renderSaid").contains("backButton(h)"));
+    // Another computer's scan or another version's isn't served: /api/state reads only a scan
+    // to act on, and an old one isn't read.
+    assert!(include_str!("../src/web.rs").contains(".scan_to_act_on()\n                .ok()"));
+    std::fs::write(m.cfg.state_dir.join("last-scan.json"), r#"{"version": 1}"#).unwrap();
+    assert!(State::new(&m.cfg.state_dir).scan_to_act_on().is_err());
+    // The MCP server serves the same page when the app isn't running.
+    assert!(MCP.contains("web::start("));
+}
