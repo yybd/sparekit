@@ -204,7 +204,7 @@ One word for each thing, in code, documents and the page.
 
 | Word | What it is | Not |
 |---|---|---|
-| **resource** | What sparekit may free by one action: a folder, a worktree, a simulator, a running process. `Resource` in code; on the page, where a person reads it, an "item" | thing, entry; the memory itself |
+| **resource** | What sparekit may free by one action: a folder, a worktree, a simulator, a running process. `Resource` in code; on the page, where a person reads it, an "item" | thing, entry; an amount of memory in the RAM |
 | **kind** | A family of resources under the same rules: `build-dir`, `sim-device` | category, type |
 | **resource provider** | Finds resources of the kinds it declares, says what to check, and checks. `Provider` in code; "provider" for short | module, scanner, source |
 | **hold** | A program's use of a resource that is a reason for it to stay | use |
@@ -244,7 +244,7 @@ wired part, the files the system caches, the images inside a VM.
 
 | | Disk | Memory |
 |---|---|---|
-| **Resource** | a folder or a set of files, a worktree, a simulator, a runtime, a toolchain | a running process with what it started: an emulator, a simulator, a forgotten server, a session. Not the memory itself |
+| **Resource** | a folder or a set of files, a worktree, a simulator, a runtime, a toolchain | a running process with what it started: an emulator, a simulator, a forgotten server, a session. Not an amount of memory in the RAM |
 | **Its key** | a path, a UDID, a toolchain's name | the pid and the start time |
 | **Freed by** | `trash`, `simctl-delete`, `simctl-runtime-delete`, `rustup-uninstall`, `worktree` | `terminate`, `simctl-shutdown`: stopping it |
 | **What it frees** | the bytes on the disk, measured after | its resident memory and its swap, said before and not measured |
