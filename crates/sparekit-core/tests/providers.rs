@@ -1,95 +1,34 @@
-//! Every provider on one made-up machine. Each provider has its own tests for its rules;
-//! this runs them all together through the scan, the way they run for a user, and checks
-//! what every resource must carry whoever found it. A provider added without something here
-//! to find is a test to add. Everything is in a temp dir; nothing real is touched.
+//! Every provider on one made-up machine (`fixture`). Each provider has its own tests for its
+//! rules; this runs them all together through the scan, the way they run for a user, checks
+//! what every resource must carry whoever found it, and compares every answer with the one
+//! written in `tests/fixture/answers-<layout>.json`. A kind added without something on the
+//! machine to find fails here. Everything is in a temp dir; nothing real is touched.
+//!
+//! When a change means to change an answer, write the files again and commit them with it:
+//! `SPAREKIT_WRITE_ANSWERS=1 cargo test -p sparekit-core --test providers`. Their diff is
+//! what the change did.
 
-use sparekit_core::{scan, Config, Resource};
+mod fixture;
+
+use fixture::{Layout, Machine};
+use sparekit_core::Resource;
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
-use std::process::Command;
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"])
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-}
-
-fn put(base: &Path, rel: &str, bytes: usize) {
-    let p = base.join(rel);
-    fs::create_dir_all(p.parent().unwrap()).unwrap();
-    fs::write(p, vec![7u8; bytes]).unwrap();
-}
-
-/// A little of everything a developer's Mac has: a repo with a worktree and its build output,
-/// a package cache, Xcode's build data, a model, an agent's scratch folder, an emulator and a
-/// virtual machine's disk.
-fn machine(base: &Path) -> Config {
-    let repo = base.join("root/app");
-    fs::create_dir_all(&repo).unwrap();
-    git(&repo, &["init", "-q", "-b", "main"]);
-    fs::write(repo.join(".gitignore"), "node_modules/\n").unwrap();
-    fs::write(repo.join("README"), "hi\n").unwrap();
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "-qm", "init"]);
-    let wt = repo.join(".claude/worktrees/feat");
-    git(&repo, &["worktree", "add", "-q", "-b", "feat", wt.to_str().unwrap()]);
-    put(&wt, "node_modules/pkg/index.js", 64 * 1024);
-    // Work of its own, so the worktree stays and its build output is judged apart.
-    put(&wt, "notes.txt", 10);
-    put(&repo, "node_modules/pkg/index.js", 64 * 1024);
-
-    put(base, "caches/npm/blob", 8192);
-    put(base, "xcode/DerivedData/App-abc/Build/x.o", 8192);
-    put(base, "models/whisper/large.pt", 32 * 1024);
-    put(base, "tmp/s/100000000001/scratchpad/old.txt", 100);
-    let avd = base.join("avd/Pixel.avd");
-    fs::create_dir_all(&avd).unwrap();
-    fs::write(avd.join("config.ini"), "AvdId=Pixel\navd.ini.displayname=Pixel\nimage.sysdir.1=system-images/android-34/google_apis/arm64-v8a/\n").unwrap();
-    put(&avd, "userdata-qemu.img", 32 * 1024);
-    put(base, "colima/_lima/_disks/default/datadisk", 32 * 1024);
-    fs::create_dir_all(base.join("trash")).unwrap();
-    // Old, so the rules about recent use have their say.
-    let ok = Command::new("find").arg(base).args(["-exec", "touch", "-h", "-t", "202001010000", "{}", "+"]).status().unwrap();
-    assert!(ok.success());
-
-    let mut cfg = Config::isolated(base.join("state"));
-    cfg.caches = true;
-    cfg.ai = true;
-    cfg.devices = true;
-    cfg.processes = true;
-    cfg.recent_days = 7;
-    cfg.tool_days = 7;
-    cfg.device_days = 7;
-    cfg.min_build_bytes = 1;
-    cfg.trash_dir = Some(base.join("trash"));
-    cfg.xcode_dir = Some(base.join("xcode"));
-    cfg.cache_dirs = vec![("npm".into(), base.join("caches/npm"), "npm cache clean --force".into())];
-    cfg.model_dirs = vec![("Whisper".into(), base.join("models/whisper"))];
-    cfg.agent_temp_dirs = vec![("Claude Code".into(), base.join("tmp"))];
-    cfg.avd_home = Some(base.join("avd"));
-    cfg.vm_dirs = vec![("colima".into(), base.join("colima/_lima/_disks"))];
-    cfg
-}
+use std::path::PathBuf;
 
 #[test]
 fn every_provider_runs_on_one_machine_and_every_resource_carries_its_evidence() {
-    let tmp = tempfile::tempdir().unwrap();
-    let base = fs::canonicalize(tmp.path()).unwrap();
-    let cfg = machine(&base);
-    let r = scan(&cfg, &[base.join("root")]).expect("scan");
+    let m = Machine::full(if cfg!(target_os = "macos") { Layout::Mac } else { Layout::Linux });
+    let base = m.home.clone();
+    let r = m.scan();
 
-    let every: Vec<&Resource> = r.worktrees.iter().chain(&r.items).chain(&r.processes).chain(&r.sessions).collect();
+    let every: Vec<&Resource> = m.mine(&r);
     let kinds: BTreeSet<&str> = every.iter().map(|i| i.kind.as_str()).collect();
     // One of each provider's, at least.
     for k in ["worktree", "worktree-build", "build-dir", "cache", "xcode-derived", "ai-model", "agent-temp", "android-avd", "vm"] {
+        if m.layout == Layout::Linux && MAC_ONLY.contains(&k) {
+            continue;
+        }
         assert!(kinds.contains(k), "nothing of kind {k}: found {kinds:?}");
     }
     let mut ids = BTreeSet::new();
@@ -114,4 +53,107 @@ fn every_provider_runs_on_one_machine_and_every_resource_carries_its_evidence() 
     }
     // Every source a provider looked at is said.
     assert!(r.scope.sources.iter().all(|s| !s.by.is_empty() && !s.code.is_empty()), "{:?}", r.scope.sources);
+}
+
+/// What only a Mac has a source for.
+const MAC_ONLY: &[&str] = &["xcode-derived", "xcode-device-support", "xcode-archive", "ios-backup", "sim-device", "sim-runtime", "proc-simulator"];
+/// Programs left behind: started only on macOS, where a program whose starter ended always
+/// has the first process as its parent. On Linux a service manager may take it instead.
+const LEFTOVERS: &[&str] = &["proc-mcp", "proc-dev", "proc-shell", "proc-emulator"];
+
+fn kinds_of(m: &Machine) -> BTreeSet<String> {
+    m.mine(&m.scan()).iter().map(|i| i.kind.clone()).collect()
+}
+
+#[test]
+fn every_kind_has_a_resource_on_the_made_up_machine() {
+    let all = sparekit_core::kind_ids();
+    let missing = |m: &Machine, skip: &[&str]| -> Vec<&str> {
+        let found = kinds_of(m);
+        all.iter().copied().filter(|k| !skip.contains(k) && !found.contains(*k)).collect()
+    };
+    let mac = cfg!(target_os = "macos");
+    if mac {
+        let m = Machine::full(Layout::Mac);
+        assert_eq!(missing(&m, &[]), Vec::<&str>::new(), "kinds with nothing on the Mac layout");
+    }
+    let m = Machine::full(Layout::Linux);
+    let skip: Vec<&str> = MAC_ONLY.iter().chain(if mac { &[][..] } else { LEFTOVERS }).copied().collect();
+    assert_eq!(missing(&m, &skip), Vec::<&str>::new(), "kinds with nothing on the Linux layout");
+    // A Mac's own sources aren't looked for where the layout has none.
+    let found = kinds_of(&m);
+    assert!(MAC_ONLY.iter().all(|k| !found.contains(*k)), "{found:?}");
+}
+
+fn answers_file(layout: Layout) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixture/answers-{}.json", layout.name()))
+}
+
+/// The scan's answers on `layout`, compared with the file: one line a resource, so a
+/// difference is shown as the lines that changed.
+fn compare(layout: Layout) -> Result<(), String> {
+    let m = Machine::full(layout);
+    let now = m.answers(&m.scan());
+    let path = answers_file(layout);
+    let lines = |v: &serde_json::Value| -> Vec<String> { v.as_array().unwrap().iter().map(|r| r.to_string()).collect() };
+    if std::env::var_os("SPAREKIT_WRITE_ANSWERS").is_some() {
+        fs::write(&path, format!("[\n{}\n]\n", lines(&now).join(",\n"))).unwrap();
+        return Ok(());
+    }
+    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let was: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let (was, now) = (lines(&was), lines(&now));
+    if was == now {
+        return Ok(());
+    }
+    let gone: Vec<&String> = was.iter().filter(|l| !now.contains(l)).collect();
+    let new: Vec<&String> = now.iter().filter(|l| !was.contains(l)).collect();
+    Err(format!(
+        "the {} layout answers otherwise than {}:\n- {}\n+ {}",
+        layout.name(),
+        path.display(),
+        gone.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n- "),
+        new.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n+ ")
+    ))
+}
+
+/// Every answer of the made-up machine is the one written in the repo. The Mac layout runs
+/// on macOS: on another system its Xcode and simulators have no meaning. The Linux layout
+/// runs everywhere.
+#[test]
+fn the_fixture_answers_what_it_answered() {
+    if cfg!(target_os = "macos") {
+        compare(Layout::Mac).unwrap();
+    }
+    compare(Layout::Linux).unwrap();
+}
+
+/// The comparison catches a change: an answer edited by hand in the file fails it.
+#[test]
+fn the_fixture_comparison_fails_when_an_answer_is_changed() {
+    let path = answers_file(Layout::Linux);
+    let text = fs::read_to_string(&path).unwrap();
+    let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let row = v.as_array_mut().unwrap().iter_mut().find(|r| r["answer"] == "candidate").expect("something is offered");
+    row["answer"] = "protected".into();
+    let m = Machine::full(Layout::Linux);
+    let now = m.answers(&m.scan());
+    assert_ne!(v, now, "an edited answer still compares equal");
+}
+
+/// The same resource answers the same, whichever system's places it is in.
+#[test]
+fn the_linux_layout_answers_the_same() {
+    let by_name = |layout: Layout| -> Vec<serde_json::Value> {
+        let m = Machine::full(layout);
+        let mut rows: Vec<serde_json::Value> = m.answers(&m.scan()).as_array().unwrap().iter().map(|r| {
+            let mut r = r.clone();
+            r.as_object_mut().unwrap().remove("where");
+            r
+        }).collect();
+        rows.retain(|r| !MAC_ONLY.contains(&r["kind"].as_str().unwrap()));
+        rows.sort_by_key(|r| r.to_string());
+        rows
+    };
+    assert_eq!(by_name(Layout::Mac), by_name(Layout::Linux));
 }

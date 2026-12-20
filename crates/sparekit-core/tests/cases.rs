@@ -1,0 +1,246 @@
+//! The fifteen cases the model must hold (docs/model.md, "Cases the model must hold"), one
+//! test each, in the model's order. A case the code doesn't hold yet is ignored with the stage
+//! of docs/plan.md that will hold it; that stage takes the `ignore` away. Each runs on the
+//! made-up machine of `fixture`, in a temp dir: nothing real is touched, and the only
+//! processes stopped are ones the test started.
+//!
+//! A case whose test can't be written until the stage builds what it needs says so in its
+//! body, and fails.
+
+mod fixture;
+
+use fixture::{Layout, Machine};
+use sparekit_core::{remove, restore, stop, stop_approved, Resource, ScanReport};
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+fn here() -> Layout {
+    if cfg!(target_os = "macos") { Layout::Mac } else { Layout::Linux }
+}
+
+fn get<'a>(m: &Machine, r: &'a ScanReport, kind: &str, rel: &str) -> &'a Resource {
+    let at = m.home.join(rel);
+    m.mine(r).into_iter().find(|i| i.kind == kind && i.path.as_deref() == Some(at.as_path())).unwrap_or_else(|| panic!("no {kind} at {rel}"))
+}
+
+fn codes(i: &Resource) -> Vec<&str> {
+    i.blockers.iter().map(|b| b.code.as_str()).collect()
+}
+
+fn old(p: &Path) {
+    assert!(Command::new("find").arg(p).args(["-exec", "touch", "-h", "-t", "202001010000", "{}", "+"]).status().unwrap().success());
+}
+
+const BUILD: &str = "Developer/app/node_modules";
+
+fn the_session(r: &ScanReport, pid: i32) -> Resource {
+    r.sessions.iter().find(|s| s.ses().pid == pid).cloned().expect("the session is listed")
+}
+
+/// 1. A folder removed and made again at the same path between the dry run and the approval
+/// is another folder: the approval no longer matches.
+#[test]
+#[ignore = "stage 2: a resource's fingerprint is its last use"]
+fn a_folder_made_again_at_the_same_path_is_another_resource() {
+    let m = Machine::full(here());
+    let it = get(&m, &m.scan(), "build-dir", BUILD).clone();
+    let dry = remove(&m.cfg, std::slice::from_ref(&it.id), true, "app").unwrap();
+    let token = dry.results[0].token.clone().expect("a dry run gives a token");
+    let dir = m.home.join(BUILD);
+    fs::remove_dir_all(&dir).unwrap();
+    m.put(&format!("{BUILD}/pkg/index.js"), 64 * 1024);
+    old(&dir);
+    let r = sparekit_core::remove_approved(&m.cfg, &[(it.id.clone(), token)], "app").unwrap();
+    assert_eq!(r.results[0].outcome, "refused", "{:?}", r.results[0].reason);
+    assert!(dir.join("pkg/index.js").is_file());
+}
+
+/// 2. A process under a session replaced by another, with the same number of processes: the
+/// approval named every process the stop ends, so it no longer matches.
+#[test]
+#[ignore = "stage 2: a stop's approval names the session only"]
+fn a_replaced_process_needs_a_new_approval() {
+    let mut m = Machine::empty(here());
+    // Its one child is a new `sleep` every second.
+    let pid = m.session_running("while :; do sleep 1; done");
+    std::thread::sleep(Duration::from_millis(300));
+    let s = the_session(&m.scan(), pid);
+    let dry = stop(&m.cfg, std::slice::from_ref(&s.id), true, "app").unwrap().remove(0);
+    let token = dry.token.expect("a dry run gives a token");
+    std::thread::sleep(Duration::from_millis(1500));
+    let r = stop_approved(&m.cfg, &[(s.id.clone(), token)], "app").unwrap().remove(0);
+    assert_eq!(r.outcome, "refused", "{:?}", r.reason);
+}
+
+/// 3. Two sessions share one MCP server: stopping one never ends what the other uses, and when
+/// that can't be told, no stop is offered.
+#[test]
+#[ignore = "stage 2: what a session's processes are shared with isn't told"]
+fn a_server_two_sessions_share_is_never_ended() {
+    panic!("stage 2 builds the holder's answer of whose a process is, which this case needs");
+}
+
+/// 4. A kind turned off, inside a resource of another kind: an action that would remove it is
+/// kept; one that doesn't reach it goes by its other checks.
+#[test]
+#[ignore = "stage 4: there is no switch per kind"]
+fn a_kind_that_is_off_inside_another_keeps_what_would_remove_it() {
+    panic!("stage 4 builds `skip_kinds`, which this case needs");
+}
+
+/// 5. A holder's records can't be read, or changed format: unknown on what they could name,
+/// said why; the rest stays offered.
+#[test]
+fn a_holders_records_that_changed_format_are_unknown_and_the_rest_stays_offered() {
+    let mut m = Machine::full(here());
+    let codex = m.home.join(".codex");
+    fs::create_dir_all(&codex).unwrap();
+    fs::write(codex.join("state_5.sqlite"), "not a database").unwrap();
+    m.cfg.chat_dir("codex", codex);
+    let r = m.scan();
+    assert_eq!(r.scope.chat("codex").unwrap().state, "unreadable");
+    let done = get(&m, &r, "worktree", "Developer/app/.claude/worktrees/done");
+    assert!(!done.removable, "a worktree a Codex thread may work in stays");
+    assert!(done.why().iter().any(|b| b.contains("Codex")), "{:?}", done.blockers);
+    assert_eq!(get(&m, &r, "build-dir", BUILD).outcome, "candidate", "what no record names stays offered");
+}
+
+/// 6. A folder and one inside it chosen together: nothing counted twice, nothing acted on
+/// twice. What is inside an offered resource goes with it and isn't offered apart, so the two
+/// can't be chosen together.
+#[test]
+fn a_folder_and_one_inside_it_are_counted_once_and_acted_on_once() {
+    let m = Machine::full(here());
+    let done = "Developer/app/.claude/worktrees/done";
+    m.put(&format!("{done}/node_modules/pkg/index.js"), 64 * 1024);
+    old(&m.home.join(done));
+    let r = m.scan();
+    let mine = m.mine(&r);
+    for a in &mine {
+        for b in &mine {
+            let (Some(pa), Some(pb)) = (&a.path, &b.path) else { continue };
+            if a.id != b.id && pb.starts_with(pa) {
+                assert!(!(a.removable && b.removable), "{} and {} inside it are both offered", pa.display(), pb.display());
+            }
+        }
+    }
+    let outer = get(&m, &r, "worktree", done).clone();
+    assert!(outer.removable, "{:?}", outer.blockers);
+    let rep = remove(&m.cfg, &[outer.id.clone(), outer.id.clone()], false, "test").unwrap();
+    assert_eq!(rep.results.iter().filter(|x| x.outcome == "removed").count(), 1, "{:?}", rep.results);
+    assert!(!m.home.join(done).join("node_modules").exists(), "what was inside went with it");
+}
+
+/// 7. A removal or a stop cut off part way: the log shows what was being done, and `restore`
+/// brings back what can come back.
+#[test]
+#[ignore = "stage 1: a stop writes no line before it acts"]
+fn a_removal_or_a_stop_cut_off_part_way_leaves_its_first_line() {
+    let mut m = Machine::empty(here());
+    let pid = m.session();
+    let s = the_session(&m.scan(), pid);
+    let dry = stop(&m.cfg, std::slice::from_ref(&s.id), true, "app").unwrap().remove(0);
+    let r = stop_approved(&m.cfg, &[(s.id.clone(), dry.token.unwrap())], "app").unwrap().remove(0);
+    assert_eq!(r.outcome, "stopped", "{:?}", r.reason);
+    let log = fs::read_to_string(m.cfg.state_dir.join("log.jsonl")).unwrap();
+    let first = log.lines().position(|l| l.contains("\"stopping\"")).expect("a line before the stop");
+    let done = log.lines().position(|l| l.contains("\"stopped\"")).unwrap();
+    assert!(first < done);
+}
+
+/// 8. The first action reached what the person needed: nothing more is offered only because
+/// it may go.
+#[test]
+#[ignore = "after the plan: there is no goal"]
+fn nothing_more_is_offered_once_the_goal_is_reached() {
+    panic!("a goal of the person's is decided after the plan (docs/plan.md, After the plan)");
+}
+
+/// 9. A file open in a resource keeps it (use).
+#[test]
+fn a_file_open_in_a_resource_keeps_it() {
+    let mut m = Machine::full(here());
+    m.cfg.check_processes = true;
+    let file = fs::File::open(m.home.join(BUILD).join("pkg/index.js")).unwrap();
+    let mut child = Command::new("sleep").arg("60").current_dir("/").stdin(file).spawn().unwrap();
+    let r = m.scan();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let it = get(&m, &r, "build-dir", BUILD);
+    assert_eq!(codes(it), ["files_open"]);
+    assert!(!it.removable);
+}
+
+/// 10. Something needed can't be read on this system: an unknown holding.
+#[test]
+#[ignore = "stage 1: a folder that can't be read is told as a repo inside it (review)"]
+fn what_cant_be_read_is_an_unknown_holding() {
+    let m = Machine::full(here());
+    let shut = m.home.join(BUILD).join("shut");
+    fs::create_dir_all(&shut).unwrap();
+    fs::write(shut.join("x"), "x").unwrap();
+    old(&m.home.join(BUILD));
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o000)).unwrap();
+    let r = m.scan();
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o755)).unwrap();
+    let it = get(&m, &r, "build-dir", BUILD);
+    assert!(!it.removable, "{:?}", it.blockers);
+    assert_eq!(it.outcome, "missing", "{:?}", it.blockers);
+}
+
+/// 11. A process's working folder is read but its open files can't be: an unknown holding on
+/// what it could be using.
+#[test]
+#[ignore = "stage 1: on Linux a process whose open files can't be read is listed by its folder alone"]
+fn a_process_whose_open_files_cant_be_read_holds_what_it_could_use() {
+    panic!("stage 1 builds the platform's partial answer, which this case needs; it is read from a made-up /proc");
+}
+
+/// 12. A worktree holds a build folder of a kind that is off: the worktree is kept, and says why.
+#[test]
+#[ignore = "stage 4: there is no switch per kind"]
+fn a_worktree_holding_a_build_folder_of_a_kind_that_is_off_is_kept_and_says_why() {
+    panic!("stage 4 builds `skip_kinds`, which this case needs");
+}
+
+/// 13. The system can't carry out the kind's method: a review holding, shown and not offered.
+#[test]
+#[ignore = "stage 6: what can't be done here is `missing`"]
+fn a_method_the_system_cant_carry_out_is_review_and_shown() {
+    let mut m = Machine::full(here());
+    // No trash, and nowhere to hold what goes.
+    m.cfg.trash_dir = None;
+    m.cfg.held_dir = None;
+    let r = m.scan();
+    let it = get(&m, &r, "build-dir", BUILD);
+    assert!(!it.removable);
+    assert_eq!(it.outcome, "review", "{:?}", it.blockers);
+}
+
+/// 14. A process under a session whose role can't be told keeps the stop.
+#[test]
+#[ignore = "stage 2: a process started within three minutes of its session counts as its own"]
+fn a_process_whose_role_cant_be_told_keeps_the_stop() {
+    let mut m = Machine::empty(here());
+    // A `sleep` no holder can name, started with the session.
+    let pid = m.session();
+    std::thread::sleep(Duration::from_millis(300));
+    let s = the_session(&m.scan(), pid);
+    assert!(!s.removable, "offered with a process no one can tell: {:?}", s.blockers);
+}
+
+/// 15. Bringing back to a path something now holds is refused, and nothing is overwritten.
+#[test]
+fn restore_refuses_a_taken_path() {
+    let m = Machine::full(here());
+    let it = get(&m, &m.scan(), "build-dir", BUILD).clone();
+    assert_eq!(remove(&m.cfg, std::slice::from_ref(&it.id), false, "test").unwrap().results[0].outcome, "removed");
+    let dir = m.home.join(BUILD);
+    m.write(&format!("{BUILD}/other"), "mine");
+    let back = restore(&m.cfg, std::slice::from_ref(&it.id), "test").unwrap();
+    assert_eq!(back[0].outcome, "refused", "{:?}", back[0].reason);
+    assert_eq!(fs::read_to_string(dir.join("other")).unwrap(), "mine");
+}

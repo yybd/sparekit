@@ -7,7 +7,7 @@ builds, its steps, and the tests that end it. A stage is done only when its test
 its lines have left [gaps.md](gaps.md); when the last stage is done, gaps.md and this page
 have nothing left to say and go.
 
-**Status:** a plan, waiting for the owner's word to start. Nothing in it is built.
+**Status:** stage 0 is built (20.12.2026). The stages after it wait.
 
 ## What specifies what
 
@@ -141,8 +141,10 @@ needs 6 and 7.
   it. Nothing is left as prose.
 - **The fixture comparison:** the made-up machine of `tests/providers.rs` grows until it
   has a resource of every kind, kept and offered, and a session with processes under it. A
-  test writes the answer of every resource (id, kind, answer, holdings) and compares it
-  with a file in the repo (`tests/fixture/answers.json`). A stage that changes an answer
+  test writes the answer of every resource on the disk (kind, name, place, answer,
+  holdings) and compares it with a file in the repo (`tests/fixture/answers-<layout>.json`,
+  one a layout). Ids aren't in it: they are made from paths in a temp dir. Processes aren't
+  either: what a process is told by depends on the computer's whole process table. A stage that changes an answer
   changes the file in the same commit, so the diff of that file is the stage's effect.
 - **A second layout of the made-up machine**, as Linux lays it out (S6 of
   [systems.md](systems.md#the-shared-steps)), from the platform's places.
@@ -152,12 +154,16 @@ fifteen cases; 4. the Linux layout.
 
 **Ends when:**
 
-- [ ] fifteen tests are in `tests/cases.rs`; those that pass today pass, the rest are
-      ignored with their stage;
-- [ ] `the_fixture_answers_what_it_answered` passes, and fails when one answer is edited
-      by hand;
-- [ ] every kind of `provider::ALL` has a resource in the fixture (a test counts them);
-- [ ] the end-of-stage list.
+- [x] fifteen tests are in `tests/cases.rs`; those that pass today pass (5, 6, 9, 15), the
+      rest are ignored with their stage;
+- [x] `the_fixture_answers_what_it_answered` passes, and
+      `the_fixture_comparison_fails_when_an_answer_is_changed`;
+- [x] every kind of `provider::ALL` has a resource in the fixture
+      (`every_kind_has_a_resource_on_the_made_up_machine`): every kind on the Mac layout on
+      macOS; on Linux, the programs left behind are started on macOS only;
+- [x] `the_linux_layout_answers_the_same`;
+- [x] the end-of-stage list, as far as a stage that changes no answer needs it: the suite
+      on macOS, the new tests on Linux arm64 in a container; CI not yet run.
 
 ---
 

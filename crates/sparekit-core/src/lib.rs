@@ -60,3 +60,9 @@ pub use remove::{remove, remove_approved, ItemResult, RemoveReport};
 pub use restore::{removed, restore, Removed, RestoreResult};
 pub use scan::{explain, frees_en, removal_summary, scan};
 pub use state::State;
+
+/// The id of every kind there is, whoever finds it: for a test that checks each has a
+/// resource of its own somewhere.
+pub fn kind_ids() -> Vec<&'static str> {
+    provider::kinds().map(|k| k.id).collect()
+}

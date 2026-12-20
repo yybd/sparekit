@@ -1,0 +1,421 @@
+//! The made-up machine: something of every kind sparekit finds, kept and offered, laid out as
+//! a Mac lays it out or as Linux does. Everything is in a temp dir that stands for the home
+//! folder. The only processes are the ones it starts, under names in that folder, and it ends
+//! them when it is dropped.
+//!
+//! Tested by: `tests/providers.rs` (`every_kind_has_a_resource_on_the_made_up_machine`,
+//! `the_fixture_answers_what_it_answered`, `the_linux_layout_answers_the_same`).
+
+#![allow(dead_code)]
+
+use serde_json::{json, Value};
+use sparekit_core::{scan, Config, Resource, ScanReport};
+use std::fs;
+use std::os::unix::fs::{symlink, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, SystemTime};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Layout {
+    Mac,
+    Linux,
+}
+
+impl Layout {
+    pub fn name(self) -> &'static str {
+        match self {
+            Layout::Mac => "mac",
+            Layout::Linux => "linux",
+        }
+    }
+    /// Where each system keeps a thing, under the home folder: the places of `Config::from_env`
+    /// for that system. `None`: the system has no such source.
+    fn place(self, what: &str) -> Option<&'static str> {
+        let mac = self == Layout::Mac;
+        Some(match what {
+            "trash" => if mac { ".Trash" } else { ".local/share/Trash/files" },
+            "caches" => if mac { "Library/Caches" } else { ".cache" },
+            "xcode" if mac => "Library/Developer/Xcode",
+            "android-sdk" => if mac { "Library/Android/sdk" } else { "Android/Sdk" },
+            "ios-backups" if mac => "Library/Application Support/MobileSync/Backup",
+            "claude-app" => if mac { "Library/Application Support/Claude" } else { ".config/Claude" },
+            "simctl" if mac => "sim",
+            _ => return None,
+        })
+    }
+}
+
+/// The session's identity in its records.
+pub const SID: &str = "0a0a0a0a-1111-4222-8333-444455556666";
+
+pub struct Machine {
+    _tmp: tempfile::TempDir,
+    /// The home folder.
+    pub home: PathBuf,
+    pub cfg: Config,
+    pub layout: Layout,
+    /// Processes it started, each with the parts of its command line that name this home.
+    pids: Vec<i32>,
+}
+
+impl Drop for Machine {
+    fn drop(&mut self) {
+        for &pid in &self.pids {
+            if self.runs(pid) {
+                // Its own children first: the shells here start a `sleep` each.
+                let quiet = || std::process::Stdio::null();
+                Command::new("pkill").args(["-P", &pid.to_string()]).stderr(quiet()).status().ok();
+                Command::new("kill").arg(pid.to_string()).stderr(quiet()).status().ok();
+            }
+        }
+    }
+}
+
+pub fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() as u64
+}
+
+fn iso_now() -> String {
+    let o = Command::new("date").args(["-u", "+%Y-%m-%dT%H:%M:%SZ"]).output().unwrap();
+    String::from_utf8(o.stdout).unwrap().trim().to_string()
+}
+
+impl Machine {
+    /// An empty home, laid out as `layout`, with the settings pointed at its places and every
+    /// part of the scan turned on.
+    pub fn empty(layout: Layout) -> Machine {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(tmp.path()).unwrap();
+        let at = |what: &str| layout.place(what).map(|p| home.join(p));
+        for d in ["Developer", "bin"] {
+            fs::create_dir_all(home.join(d)).unwrap();
+        }
+        fs::create_dir_all(at("trash").unwrap()).unwrap();
+        let mut cfg = Config::isolated(home.join("state"));
+        cfg.caches = true;
+        cfg.ai = true;
+        cfg.devices = true;
+        cfg.processes = true;
+        cfg.recent_days = 7;
+        cfg.tool_days = 7;
+        cfg.device_days = 7;
+        cfg.min_build_bytes = 1;
+        cfg.trash_dir = at("trash");
+        cfg.xcode_dir = at("xcode");
+        cfg.android_sdk = at("android-sdk");
+        cfg.avd_home = Some(home.join(".android/avd"));
+        cfg.vm_dirs = vec![("colima".into(), home.join(".colima/_lima/_disks"))];
+        cfg.cache_dirs = vec![("npm".into(), home.join(".npm/_cacache"), "npm cache clean --force".into())];
+        cfg.playwright_dir = Some(at("caches").unwrap().join("ms-playwright"));
+        cfg.rustup_home = Some(home.join(".rustup"));
+        cfg.gradle_dists = Some(home.join(".gradle/wrapper/dists"));
+        cfg.node_dirs = vec![("nvm".into(), home.join(".nvm/versions/node"))];
+        cfg.claude_versions = Some(home.join(".local/share/claude/versions"));
+        cfg.claude_bin = Some(home.join(".local/bin/claude"));
+        cfg.pyenv_versions = Some(home.join(".pyenv/versions"));
+        cfg.ios_backups = at("ios-backups");
+        cfg.model_dirs = vec![("Whisper".into(), home.join(".cache/whisper"))];
+        cfg.ai_data = vec![("Claude Code".into(), home.join(".claude/projects"), "chats".into())];
+        cfg.agent_temp_dirs = vec![("Claude Code".into(), home.join("tmp/claude"))];
+        cfg.claude_sessions_dir = Some(home.join(".claude/sessions"));
+        cfg.claude_desktop_dir = at("claude-app");
+        Machine { _tmp: tmp, home, cfg, layout, pids: vec![] }
+    }
+
+    /// Everything of the full machine: see `fill`.
+    pub fn full(layout: Layout) -> Machine {
+        let mut m = Machine::empty(layout);
+        m.fill();
+        m
+    }
+
+    pub fn put(&self, rel: &str, bytes: usize) -> PathBuf {
+        let p = self.home.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, vec![7u8; bytes]).unwrap();
+        p
+    }
+
+    pub fn write(&self, rel: &str, text: &str) -> PathBuf {
+        let p = self.home.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, text).unwrap();
+        p
+    }
+
+    fn place(&self, what: &str) -> Option<String> {
+        self.layout.place(what).map(String::from)
+    }
+
+    /// Everything in the home was last used in 2020.
+    pub fn age(&self) {
+        let ok = Command::new("find").arg(&self.home).args(["-exec", "touch", "-h", "-t", "202001010000", "{}", "+"]).status().unwrap();
+        assert!(ok.success());
+    }
+
+    /// Used now: the folder and everything in it.
+    pub fn touch(&self, rel: &str) {
+        let ok = Command::new("find").arg(self.home.join(rel)).args(["-exec", "touch", "-h", "{}", "+"]).status().unwrap();
+        assert!(ok.success());
+    }
+
+    pub fn scan(&self) -> ScanReport {
+        scan(&self.cfg, &[self.home.join("Developer")]).expect("scan")
+    }
+
+    /// A repo with one commit, in `Developer/<name>`.
+    pub fn repo(&self, name: &str) -> PathBuf {
+        let repo = self.home.join("Developer").join(name);
+        fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        fs::write(repo.join(".gitignore"), "node_modules/\ntarget/\n").unwrap();
+        fs::write(repo.join("README"), "hi\n").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-qm", "init"]);
+        repo
+    }
+
+    /// One of everything, some kept and some offered.
+    pub fn fill(&mut self) {
+        // Worktrees: one with work of its own and its build output, one with nothing in it.
+        let app = self.repo("app");
+        let feat = app.join(".claude/worktrees/feat");
+        git(&app, &["worktree", "add", "-q", "-b", "feat", feat.to_str().unwrap()]);
+        self.put("Developer/app/.claude/worktrees/feat/node_modules/pkg/index.js", 64 * 1024);
+        self.put("Developer/app/.claude/worktrees/feat/notes.txt", 10);
+        let done = app.join(".claude/worktrees/done");
+        git(&app, &["worktree", "add", "-q", "-b", "done", done.to_str().unwrap()]);
+        // Build folders: of an old repo, and of one worked on today.
+        self.put("Developer/app/node_modules/pkg/index.js", 64 * 1024);
+        self.repo("fresh");
+        self.put("Developer/fresh/target/debug/x.o", 64 * 1024);
+
+        // Tools' caches and versions.
+        self.put(".npm/_cacache/blob", 8192);
+        let pw = self.place("caches").unwrap() + "/ms-playwright";
+        self.put(&format!("{pw}/chromium-100/x"), 4096);
+        for t in ["stable-x", "nightly-x"] {
+            self.put(&format!(".rustup/toolchains/{t}/bin/rustc"), 100);
+        }
+        self.write(".rustup/settings.toml", "default_toolchain = \"stable-x\"\n");
+        let calls = self.home.join("rustup-calls");
+        let fake = self.write("bin/rustup", &format!("#!/bin/sh\necho \"$@\" >> '{}'\n", calls.display()));
+        self.cfg.rustup = Some(vec!["/bin/sh".into(), fake.to_string_lossy().into_owned()]);
+        self.put(".gradle/wrapper/dists/gradle-8.10-bin/h/x", 100);
+        for v in ["v16.2.0", "v22.1.0"] {
+            self.put(&format!(".nvm/versions/node/{v}/bin/node"), 100);
+        }
+        self.write(".nvm/alias/default", "22\n");
+        for v in ["2.1.1", "2.1.9"] {
+            self.put(&format!(".local/share/claude/versions/{v}"), 100);
+        }
+        fs::create_dir_all(self.home.join(".local/bin")).unwrap();
+        symlink(self.home.join(".local/share/claude/versions/2.1.9"), self.home.join(".local/bin/claude")).unwrap();
+        self.put(".pyenv/versions/3.9.0/bin/python", 100);
+
+        // Android: an SDK with an NDK, a platform and an image an emulator boots from.
+        let sdk = self.place("android-sdk").unwrap();
+        self.write(&format!("{sdk}/ndk/26.1.10909125/source.properties"), "26.1.10909125");
+        self.put(&format!("{sdk}/platforms/android-33/x"), 100);
+        let img = "system-images/android-35/google_apis/arm64-v8a";
+        self.write(&format!("{sdk}/{img}/package.xml"), "<x/>");
+        self.put(&format!("{sdk}/{img}/system.img"), 64 * 1024);
+        let avd = self.home.join(".android/avd/Pixel.avd");
+        self.write(".android/avd/Pixel.avd/config.ini", &format!("AvdId=Pixel\navd.ini.displayname=Pixel\nimage.sysdir.1={img}/\n"));
+        self.put(".android/avd/Pixel.avd/userdata-qemu.img", 32 * 1024);
+        self.write(".android/avd/Pixel.ini", &format!("avd.ini.encoding=UTF-8\npath={}\n", avd.display()));
+
+        // A virtual machine, a model, an agent's chats and its scratch folder.
+        self.put(".colima/_lima/_disks/default/datadisk", 32 * 1024);
+        self.put(".cache/whisper/large.pt", 32 * 1024);
+        self.write(".claude/projects/a/chat.jsonl", "{}\n");
+        self.put("tmp/claude/s/100000000001/scratchpad/old.txt", 100);
+
+        // What only a Mac has: Xcode's folders, simulators and iPhone backups.
+        if let Some(x) = self.place("xcode") {
+            self.put(&format!("{x}/DerivedData/Old-abc/Build/x.o"), 8192);
+            fs::create_dir_all(self.home.join(format!("{x}/iOS DeviceSupport/iPhone17,1 26.0 (23A1)"))).unwrap();
+            fs::create_dir_all(self.home.join(format!("{x}/iOS DeviceSupport/iPhone17,1 27.1 (24B5)"))).unwrap();
+            fs::create_dir_all(self.home.join(format!("{x}/Archives/2026-01-01/App 1.xcarchive/Products"))).unwrap();
+        }
+        if let Some(b) = self.place("ios-backups") {
+            self.put(&format!("{b}/00008110-000A/Manifest.db"), 100);
+        }
+        if let Some(sim) = self.place("simctl") {
+            self.simctl(&sim);
+        }
+
+        self.age();
+        // Worked on today: a repo, and a toolchain a project pins.
+        self.touch("Developer/fresh");
+        if let Some(x) = self.place("xcode") {
+            let newer = self.home.join(format!("{x}/iOS DeviceSupport/iPhone17,1 27.1 (24B5)"));
+            assert!(Command::new("touch").args(["-t", "202101010000"]).arg(newer).status().unwrap().success());
+        }
+        self.write("Developer/fresh/rust-toolchain.toml", "[toolchain]\nchannel = \"stable\"\n");
+
+        // Processes, last: what was aged above stays aged.
+        self.session();
+        if cfg!(target_os = "macos") {
+            self.leftovers();
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+
+    /// A fake simctl: one simulator shut down, one booted now, and one runtime.
+    fn simctl(&mut self, rel: &str) {
+        let sim = self.home.join(rel);
+        let dev = |udid: &str, name: &str, state: &str, booted: &str| {
+            let data = sim.join("Devices").join(udid).join("data");
+            fs::create_dir_all(&data).unwrap();
+            fs::write(sim.join("Devices").join(udid).join("device.plist"), "<plist/>").unwrap();
+            json!({"udid": udid, "name": name, "state": state, "isAvailable": true, "dataPath": data,
+                   "dataPathSize": 1000, "lastBootedAt": booted})
+        };
+        let rt = "com.apple.CoreSimulator.SimRuntime.iOS-27-0";
+        let devices = json!({"devices": {rt: [dev("UDID-OLD", "iPhone Old", "Shutdown", "2020-01-01T00:00:00Z"), dev("UDID-ON", "iPhone Running", "Booted", &iso_now())]}});
+        fs::write(sim.join("devices.json"), devices.to_string()).unwrap();
+        let runtimes = json!({"FIXTURE-RT": {"identifier": "FIXTURE-RT", "runtimeIdentifier": rt, "version": "27.0", "deletable": true,
+            "sizeBytes": 8_000_000_000u64, "state": "Ready", "path": sim.join("Runtimes/iOS 27.0.simruntime")}});
+        fs::write(sim.join("runtimes.json"), runtimes.to_string()).unwrap();
+        fs::create_dir_all(sim.join("Runtimes/iOS 27.0.simruntime")).unwrap();
+        let script = sim.join("simctl");
+        fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nS='{}'\ncase \"$1 $2\" in\n  'list devices') cat \"$S/devices.json\" ;;\n  'runtime list') cat \"$S/runtimes.json\" ;;\n  *) echo \"$@\" >> \"$S/calls\" ;;\nesac\n",
+                sim.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        self.cfg.simctl = Some(vec![script.to_string_lossy().into_owned()]);
+    }
+
+    /// Starts `exe args…` through a shell that ends, so its parent is the system's first
+    /// process, as a program left behind is. Returns its pid.
+    pub fn start(&mut self, exe: &Path, args: &[&str]) -> i32 {
+        let o = Command::new("/bin/sh")
+            .args(["-c", "\"$0\" \"$@\" >/dev/null 2>&1 </dev/null & echo $!"])
+            .arg(exe)
+            .args(args)
+            .output()
+            .unwrap();
+        let pid = String::from_utf8(o.stdout).unwrap().trim().parse().unwrap();
+        self.pids.push(pid);
+        pid
+    }
+
+    /// A program of this machine's own, by name: a link in its `bin` to `to`.
+    pub fn program(&self, name: &str, to: &str) -> PathBuf {
+        let p = self.home.join("bin").join(name);
+        if !p.exists() {
+            symlink(to, &p).unwrap();
+        }
+        p
+    }
+
+    /// A session of the Claude app idle for three days, working in a folder of its own, with
+    /// a process started under it.
+    pub fn session(&mut self) -> i32 {
+        self.session_running("sleep 90 & sleep 90; :")
+    }
+
+    /// The same session, its process a shell running `script`.
+    pub fn session_running(&mut self, script: &str) -> i32 {
+        let claude = self.program("claude", "/bin/sh");
+        let pid = self.start(&claude, &["-c", script]);
+        let cwd = self.home.join("Developer/notes");
+        fs::create_dir_all(&cwd).unwrap();
+        let v = json!({
+            "pid": pid, "sessionId": SID, "cwd": cwd, "startedAt": now_ms(), "name": "Parser work",
+            "entrypoint": "claude-desktop", "status": "idle", "statusUpdatedAt": now_ms() - 72 * 3_600_000,
+        });
+        self.write(&format!(".claude/sessions/{pid}.json"), &v.to_string());
+        self.write(&format!(".claude/projects/p/{SID}.jsonl"), "{}\n");
+        let app = self.place("claude-app").unwrap();
+        let rec = json!({"cliSessionId": SID, "isArchived": false, "title": "Parser work"});
+        self.write(&format!("{app}/claude-code-sessions/a/o/local_x.json"), &rec.to_string());
+        pid
+    }
+
+    /// Programs left behind once what started them ended: an MCP server, a dev server, an
+    /// agent's shell and an emulator.
+    fn leftovers(&mut self) {
+        let mcp = self.program("fixture-mcp", "/bin/sleep");
+        self.start(&mcp, &["90"]);
+        let vite = self.program("vite", "/bin/sleep");
+        self.start(&vite, &["90"]);
+        let snap = self.write(".claude/shell-snapshots/snapshot-zsh.sh", "");
+        self.start(Path::new("/bin/sh"), &["-c", "sleep 90; :", snap.to_str().unwrap()]);
+        let qemu = self.program("qemu-system-aarch64", "/bin/sh");
+        // Of an emulator not on the disk, so what is on the disk doesn't depend on the system's
+        // processes.
+        self.start(&qemu, &["-c", "sleep 90; :", "-avd", "Gone"]);
+    }
+
+    /// Whether `pid` is still one this machine started: its command line names this home.
+    fn runs(&self, pid: i32) -> bool {
+        let o = Command::new("ps").args(["-ww", "-o", "command=", "-p", &pid.to_string()]).output().unwrap();
+        String::from_utf8_lossy(&o.stdout).contains(&*self.home.to_string_lossy())
+    }
+
+    pub fn started(&self) -> &[i32] {
+        &self.pids
+    }
+
+    /// Every resource of the scan that is this machine's: on its disk, or a process it started
+    /// (a scan sees the whole computer's processes).
+    pub fn mine<'a>(&self, r: &'a ScanReport) -> Vec<&'a Resource> {
+        let every = r.worktrees.iter().chain(&r.items).chain(&r.processes).chain(&r.sessions);
+        every
+            .filter(|i| match &i.path {
+                // A runtime is named by simctl's identifier, not by a folder.
+                _ if i.kind == "sim-runtime" => i.key.starts_with("FIXTURE-") || i.name.contains("FIXTURE-") || i.path.as_ref().is_some_and(|p| p.starts_with("FIXTURE-")),
+                Some(p) => p.starts_with(&self.home),
+                None if i.kind == "proc-simulator" => i.key.starts_with("UDID-"),
+                None => i.key.parse::<i32>().is_ok_and(|pid| self.pids.contains(&pid)),
+            })
+            .collect()
+    }
+
+    /// What the scan answered of each resource on the disk, by where it is, in an order that
+    /// doesn't change: the kind, the name, the place under the home, the answer, and the codes
+    /// of its holdings. Processes are left out: what a process is told by depends on the
+    /// computer's whole process table, and their cases are tests of their own.
+    pub fn answers(&self, r: &ScanReport) -> Value {
+        let home = self.home.to_string_lossy().into_owned();
+        let rel = |s: &str| s.replace(&home, "~");
+        let mut rows: Vec<Value> = self
+            .mine(r)
+            .into_iter()
+            .filter(|i| !i.kind.starts_with("proc-"))
+            .map(|i| {
+                json!({
+                    "kind": i.kind,
+                    "name": rel(&i.name),
+                    "where": i.path.as_ref().map(|p| rel(&p.to_string_lossy())).unwrap_or_default(),
+                    "answer": i.outcome,
+                    "holdings": i.blockers.iter().map(|b| b.code.clone()).collect::<Vec<_>>(),
+                    "facts": i.facts.iter().map(|f| f.code.clone()).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        rows.sort_by_key(|v| (v["kind"].to_string(), v["where"].to_string(), v["name"].to_string()));
+        Value::Array(rows)
+    }
+}

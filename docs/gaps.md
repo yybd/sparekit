@@ -78,7 +78,7 @@ Where an interface doesn't yet do what [interface.md](interface.md) says.
 ## Cases not held yet
 
 The cases of [model.md](model.md#13-cases-the-model-must-hold), and whether each holds
-today.
+today. Each is a test in `crates/sparekit-core/tests/cases.rs`, ignored until its stage.
 
 | Case | Today |
 |---|---|
@@ -87,11 +87,11 @@ today.
 | Two sessions share one MCP server | not checked |
 | A kind is off, inside a resource of another kind | no: there is no switch per kind yet |
 | A holder's records can't be read, or changed format | yes for Claude Code and the Claude app |
-| A folder and one inside it chosen together, or two resources sharing data | to check |
+| A folder and one inside it chosen together, or two resources sharing data | yes for a folder and one inside it: what is inside an offered resource isn't offered apart; two resources sharing data not checked |
 | A removal cut off part way | yes for removal; a stop has no first line |
 | The first action reached what the person needed | no: there is no goal yet ([design.md](design.md)) |
 | A file is open in a resource | yes on macOS and Linux |
-| Something needed can't be read on this system | yes on macOS and Linux when nothing can be read |
+| Something needed can't be read on this system | in part: when nothing can be read; a folder in a build folder that can't be read is told as a repo inside it (review), not unknown |
 | A process's working folder is read but its open files can't be | no on Linux: the open files are skipped without a word (`procfs.rs`) |
 | A worktree holds a build folder of a kind that is off | no: there is no switch per kind yet |
 | The system can't carry out the kind's method | in part: `no_trash`, `not_here` give missing |
