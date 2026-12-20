@@ -14,11 +14,6 @@ follows; when the page is empty it goes. The order the lines are closed in is
   at by the core. A worktree's checks are looked at by its own evidence set
   (`evidence::of`). Recent use is written once, but several kinds' "recent" checks keep
   codes of their own (a scratch folder's, a worktree build folder's, a process's).
-- **"Can't be done here"** (`not_here`, `no_trash`) is kept as `missing`, not `review`;
-  "frees too little" and "another disk" already give `review`.
-- **The platform doesn't answer per method.** It has `can_change` (every action or none)
-  and `ONLY_KINDS` (a whole kind), and whether there is a trash folder; it doesn't say
-  whether it can stop a process or bring something back.
 - **No test holds the documentation form**, and the modules' comments don't follow it yet.
 - **A name that clashes with the model:** the type `Fact` for a holding, which notes share.
 - **Which device a Simulator.app window shows isn't read**: an open Simulator.app holds
@@ -38,7 +33,8 @@ Where an interface doesn't yet do what [interface.md](interface.md) says.
   comes back.
 - **The report's names are the old ones**: `blockers` and `facts` for holdings; a holding doesn't carry its type, and a resource doesn't say
   whether it frees disk or memory.
-- **The page says "Trash" on every system** (S5 of [systems.md](systems.md#the-shared-steps)).
+- **The page says "Trash" on every system** (S5 of [systems.md](systems.md#the-shared-steps)):
+  "Recycle Bin" waits for a system that has one. Kinds with no source here are not named.
 - **The states of a screen and the three interfaces saying the same** are not held by a
   test, and the table of states in interface.md was not checked against the page line by
   line.
@@ -66,6 +62,6 @@ today. Each is a test in `crates/sparekit-core/tests/cases.rs`, ignored until it
 | Something needed can't be read on this system | yes: a folder in a build folder that can't be read is unknown (`build_unread_unknown`) |
 | A process's working folder is read but its open files can't be | yes: on Linux one of the user's processes read in part, and on macOS an `lsof` that couldn't read a process, leave the "open in it" check unknown for every resource |
 | A worktree holds a build folder of a kind that is off | yes: the worktree is kept, and names the folder and its kind |
-| The system can't carry out the kind's method | in part: `no_trash`, `not_here` give missing |
+| The system can't carry out the kind's method | yes: a review holding, shown, on both layouts |
 | A process under a session whose role can't be told | yes: only a process told by name is its own, and any other keeps the session |
 | Bringing back to a path something now holds | yes (`restore.rs`) |

@@ -60,7 +60,7 @@ system; what changes is the platform answer it rests on.
 | "Always keep" | every resource | `one_form`, `inside`: a path's one form |
 | What programs' records say they hold: a session that runs, a conversation open in a folder, records in sparekit's own format (a claim) | every resource | places, `processes`, `one_form`, `inside`; each holder reads its program's records into states ([model.md](model.md#6-holder)) |
 | A terminal, a parent that still runs, an open connection, a service of the system | the kinds of processes that choose it | `processes`, `sockets`, `services` |
-| Whether the action can be done here | every resource | `can_change`, `ONLY_KINDS`, `trash`, the disk a path is on, `ask_to_end` |
+| Whether the action can be done here | every resource | `can` (per method), `can_change`, `ONLY_KINDS`, `trash`, the disk a path is on, `ask_to_end`; bringing back: `can_back` |
 | Whether it frees enough | every resource | `meta`, `private_bytes` |
 
 **What a check couldn't look at is an unknown holding, on every system.** When
@@ -91,7 +91,9 @@ scan says why.
 
 ## Opening a system, step by step
 
-The platform has two gates. They are the system's, not the user's. The check of whether
+The platform says for each method whether it carries it out (`can`) and whether it brings
+back what the method did (`can_back`); `Config::can` joins that with the two gates and the
+trash. The platform has two gates. They are the system's, not the user's. The check of whether
 the action can be done here, which applies to every resource, reads them, and what it finds
 is a holding of type review ([model.md](model.md#5-holding)):
 

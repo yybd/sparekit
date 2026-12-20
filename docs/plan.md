@@ -7,7 +7,7 @@ builds, its steps, and the tests that end it. A stage is done only when its test
 its lines have left [gaps.md](gaps.md); when the last stage is done, gaps.md and this page
 have nothing left to say and go.
 
-**Status:** stages 0 to 5 are built (20.12.2026). The stages after them wait.
+**Status:** stages 0 to 6 are built (20.12.2026). The stages after them wait.
 
 ## What specifies what
 
@@ -567,15 +567,41 @@ the same cases pass on every system ([model.md](model.md#7-core)).
 
 **Tests that end it:**
 
-- [ ] `every_method_has_an_answer_on_every_system` (the compiler, and a test over
+- [x] `every_method_has_an_answer_on_every_system` (the compiler, and a test over
       `Method`'s variants);
-- [ ] `a_method_the_system_cant_carry_out_is_review_and_shown`;
-- [ ] `a_kind_with_no_source_here_is_not_shown`, `a_kind_not_opened_here_is_shown_under_review`;
-- [ ] `restore_refuses_a_taken_path`, and `…_where_the_system_cant_bring_back`;
+- [x] `a_method_the_system_cant_carry_out_is_review_and_shown`;
+- [x] `a_kind_with_no_source_here_is_not_shown`, `a_kind_not_opened_here_is_shown_under_review`;
+- [x] `restore_refuses_a_taken_path`, and `…_where_the_system_cant_bring_back`;
 - [ ] fourteen of the fifteen cases pass on both layouts and both systems in CI; the one
       still ignored is the goal's ([after the plan](#after-the-plan));
 - [ ] `checks/linux`: the hand checks on a real Linux desktop and a server with no trash;
 - [ ] the end-of-stage list.
+
+*Where stage 6 stands:* every named test above passes but the hand checks on a real Linux
+machine; the cases pass on both layouts on macOS and on Linux in a container, and wait for
+CI at the next push. *Built as:* each system's file answers `can(Method)` and `can_back(Method)` with a
+`match` that names every method; macOS carries out all of them, Linux all but `simctl`'s.
+`Config::can(kind, method)` joins it with `can_change`, `ONLY_KINDS` and, for the Trash,
+whether there is one or a folder of sparekit's own; the check `here` reads it, so
+`not_here` and `no_trash` are review holdings, found by the check and no longer by the
+provider (`caches::trash` keeps only "another disk"). A worktree's goes through
+`Config::can` too. Bringing back asks `Config::can_back` before anything else, in
+`restore` and in the list of what can come back; what no system brings back (a tool's
+delete, a stop) keeps the words of the tool. The kinds a machine has no source for (no
+Xcode, no iPhone backups, no `simctl`) are `Config::no_source`, read from the places: the
+state gives them as `system.no_source`, and the Rules screen leaves them out. "Recycle Bin"
+waits for a system that has one. The cases run on the macOS layout and then the Linux one
+in the same test (`both`), on every system, so CI runs them on both systems with no change
+to the workflow. On Linux the four simulator tests are left to macOS, and a test of its own
+holds that a simulator `simctl` lists anyway is review and never acted on. Unit tests whose
+resources go to the Trash give the made-up machine a folder to hold them (`holding_in`).
+The fixture's answers didn't move. A scan of a real Mac before and after: of 535
+resources, none differs (a first run differed in two sessions, each the other way round:
+working at that moment). On the page, by hand: with the seven kinds of a machine with no
+Xcode named, the Rules screen went from 30 rows to 23, and back. The suite passes on macOS
+and on Linux in a container as an ordinary user, but for the known `memory` test; clippy
+gives no warning. Not done: `checks/linux` on a real desktop and on a server with no trash,
+and CI, which runs at the next push.
 
 ---
 
