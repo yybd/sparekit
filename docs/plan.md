@@ -7,7 +7,7 @@ builds, its steps, and the tests that end it. A stage is done only when its test
 its lines have left [gaps.md](gaps.md); when the last stage is done, gaps.md and this page
 have nothing left to say and go.
 
-**Status:** stages 0 to 6 are built (20.12.2026). The stages after them wait.
+**Status:** stages 0 to 7 are built (20.12.2026). The stages after them wait.
 
 ## What specifies what
 
@@ -642,26 +642,61 @@ and updates.
 
 **Tests that end it:**
 
-- [ ] `the_three_interfaces_say_the_same`: for every resource of the fixture, the page's
+- [x] `the_three_interfaces_say_the_same`: for every resource of the fixture, the page's
       state, the CLI's `--json` and the MCP tool's result give the same answer, holdings,
       loss and reach;
-- [ ] `every_field_of_the_report_is_named`: a field added without a line in interface.md
+- [x] `every_field_of_the_report_is_named`: a field added without a line in interface.md
       fails;
-- [ ] `every_state_of_a_screen_shows_what_it_says`, one case a row;
-- [ ] `the_dialog_says_the_same_in_every_form`, and `…_names_everything_the_action_reaches`;
-- [ ] `no_interface_takes_a_path`, `no_tool_confirms`, `no_tool_writes_the_settings`
+- [x] `every_state_of_a_screen_shows_what_it_says`, one case a row;
+- [x] `the_dialog_says_the_same_in_every_form`, and `…_names_everything_the_action_reaches`;
+- [x] `no_interface_takes_a_path`, `no_tool_confirms`, `no_tool_writes_the_settings`
       (they hold today; they are named here so they stay);
-- [ ] `no_interface_shows_a_command_line`;
-- [ ] `every_module_is_in_the_modules_view`: every kind, provider, check and holder of the
+- [x] `no_interface_shows_a_command_line`;
+- [x] `every_module_is_in_the_modules_view`: every kind, provider, check and holder of the
       code's lists is there, with nothing written by hand;
-- [ ] `a_holder_whose_records_are_broken_is_first_and_marked`, and the same for a source
+- [x] `a_holder_whose_records_are_broken_is_first_and_marked`, and the same for a source
       not read and a check that couldn't look, in the page, in `sparekit modules` and in
       the MCP's scan result;
-- [ ] `the_modules_view_changes_nothing_but_a_switch_and_a_threshold`;
+- [x] `the_modules_view_changes_nothing_but_a_switch_and_a_threshold`;
 - [ ] by hand, in the app, in a browser and through an agent: one removal, one stop and
       one restore of fixture resources in a temp dir, in English and in Hebrew;
 - [ ] by hand: the page with a screen reader, and at a narrow width;
 - [ ] the end-of-stage list.
+
+*Where stage 7 stands:* every named test passes, on macOS and on Linux in a container;
+the hand checks of a removal, a stop and a restore, and a screen reader, are not done.
+*Built as:* one question, built by `ask::prepare`, is what all four forms of the dialog
+show: the CLI's y/N and the MCP's question (and its `dry_run`) print `Question::text`, the
+app's window and the system's alert draw the same groups; each resource says what it
+loses, how it comes back and what can't (`gone`, declared by its kind), then what the
+action reaches (a worktree's build folders, every process a stop ends), and last what was
+left out since the tick. The old per-interface summaries are gone. `said.rs` gives each
+resource's line from the report alone, and the CLI's scan and the MCP's result print it:
+the four answers by name, the deciding holding first, the three parts and the reach;
+`explain` lists every check with its answer. The report (version 10) gives each holding
+its `type`, each resource `frees` and `gone`, and carries `modules`: each provider's
+state, time and unread sources, each check's counts, each holder's records and the
+processes under its sessions, and which methods the system can carry out.
+`modules::declared` reads what each module declares from the code, for the page and
+`sparekit modules`. The page decides its state in one pure function, `screenState`, and
+the modules view in another, `modulesModel`; the tests run both in node, taken from the
+page as it is (skipped, and said, where there is no node). `/api/state` serves only a scan
+of this computer. The MCP's tools moved to `tools.json`, which the tests read. Fixed on
+the way: settings that can't be read now turn the page's ticks and button off; the colour
+rule broke in five places (now weight or a line); an empty simulator said it lost its
+apps' data; the page and the dialog marked different losses as the user's own (a test
+now holds their lists equal). One row of interface.md changed to what the page does: a
+page that can't ask keeps its ticks, which choose what goes into the commands. The
+fixture's answers didn't move. A scan of a real Mac against stage 6: 538 resources, none
+differs on the second run (the first differed in one folder in use at that moment).
+`remove --dry-run` and `stop --dry-run` of one resource per method gave the scan's answer.
+The page, by hand, in English and in Hebrew, at a phone's width: the three parts, the
+modules view (one check that couldn't look: an NDK no project pins), and a table that
+first didn't fit and now wraps. The suite passes on macOS and on Linux in a container as
+an ordinary user, but for the known `memory` test; clippy gives no warning (the toolchain
+moved to 1.100 on the way and asked for three sorts by key). Not done: the hand checks
+of a removal, a stop and a restore in the app, a browser and an agent; a screen reader;
+`checks/linux` on a real machine; CI, which runs at the next push.
 
 ---
 

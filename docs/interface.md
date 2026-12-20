@@ -111,7 +111,7 @@ open one.
 | A source couldn't be read | what it could name is under what stays as "couldn't check", and the source is named on the Rules screen and in the scan's notes |
 | The settings can't be read | a line at the top of every screen, with the file and why; ticks and buttons are off, since nothing may be removed |
 | The scan is of another machine or another version | not shown: a new scan is asked for |
-| The page can't ask (over SSH, no dialog) | no ticks and no buttons; the commands for a terminal and an agent in their place |
+| The page can't ask (over SSH, no dialog) | the ticks choose what goes into the commands; no button asks: the commands for a terminal and an agent are in its place |
 | A request is with the person | the button is off and says the question is open in a dialog |
 | A request ended | what went and what stayed, each with why, where it was asked, with the way back |
 | A resource changed since the scan | at the dialog it is left out and named; after, it is under what stayed |

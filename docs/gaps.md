@@ -27,20 +27,10 @@ follows; when the page is empty it goes. The order the lines are closed in is
 
 Where an interface doesn't yet do what [interface.md](interface.md) says.
 
-- **"Couldn't check" and "yours to decide" aren't told apart everywhere**: what can't be
-  done here is shown as couldn't check.
-- **What can't come back isn't a part of its own**: a kind says what it loses and how it
-  comes back.
-- **The report's names are the old ones**: `blockers` and `facts` for holdings; a holding doesn't carry its type, and a resource doesn't say
-  whether it frees disk or memory.
 - **The page says "Trash" on every system** (S5 of [systems.md](systems.md#the-shared-steps)):
   "Recycle Bin" waits for a system that has one. Kinds with no source here are not named.
-- **The states of a screen and the three interfaces saying the same** are not held by a
-  test, and the table of states in interface.md was not checked against the page line by
-  line.
-- **There is no modules view**: the Rules screen has a row for each kind and the sources,
-  not the checks, the holders or the platform; the report carries the sources, not how
-  each holder's records read or what each check answered; there is no `sparekit modules`.
+- **The processes under a holder's sessions are counted by the session's program**: a
+  holder known only by its app (the Claude desktop app) shows none in the modules view.
 - **The app doesn't restore**, start at login or update itself.
 
 ## Cases not held yet
