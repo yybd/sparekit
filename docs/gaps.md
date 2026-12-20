@@ -51,6 +51,27 @@ follows; when the page is empty it goes. The order the lines are closed in is
   method), and the stop gathers the processes under it again.
 - **The kinds a policy may name include `agent-temp`** (`policy::KINDS`).
 
+## In the interfaces
+
+Where an interface doesn't yet do what [interface.md](interface.md) says.
+
+- **The dialog doesn't list what a stop ends.** It names the session; the processes under
+  it are gathered again at the stop and not shown.
+- **"Couldn't check" and "yours to decide" aren't told apart everywhere**: what can't be
+  done here is shown as couldn't check.
+- **No interface names kinds that are off**, and the Rules screen has no switch per kind:
+  there is no `skip_kinds` yet.
+- **What can't come back isn't a part of its own**: a kind says what it loses and how it
+  comes back.
+- **The report's names are the old ones**: `blockers` and `facts` for holdings, `holders`
+  for who works in a folder; a holding doesn't carry its type, and a resource doesn't say
+  whether it frees disk or memory.
+- **The page says "Trash" on every system** (S5 of [systems.md](systems.md#the-shared-steps)).
+- **The states of a screen and the three interfaces saying the same** are not held by a
+  test, and the table of states in interface.md was not checked against the page line by
+  line.
+- **The app doesn't restore**, start at login or update itself.
+
 ## Cases not held yet
 
 The cases of [model.md](model.md#13-cases-the-model-must-hold), and whether each holds

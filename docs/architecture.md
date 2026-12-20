@@ -96,7 +96,8 @@ in [systems.md](systems.md).
 How sparekit is talked to: the page (`web.rs`, `page.html`), the CLI (the `sparekit`
 crate) and the MCP server (the `sparekit-mcp` crate). Which MCP clients there are, and how
 each is connected, is in `interfaces/mcp.rs`. That a program is an MCP client says nothing
-about whether it has a holder, and the other way round.
+about whether it has a holder, and the other way round. What each of the three shows and how it
+asks is in [interface.md](interface.md).
 
 ## One structure for every resource
 

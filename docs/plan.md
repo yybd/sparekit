@@ -21,6 +21,7 @@ One home for each fact. The plan adds no definition of its own:
 | What a policy may do | [policy.md](policy.md) |
 | Each system | [systems.md](systems.md), [linux.md](linux.md), [windows.md](windows.md) |
 | Where the code differs today | [gaps.md](gaps.md) |
+| The three interfaces: screens, states, the dialog, the commands, the tools, the report | [interface.md](interface.md) |
 | The core's inner interfaces, which no page above gives | [below](#the-cores-inner-interfaces) |
 
 ## Rules of the build
@@ -28,7 +29,7 @@ One home for each fact. The plan adds no definition of its own:
 They hold in every stage.
 
 1. **Safety first, form after.** Stages 1 and 2 close the holes; stages 3 to 5 change the
-   code's form and may not change what is offered; stages 6 to 8 add.
+   code's form and may not change what is offered; stages 6 to 9 add.
 2. **No stage offers more without the owner's word.** Every stage ends with the fixture
    comparison (stage 0): the candidates before and after. A resource offered after and
    not before is named in the commit, and needs the owner's word
@@ -116,11 +117,13 @@ fn scan(look) -> Report {
 | 4 | Kinds: one format, the switch, the core's order | form, and a new setting | no: turning a kind on is a person's yes, at run time |
 | 5 | Holders: one format, no holdings of their own | form only | for any holder rule that would offer more |
 | 6 | The platform, per method | form; `review` in place of `missing` | no |
-| 7 | Documentation in the code | comments and one test | no |
-| 8 | Windows | a new system | at each step of its opening |
+| 7 | The interfaces follow the model | the report, the page, the CLI, the MCP result | no |
+| 8 | Documentation in the code | comments and one test | no |
+| 9 | Windows | a new system | at each step of its opening |
 
 Stages 0 to 2 are in order. Stages 3, 4 and 5 are in order too: kinds list checks, and
-holders feed a check. Stage 6 needs 3. Stage 7 needs 3 to 6. Stage 8 needs 6.
+holders feed a check. Stage 6 needs 3. Stage 7 needs 2 to 6. Stage 8 needs 3 to 7. Stage 9
+needs 6 and 7.
 
 ---
 
@@ -435,7 +438,57 @@ the same cases pass on every system ([model.md](model.md#7-core)).
 
 ---
 
-### Stage 7 — Documentation in the code
+### Stage 7 — The interfaces follow the model
+
+**Goal:** the app, the CLI with its page and the MCP server each show what
+[interface.md](interface.md) says, and the same resource says the same thing in all three.
+Earlier stages already changed the interface where their change needed it (the dialog in
+stage 2, the switch in stage 4, the words by system in stage 6); this stage closes the
+rest and holds the whole with tests.
+
+**Closes in gaps.md:** everything under "In the interfaces" but the app's restore, login
+and updates.
+
+**Steps:**
+
+1. **The report** (`model.rs`): each holding carries its type; each resource says what its
+   action reaches and whether it frees disk or memory; the kinds that are off are listed.
+   The report's fields get a test that names every one. `REPORT_VERSION` goes up.
+2. **The four answers look different**: `missing` as "couldn't check" with what couldn't
+   be read, `review` as "yours to decide" with the tool's own way, on the page, in the
+   CLI and in the MCP result.
+3. **Lost, comes back, can't come back**: three parts, on the resource and in every form
+   of the dialog.
+4. **The dialog, in its four forms**, says the five things in the one order, the reach
+   included.
+5. **The states of a screen**: each row of the table in interface.md is checked against
+   the page, fixed where it differs, and held by a test that gives the page a state and
+   reads what it shows.
+6. **The CLI and the MCP result**: `scan` and `rules` name the kinds that are off;
+   `explain` lists every check with its answer by the new names.
+7. **The look**: the page is read against the rule (no framed cards, pills or accent
+   stripes), and what breaks it is changed.
+
+**Tests that end it:**
+
+- [ ] `the_three_interfaces_say_the_same`: for every resource of the fixture, the page's
+      state, the CLI's `--json` and the MCP tool's result give the same answer, holdings,
+      loss and reach;
+- [ ] `every_field_of_the_report_is_named`: a field added without a line in interface.md
+      fails;
+- [ ] `every_state_of_a_screen_shows_what_it_says`, one case a row;
+- [ ] `the_dialog_says_the_same_in_every_form`, and `…_names_everything_the_action_reaches`;
+- [ ] `no_interface_takes_a_path`, `no_tool_confirms`, `no_tool_writes_the_settings`
+      (they hold today; they are named here so they stay);
+- [ ] `no_interface_shows_a_command_line`;
+- [ ] by hand, in the app, in a browser and through an agent: one removal, one stop and
+      one restore of fixture resources in a temp dir, in English and in Hebrew;
+- [ ] by hand: the page with a screen reader, and at a narrow width;
+- [ ] the end-of-stage list.
+
+---
+
+### Stage 8 — Documentation in the code
 
 **Goal:** every module documents itself in the one form, and a test holds it
 ([adding.md](adding.md#documenting-a-module)).
@@ -450,7 +503,7 @@ the same cases pass on every system ([model.md](model.md#7-core)).
    so does a `Tested by` that names a test that doesn't exist.
 3. **design.md shrinks**: each provider's and holder's section keeps one line and what
    belongs to no single module; the rest is now in the code.
-4. **gaps.md keeps only what Windows and the goal still lack**; this page keeps stage 8.
+4. **gaps.md keeps only what Windows and the goal still lack**; this page keeps stage 9.
    Both go when those are done.
 
 **Tests that end it:**
@@ -464,7 +517,7 @@ the same cases pass on every system ([model.md](model.md#7-core)).
 
 ---
 
-### Stage 8 — Windows
+### Stage 9 — Windows
 
 **Goal:** sparekit on Windows, opened in the order every system opens in
 ([systems.md](systems.md#opening-a-system-step-by-step), [windows.md](windows.md)). Each
@@ -472,13 +525,13 @@ step ends on a real machine and needs the owner's word to open the next.
 
 | Step | What | Ends when |
 |---|---|---|
-| 8.1 | `platform/windows.rs` answers every fact; paths to one form (`one_form`, `inside`) | the suite compiles and passes on GitHub's Windows runner; the path tests pass |
-| 8.2 | Who works inside a folder | its tests pass, each way of finding failing alone included; a real scan is read by hand against the system's own tools; only `scan` ships |
-| 8.3 | The Recycle Bin: moving to it and bringing back | `can(Trash)` is yes; a build folder goes and comes back on a real machine; the fifteen cases pass on the Windows layout |
-| 8.4 | Kinds that come back by themselves | each kind opened in `ONLY_KINDS` with the owner's word, after its hand check |
-| 8.5 | Android, WSL disks, then worktrees | the same, worktrees last |
-| 8.6 | Stopping a process | only once there is a way to ask one to end; until then `can(Terminate)` is no, and the case passes as a refusal |
-| 8.7 | The app and its installer | a signed installer; the dialog checked by hand |
+| 9.1 | `platform/windows.rs` answers every fact; paths to one form (`one_form`, `inside`) | the suite compiles and passes on GitHub's Windows runner; the path tests pass |
+| 9.2 | Who works inside a folder | its tests pass, each way of finding failing alone included; a real scan is read by hand against the system's own tools; only `scan` ships |
+| 9.3 | The Recycle Bin: moving to it and bringing back | `can(Trash)` is yes; a build folder goes and comes back on a real machine; the fifteen cases pass on the Windows layout |
+| 9.4 | Kinds that come back by themselves | each kind opened in `ONLY_KINDS` with the owner's word, after its hand check |
+| 9.5 | Android, WSL disks, then worktrees | the same, worktrees last |
+| 9.6 | Stopping a process | only once there is a way to ask one to end; until then `can(Terminate)` is no, and the case passes as a refusal |
+| 9.7 | The app and its installer | a signed installer; the dialog checked by hand |
 
 **Tests that end it:** the end-of-stage list on Windows too, and CI on three systems.
 
