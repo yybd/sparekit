@@ -11,7 +11,9 @@ weakens one.
 
 A **resource** is one thing that can be freed. A **holding** is any reason to keep it.
 Holdings are declared in three places: by the resource's kind, by the **general holder**
-for every resource, and by **holders**, one file for each program, for what they name. The
+for every resource, and by **holders**. A holder is a file that reads the records of
+whatever uses resources, such as an agent, an app or a tool, and says which resources they
+hold; its holdings apply to those resources only. The
 **core** declares nothing: it gathers every holding, treats what couldn't be read as one,
 lets a resource go only when it has none, and is the only part that removes.
 
@@ -110,9 +112,13 @@ as part of removal.
 
 ### 3.3 Holders
 
-**A holder is a file that declares the holdings of one program, read from that program's
-own records.** Claude Code is a holder: its records say which folder a conversation works
-in, which session is running, idle or busy, and which worktree its app keeps.
+**A holder is a file that teaches sparekit to read the records of whatever uses
+resources — an agent, an app, a tool or a script — and says what those records hold.**
+What makes something have a holder is not what it is but that it keeps records of what it
+uses. There is one holder for each place such records are kept: Claude has two, Claude
+Code and the Claude app, because each keeps its own records, in its own place and format.
+Claude Code's records say which folder a conversation works in and which session is
+running, idle or busy; the app's say which worktree it keeps.
 
 - **A holder names what it holds**: a path, a pid. Its holdings apply to every resource it
   names. The resource doesn't choose whether to accept them.
@@ -123,18 +129,18 @@ in, which session is running, idle or busy, and which worktree its app keeps.
 - **A holder only adds.** A holder that says it holds nothing frees nothing, and a
   holder's records that can't be read are an `unknown` holding on everything they could
   name, never an empty list.
-- **A holder is a kind of program, never a running one.** A session of Claude Code running
-  now is a resource; its holder is how sparekit reads what that session holds.
-- **A holder also says where its program keeps what it makes**: the folder it makes
+- **A holder describes records, never a running instance.** A session of Claude Code
+  running now is a resource; its holder is how sparekit reads what that session holds.
+- **A holder also says where what it describes keeps what it makes**: the folder it makes
   worktrees in, the folder its sessions make scratch folders in, where its data is. That
   isn't a holding. It lets providers find those resources and say whose they are.
 - **There is a holder only for what no sign shows.** A terminal, an editor with a file
-  open, Xcode building: the kind and the general holder find those. A program sparekit has
-  no file for is not a holder, however much it uses.
+  open, Xcode building: the kind and the general holder find those. Something with no
+  records sparekit reads has no holder, however much it uses: a terminal, Chrome.
 
-Why holders are files of their own: what one program knows reaches many kinds. Claude's
-records matter to worktrees, scratch folders, agents' data and processes. Written into
-each provider, every program would be code in every provider, and one missed place a hole.
+Why holders are files of their own: what one set of records says reaches many kinds.
+Claude's records matter to worktrees, scratch folders, agents' data and processes. Written
+into each provider, every agent would be code in every provider, and one missed place a hole.
 As a holder it is written once, and the core applies it to every resource it names.
 
 ## 4. The core
@@ -161,7 +167,7 @@ A kind chooses from them; adding to either needs the owner's word.
 | a kind, by a check only that kind needs (`git status` on a worktree, who is connected to an emulator, a package in a build folder) | the provider, in its own code |
 | a kind, by a general check it chooses ("used in the last 7 days", "a process runs from it") | the core |
 | the general holder (a file open in it, "always keep", a claim) | the core |
-| a holder (a conversation open in a folder) | the holder reads its program's records; the core applies what it found to every resource it names |
+| a holder (a conversation open in a folder) | the holder reads the records it describes; the core applies what it found to every resource it names |
 
 **Verifying catches an omission, not a mistake.** When a provider doesn't answer a
 question, the core sees it unread and the resource is kept. When a provider answers wrongly
