@@ -46,6 +46,9 @@ fingerprint tells the thing itself, so one made again under the same key is anot
 | Freed by | moving to the Trash, deleting by the tool that made it, removing a worktree | stopping it |
 | What freeing gives back | the bytes on the disk, measured after | at most the memory it takes, said before |
 
+- **What an action reaches** is the resource with everything it frees with it: a folder
+  with everything under it, a worktree with its files, a session with every process the
+  stop ends.
 - **A process's memory is what it takes, not what stopping it frees.** Its resident size
   counts the pages it shares in every program that shares them, and on macOS its
   compressed memory and its swap are counted together.
@@ -65,7 +68,10 @@ fingerprint tells the thing itself, so one made again under the same key is anot
 **A kind is the unit the user turns on and off.** `skip_kinds` in the settings lists the
 kinds that are off. A resource of a kind that is off is not listed, not offered and not
 acted on, and a removal or a stop refuses one turned off since the scan. The report names
-the kinds that are off. Turning one off keeps more and is saved at once; turning one on
+the kinds that are off. **An off kind is kept from indirect removal too**: an action that
+would remove one inside what it reaches is kept, by a holding of type use (the user keeps
+it), as "always keep" does; an action that doesn't reach it goes by its other checks
+(decided by the owner on 2026-12-20). Turning one off keeps more and is saved at once; turning one on
 offers more and is saved only after a yes in a dialog of the system. Both are written to the
 log first. An id no kind has is an error in the settings, which stops every removal until it
 is fixed; the id of a kind taken out is kept in the core's list of retired ids, which
@@ -127,6 +133,13 @@ read them. Claude Code and the Claude app are two programs, so two holders.
 - **A holder finds no holding.** It reads records into states ("a session idle since 26
   hours, working in folder X"). The check that applies to every resource reads every
   holder's states, and says what each state holds, once for every program.
+- **A holder tells each process under a session apart, as one of three**: `Own`, a process
+  of the program itself, told positively (an MCP server by name, its own `git`), which
+  keeps nothing while there is no work in it and nothing else uses it; `Asked`, work it
+  was asked to run, which holds it (use); `Unknown`, whose role can't be told, which is an
+  unknown holding. When a process started can help tell it, never prove its role (decided
+  by the owner on 2026-12-20, in place of the three-minute rule of 2026-12-17). A session
+  kept for too many unknown processes is answered by teaching its holder to tell them.
 - **Records name what they hold**: a path, a pid. What they hold applies to every
   resource they name, in every provider.
 - **Records that can't be read are an `unknown` holding** on everything they could name,
@@ -152,8 +165,15 @@ every resource it:
 - **Closed lists**: the actions, the methods that carry them out, and the kinds a policy
   may name. A kind chooses from them; adding to any needs the owner's word.
 - **An approval** is a person's yes to exactly what they were shown, or a policy installed
-  beforehand. A policy only narrows: it names kinds from its closed list, that come back by
-  themselves, and never acts on a kind that is off.
+  beforehand, and **it covers everything the action reaches**. A stop's approval names the
+  session and every process the stop ends, each by its pid, start time and role, and the
+  method. Right before acting the core looks at all of it again: another identity, or a
+  process added or gone, needs a new approval, and a process that became busy keeps it.
+  A change in memory or CPU alone doesn't.
+- **A policy only narrows**: it names kinds from its closed list, and never acts on a kind
+  that is off. That list holds only kinds that come back by themselves, as a build makes
+  them again; `agent-temp` is not one, since a scratch folder may hold the user's own
+  draft (decided by the owner on 2026-12-20). A person may still remove one, when asked.
 - **The platform** is how the core looks and acts on each system: one method, such as
   moving to the Trash, is carried out by the desktop's trash, the Recycle Bin, or
   sparekit's own trash where there is none.
@@ -173,6 +193,9 @@ every resource it:
    before.
 5. **Everything breaks toward keeping.** A provider that fails finds nothing; a check that
    fails is unknown; a holder that can't read is unknown.
+6. **An action goes only when it is known what it reaches, everything it reaches passed
+   the checks it needs, and the approval covers all of it.** The same for a folder, a set
+   of files, a worktree, a simulator, a process and any agent's session.
 
 ## 9. Modules: adding, taking out, keeping, testing
 
@@ -243,7 +266,7 @@ fn read_sessions(..) -> Read<Vec<State>> {
 
 fn child(p: &Process) -> Child {
     // a shell its tool ran (shell-snapshots) → Asked;  its own git → Own;
-    // an MCP server that started with it     → Own;   anything else → the check's rule
+    // an MCP server, by name                 → Own;   anything else → Unknown
 }
 ```
 
@@ -258,9 +281,9 @@ Each is a test to be written.
 | Case | What the model requires | Today |
 |---|---|---|
 | A folder is removed and made again at the same path between the dry run and the approval | the fingerprint names the folder itself, so the approval no longer matches | no: an item's fingerprint is its last use |
-| A process under a session is replaced, with the same number of processes | the approval no longer matches | no: an open question below |
+| A process under a session is replaced, with the same number of processes | the approval names every process the stop ends, so it no longer matches | no: the approval names the session only |
 | Two sessions share one MCP server | stopping one never ends what the other uses; when that can't be told, no stop is offered | not checked |
-| A kind is off, inside a resource of another kind | an open question below | — |
+| A kind is off, inside a resource of another kind | an action that would remove it is kept; one that doesn't reach it goes by its other checks | no: there is no switch per kind yet |
 | A holder's records can't be read, or changed format | unknown on what they could name, said why; the rest stays offered | yes for Claude Code and the Claude app |
 | A folder and one inside it chosen together, or two resources sharing data | nothing counted twice, nothing acted on twice | to check |
 | A removal cut off part way | the log shows what was done; `restore` brings back what can come back | yes for removal; a stop has no first line |
@@ -296,21 +319,16 @@ Each is a test to be written.
   share of memory; `held` for sparekit's own trash; `model::Check` for an entry of the
   evidence set.
 - **A stop writes one line to the log, after**, not one before and one after.
+- **A process under a session that started within three minutes of it counts as its own**
+  (`WITH_IT` in `procs.rs`): by the model only one told positively is `Own`, and any other
+  is `Unknown`.
+- **A stop's approval names the session only** (`token_of`: its id, key, fingerprint and
+  method), and the stop gathers the processes under it again.
+- **The kinds a policy may name include `agent-temp`** (`policy::KINDS`).
 
-## Open questions for the owner
+## Decided by the owner on 2026-12-20
 
-- **`agent-temp` in a policy.** A policy may name only kinds that come back by themselves,
-  but the code lets it name agents' scratch folders, which may hold a draft of the user's
-  that only `restore` brings back, until the Trash is emptied. Simplest: take it out of
-  the kinds a policy may name.
-- **A kind off, inside a resource of another kind.** Turning off `build-dir` keeps build
-  folders found on their own; does it also keep a worktree that contains one? Simplest:
-  no, the switch is about that kind's resources only, and the worktree is judged by its
-  own checks.
-- **The three-minute rule.** A process a session started within three minutes of itself
-  counts as its own (approved on 2026-12-17). Stricter: only a process told positively
-  (an MCP server by name, its own git) is its own. Safer, but most MCP servers are Python
-  or Node with no "mcp" in their name, so most sessions would be kept.
-- **What a stop's approval names.** Today the session's id, key, fingerprint and method,
-  not the processes under it, and the stop gathers them again. Naming the processes shown
-  (pid, start time, role) would make any change ask again.
+The four open questions of this page, each by rule 6, with no new concept: `agent-temp` is
+out of the kinds a policy may name; an off kind is kept from indirect removal; the
+three-minute rule no longer lets a stop go, and a process is `Own`, `Asked` or `Unknown`;
+a stop's approval covers every process it ends.

@@ -48,7 +48,10 @@ itself.
 | `build-dir`, `worktree-build` | the next build |
 | `cache` | the tool downloads it again (today `cache` only shows, so a policy never removes one) |
 | `xcode-derived` | the next Xcode build |
-| `agent-temp` | **doesn't come back by itself**: it may hold a draft of the user's, which only `restore` brings back, until the Trash is emptied. An open question for the owner ([model.md](model.md#open-questions-for-the-owner)) |
+
+Agents' scratch folders (`agent-temp`) are not on it: one may hold the user's own draft,
+which nothing makes again (decided by the owner on 2026-12-20). A person may still remove
+one when asked. **Not yet so in the code:** `policy::KINDS` still lists it.
 
 Each is removed by its kind's own action and method, as for a person. A policy can't choose
 another.

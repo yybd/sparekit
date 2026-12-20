@@ -411,14 +411,19 @@ All of this has to hold, at the scan and again right before the stop:
 - its own record (`~/.claude/sessions/<pid>.json`) says `idle`, and has for
   `session_quiet_hours` (24); the record is of this process, by its start time. Any other
   status, one sparekit doesn't know included, counts as working;
-- nothing it was asked to run is still running: no command of its shell tool, no dev server,
-  and nothing that started more than three minutes after it, except its MCP servers and
-  Claude Code's own `git`. It and what it started use under 2% CPU;
+- nothing it was asked to run is still running, and nothing under it is of a role that
+  can't be told: each process under it is its own (an MCP server by name, Claude Code's
+  own `git`), asked for (a command of its shell tool, a dev server), or unknown, and only
+  its own ones let it go. When a process started helps tell it, never proves its role
+  (the owner, 2026-12-20, in place of the three-minute rule). It and what it started use
+  under 2% CPU;
 - it can come back: its conversation is on disk, and it is an open session of the Claude
   app. One opened in a terminal or an editor is closed there;
 - sparekit doesn't run under it, and its folder isn't in `keep`.
 
-How it goes is part of the rule. **Only the app or the page stops a session**, through the
+How it goes is part of the rule. **The approval covers every process the stop ends**, each
+by its pid, start time and role; right before the stop all of it is looked at again, and a
+process added, gone or replaced needs a new approval. **Only the app or the page stops a session**, through the
 system's dialog: `sparekit stop` and the MCP server refuse its id, so no agent can end
 another's session, or its own. None is ticked to begin with, and the group has no box that
 ticks them all. It is asked to end (SIGTERM), never killed. What is lost is said before:
@@ -456,8 +461,8 @@ working in folder X"). This check reads every holder's states and says what each
 holds, once for every program, so no holder can leave one out:
 
 - an open conversation, thread or chat holds the folder it works in, however old it is;
-- a running session holds itself and what it was asked to run; a process that started more
-  than three minutes after it, other than its own, counts as asked for;
+- a running session holds itself and what it was asked to run; a process under it whose
+  role its holder can't tell is an unknown holding;
 - records that are there and can't be read are an unknown holding on everything they could
   name;
 - archiving ends that session's holding and nothing else: a worktree worked in since is
