@@ -1,6 +1,6 @@
 use clap::{Parser, Subcommand};
 use sparekit_core::util::{human, human_mem, tilde};
-use sparekit_core::{fact_en, kind_en, remove, remove_approved, removed, restore, scan, stop, stop_approved, Config, Resource, State, Worktree};
+use sparekit_core::{kind_en, remove, remove_approved, removed, restore, scan, stop, stop_approved, Config, Resource, State, Worktree};
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -460,74 +460,37 @@ const NO_YES: &str = "--yes was taken away: a person answers before anything is 
 const NO_ONE: &str = "not run from a terminal, so there's no one to ask, and nothing is removed or stopped without an answer. \
                       Use the sparekit app or its page, or --dry-run to look first.";
 
-/// Recheck the ids (dry run), show what would go, and ask. Some(ids that pass) on yes.
+/// Recheck the ids (dry run), show what would go, and ask: the same question the app's
+/// window and the page's dialog ask, in English. Some(ids that pass) on yes.
 fn ask(cfg: &Config, ids: &[String]) -> Result<Option<Vec<(String, String)>>, String> {
-    if !std::io::stdin().is_terminal() {
-        return Err(NO_ONE.into());
-    }
-    let preview = remove(cfg, ids, true, "cli")?;
-    let last = State::new(&cfg.state_dir).load_scan()?;
-    let mut ok = Vec::new();
-    for r in &preview.results {
-        let path = r.path.as_deref().map(tilde).unwrap_or_default();
-        if r.outcome == "would-remove" {
-            println!("\n{}  {path}", r.id);
-            if let Some(text) = last.summary_id(&r.id) {
-                for l in text.lines() {
-                    println!("  {l}");
-                }
-            }
-            ok.push((r.id.clone(), r.token.clone().unwrap_or_default()));
-        } else {
-            println!("  kept {}  {path}: {}", r.id, r.reason.as_deref().unwrap_or(""));
-        }
-    }
-    if ok.is_empty() {
-        println!("Nothing to remove.");
-        return Ok(None);
-    }
-    print!("\nRemove {} item(s)? [y/N] ", ok.len());
-    std::io::stdout().flush().ok();
-    let mut answer = String::new();
-    std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
-    if matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
-        Ok(Some(ok))
-    } else {
-        println!("Nothing removed.");
-        Ok(None)
-    }
+    ask_as(cfg, ids, sparekit_core::ask::Verb::Remove)
 }
 
 /// The same for processes.
 fn ask_stop(cfg: &Config, ids: &[String]) -> Result<Option<Vec<(String, String)>>, String> {
+    ask_as(cfg, ids, sparekit_core::ask::Verb::Stop)
+}
+
+fn ask_as(cfg: &Config, ids: &[String], verb: sparekit_core::ask::Verb) -> Result<Option<Vec<(String, String)>>, String> {
     if !std::io::stdin().is_terminal() {
         return Err(NO_ONE.into());
     }
-    let preview = stop(cfg, ids, true, "cli")?;
-    let last = State::new(&cfg.state_dir).load_scan()?;
-    let mut ok = Vec::new();
-    for r in preview {
-        if r.outcome == "would-stop" {
-            println!("\n{}  {}", r.id, last.summary_id(&r.id).unwrap_or_default().replace('\n', "\n  "));
-            if let Some(t) = r.token {
-                ok.push((r.id, t));
-            }
-        } else {
-            println!("  left running {}  {}: {}", r.id, r.name, r.reason.as_deref().unwrap_or(""));
-        }
-    }
-    if ok.is_empty() {
-        println!("Nothing to stop.");
+    let stop = verb == sparekit_core::ask::Verb::Stop;
+    let p = sparekit_core::ask::prepare(cfg, verb, ids, "cli", sparekit_core::words::for_locale(Some("en")))?;
+    if p.ok.is_empty() {
+        println!("{}", p.question.text());
+        println!("{}", if stop { "Nothing to stop." } else { "Nothing to remove." });
         return Ok(None);
     }
-    print!("\nStop {} process(es)? [y/N] ", ok.len());
+    println!("{}", p.question.text());
+    print!("\n{} [y/N] ", p.question.yes);
     std::io::stdout().flush().ok();
     let mut answer = String::new();
     std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
     if matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
-        Ok(Some(ok))
+        Ok(Some(p.ok))
     } else {
-        println!("Nothing stopped.");
+        println!("{}", if stop { "Nothing stopped." } else { "Nothing removed." });
         Ok(None)
     }
 }
@@ -593,6 +556,9 @@ fn print_rules(cfg: &Config) {
     list("roots", cfg.roots.iter().map(|p| tilde(p)).collect());
     list("skip", cfg.skipped.clone());
     list("skip_kinds", cfg.skip_kinds.clone());
+    if !cfg.skip_kinds.is_empty() {
+        println!("Kinds you turned off: {}. They are still checked, so they keep what holds them; they aren't listed.", cfg.skip_kinds.join(", "));
+    }
     println!("\nChange them in {} (JSON, the names on the left). Only you can: no flag and no agent tool lowers a rule.", tilde(&file));
     println!("Example: {{\"build_stale_days\": 60, \"keep\": [\"~/code/atlas\"], \"local_files\": [\"*.sqlite\"]}}");
 }
@@ -621,11 +587,7 @@ fn print_scan(r: &sparekit_core::ScanReport) {
                 tilde(w.dir()),
                 branch
             );
-            if !w.removable {
-                if let Some(b) = w.why().first() {
-                    println!("{:<8} {:>9}  └ {b}", "", "");
-                }
-            }
+            println!("{:<8} {:>9}  └ {}", "", "", sparekit_core::said::of(w, r).line());
         }
     }
     if !r.items.is_empty() {
@@ -640,14 +602,7 @@ fn print_scan(r: &sparekit_core::ScanReport) {
                 kind_en(&i.kind),
                 i.name
             );
-            match i.holdings.first() {
-                Some(b) if !i.removable => println!("{:<8} {:>9}  └ {}", "", "", fact_en(b)),
-                _ => {
-                    if let Some(l) = i.loses.first() {
-                        println!("{:<8} {:>9}  └ loses {}", "", "", fact_en(l));
-                    }
-                }
-            }
+            println!("{:<8} {:>9}  └ {}", "", "", sparekit_core::said::of(i, r).line());
         }
     }
     if !r.processes.is_empty() {
@@ -662,9 +617,7 @@ fn print_scan(r: &sparekit_core::ScanReport) {
                 kind_en(&i.kind),
                 i.name
             );
-            if let Some(b) = i.holdings.first() {
-                println!("{:<8} {:>9}  └ {}", "", "", fact_en(b));
-            }
+            println!("{:<8} {:>9}  └ {}", "", "", sparekit_core::said::of(i, r).line());
         }
     }
     let t = &r.totals;

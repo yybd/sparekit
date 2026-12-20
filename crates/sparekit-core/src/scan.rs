@@ -312,19 +312,6 @@ impl ScanReport {
         self.items.iter().find(|i| i.id == id).map(crate::items::explain_item)
     }
 
-    /// What removing this id costs, as every confirmation shows it.
-    pub fn summary_id(&self, id: &str) -> Option<String> {
-        if let Some(w) = self.worktrees.iter().find(|w| w.id == id) {
-            return Some(removal_summary(w));
-        }
-        if let Some(p) = self.processes.iter().find(|i| i.id == id) {
-            return Some(crate::procs::describe_en(p, false));
-        }
-        if let Some(s) = self.sessions.iter().find(|s| !s.id.is_empty() && s.id == id) {
-            return Some(crate::procs::describe_en(&s.clone(), false));
-        }
-        self.items.iter().find(|i| i.id == id).map(crate::items::item_summary)
-    }
 }
 
 /// Plain-language account of one worktree from the last scan.
@@ -369,9 +356,9 @@ pub fn explain(w: &Worktree) -> String {
         }
     }
     if !w.evidence.is_empty() {
-        line("  checked:".into());
-        for c in &w.evidence {
-            line(format!("    - {}", crate::evidence::en(c)));
+        line("  every check, and its answer:".into());
+        for c in crate::said::checks(w) {
+            line(format!("    - {c}"));
         }
     }
     if w.removable {
@@ -436,6 +423,9 @@ pub fn removal_summary(w: &Worktree) -> String {
         None => out.push("Keeps: every commit, since all are on the default branch.".into()),
     }
     out.push("Loses: no uncommitted work (sparekit only removes clean worktrees).".into());
+    if !w.gone.is_empty() {
+        out.push(format!("Can't come back: {}.", w.gone.iter().map(crate::items::fact_en).collect::<Vec<_>>().join("; ")));
+    }
     out.join("\n")
 }
 

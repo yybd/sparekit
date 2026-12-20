@@ -939,9 +939,9 @@ pub fn explain_item(it: &Resource) -> String {
         line(format!("  action:  {}", k.action.as_str()));
     }
     if !it.evidence.is_empty() {
-        line("  checked:".into());
-        for c in &it.evidence {
-            line(format!("    - {}", crate::evidence::item_en(c)));
+        line("  every check, and its answer:".into());
+        for c in crate::said::checks(it) {
+            line(format!("    - {c}"));
         }
     }
     s
@@ -964,6 +964,9 @@ pub fn item_summary(it: &Resource) -> String {
         out.push(format!("Loses: {}.", fact_en(l)));
     }
     out.push(format!("Comes back: {}.", fact_en(&it.comes_back)));
+    if !it.gone.is_empty() {
+        out.push(format!("Can't come back: {}.", it.gone.iter().map(fact_en).collect::<Vec<_>>().join("; ")));
+    }
     if let Some(held) = it.facts.iter().find(|f| f.code == "held_note") {
         out.push(format!("Not in a trash: {}.", fact_en(held)));
     } else if it.method == "trash" {

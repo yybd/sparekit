@@ -1127,6 +1127,15 @@ pub fn describe_en(it: &Resource, full: bool) -> String {
     }
     s += &format!("\nStopping it loses: {}", it.loses.iter().map(fact_en).collect::<Vec<_>>().join("; "));
     s += &format!("\nStarts again with: {}\n", fact_en(&it.comes_back));
+    if !it.gone.is_empty() {
+        s += &format!("Can't come back: {}\n", it.gone.iter().map(fact_en).collect::<Vec<_>>().join("; "));
+    }
+    if full && !it.evidence.is_empty() {
+        s += "Every check, and its answer:\n";
+        for c in crate::said::checks(it) {
+            s += &format!("- {c}\n");
+        }
+    }
     s
 }
 

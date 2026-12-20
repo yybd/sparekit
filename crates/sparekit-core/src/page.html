@@ -1326,7 +1326,9 @@ function itemDetail(i) {
   const box = el("div", { class: "detail" }), proc = i.kind.startsWith("proc-");
   if (i.path) box.append(el("div", { class: "sub", style: "margin-bottom:8px" }, ltr(tilde(i.path))));
   if (!i.removable) {
-    box.append(el("h4", {}, t(proc ? "whyRunning" : "whyKept")), el("ul", { class: "plain", style: "margin-bottom:12px" }, i.holdings.map(b => el("li", {}, rich(fx(b))))));
+    // The four answers look different: what couldn't be checked, and what is yours to decide.
+    const head = i.outcome === "missing" ? "stay_unchecked" : i.outcome === "review" ? "stay_yours" : proc ? "whyRunning" : "whyKept";
+    box.append(el("h4", {}, t(head)), el("ul", { class: "plain", style: "margin-bottom:12px" }, i.holdings.map(b => el("li", {}, rich(fx(b))))));
   }
   holdersBox(box, i.users, "h_titleRepo");
   evidenceBox(box, i);
@@ -1336,6 +1338,8 @@ function itemDetail(i) {
   const losesMine = i.loses.some(f => !["downloaded_only", "model_setup", "build_output", "derived_data", "cache_downloads", "proc_state", "proc_device_state", "session_loses"].includes(f.code));
   add(proc ? "k_stopLoses" : "loses", i.loses.map(f => el("div", {}, rich(fx(f)))), losesMine ? "lost" : null);
   add(proc ? "k_stopBack" : "comesBackK", rich(fx(i.comes_back)));
+  // What can't come back: a part of its own, marked when something of the user's is in it.
+  if ((i.gone || []).length) add("goneK", i.gone.map(f => el("div", {}, rich(fx(f)))), i.gone.some(f => f.code !== "gone_nothing") ? "lost" : null);
   add(proc ? "k_stopHow" : "howK", howText(i));
   add(proc ? "thInRam" : "thSize", proc ? mem(i.mem_bytes) : human(i.size_bytes));
   if (proc && i.swap_bytes) add("thSwapped", t("swappedNote", { size: mem(i.swap_bytes) }));
@@ -1391,6 +1395,7 @@ function detail(w) {
   add("k_branch", w.branch ? t("v_branchStays", { b: w.branch }) : t("v_detached"));
   add("k_merged", w.merged === true ? t("v_mergedYes", { base: w.default_branch, how: t("how_" + w.merged_how) })
     : w.merged === false ? t("v_mergedNo", { n: w.ahead || 0, base: w.default_branch }) : t("v_unknown"));
+  if ((w.gone || []).length) add("goneK", w.gone.map(f => rich(fx(f))).flat());
   add("k_dirty", w.dirty == null ? t("v_notChecked") : w.dirty === 0 ? t("v_none") : t("v_changes", { n: w.dirty }));
   add("k_procs", w.in_use.length ? w.in_use.map(p => (p.kind === "claude-session" || p.session ? t("v_sessionNamed", { s: p.session || "" })
     : p.kind === "desktop-session" ? t("v_desktopSession") : p.command) + " (pid " + p.pid + ")").join(", ") : t("v_none"));

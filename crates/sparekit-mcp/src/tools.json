@@ -1,0 +1,149 @@
+{
+  "tools": [
+    {
+      "name": "scan",
+      "title": "Find what can be spared",
+      "description": "Find git worktrees left by coding agents (Claude Code, Cursor, Codex) and classify each: size and what it is made of, branch, merged into the default branch (squash merges included), uncommitted changes, a process working inside it, held by an open agent session, locked. Also finds iOS simulators and runtimes, Android emulators and system images (kept while running, recently used, or needed by another), and VMs (shown, never removed); local AI models, agents' conversations (shown only), and versions of the Android NDK, Rust and Playwright's browsers that no project needs. Also lists forgotten processes: emulators, simulators, and dev or MCP servers left running after whatever started them ended. Removes and stops nothing. Returns ids that `explain` and `remove` accept, and the link to a live page of the scan: always give the user that link.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "roots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Folders to look in. Default: ~/Developer, ~/Projects, ~/code, ~/src (those that exist)."
+          },
+          "recent_days": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Keep more than the user's settings do: whatever was used within this many days (worktrees no host record covers, scratch folders, simulators, emulators, runtimes, DerivedData, tool versions). A number below the settings changes nothing."
+          },
+          "devices": {
+            "type": "boolean",
+            "description": "Also look at simulators, emulators and VMs. Default true."
+          },
+          "caches": {
+            "type": "boolean",
+            "description": "Also look at build output and caches: Xcode DerivedData and device support, build folders of repos untouched for 30 days and of kept worktrees quiet for 7, package caches (shown only), old tool versions, Xcode archives (shown only). Default true."
+          },
+          "ai": {
+            "type": "boolean",
+            "description": "Also look at local AI models and agents' data. Default true."
+          },
+          "processes": {
+            "type": "boolean",
+            "description": "Also look for forgotten processes. Default true."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "explain",
+      "title": "Explain an item",
+      "description": "Explain one id from the last scan: what it is, and why it is or isn't safe to remove, and what removing it costs.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "remove",
+      "title": "Remove by id",
+      "description": "Remove ids from the last scan. Paths are not accepted. Each one is rechecked right before removal. Worktrees go with `git worktree remove` (never --force), which keeps the branch; simulators and runtimes with `xcrun simctl`; Android emulators and system images to the Trash. The user is shown what each one holds and what removing it costs, and confirms directly (an elicitation, or a system dialog when the client has none). Reports free space measured before and after.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Recheck and report what would be removed and what it would cost, without removing."
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "stop",
+      "title": "Stop forgotten processes",
+      "description": "Stop processes by id from the last scan's forgotten processes. Process ids and names are not accepted, and an agent session is refused: only the user can stop one, in the sparekit app. Each is checked again right before: still the same process, still idle, nothing connected. It is asked to end and never killed. The user is shown what each one is and confirms directly, as for `remove`.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Recheck and report what would be stopped, without stopping."
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "restore",
+      "title": "Put back what sparekit removed",
+      "description": "Without ids: list what sparekit removed and whether each can come back. With ids: put them back. A worktree comes back from its branch (`git worktree add`) with the git-ignored files sparekit copied out before removing it; its build folders don't. Android emulators and images come back from the Trash while they are still in it. Simulators and runtimes deleted with simctl can't come back. Nothing is overwritten: if something is already at the path, it refuses.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    }
+  ]
+}

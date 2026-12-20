@@ -70,6 +70,10 @@ pub struct App {
     pub l_resume: String,
     pub l_copied: String,
     pub l_rebuild: String,
+    /// Before what can't come back.
+    pub l_gone: String,
+    /// Before the build folders that go with a worktree.
+    pub l_with: String,
     pub l_removed: String,
     pub l_branch: String,
     pub l_part: String,

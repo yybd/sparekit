@@ -219,6 +219,12 @@ impl Group {
 }
 
 impl Question {
+    /// The whole question as text: its title, the note, then every part in order. What the
+    /// terminal prints and an agent's client shows.
+    pub fn text(&self) -> String {
+        format!("{}\n{}\n\n{}", self.title, self.note, self.details())
+    }
+
     /// All of it as plain text, for a dialog that has only that.
     pub fn details(&self) -> String {
         let mut out = Vec::new();
@@ -264,7 +270,7 @@ pub fn run(
     let scan = State::new(&cfg.state_dir).scan_to_act_on()?;
     tell(json!({"state": "asking"}));
     let ids: Vec<String> = ok.iter().map(|o| o.0.clone()).collect();
-    if !ask(question(w, req, &scan, &ids, kept.len())) {
+    if !ask(question(w, req, &scan, &ids, &kept)) {
         return Ok(json!({"state": "declined"}));
     }
 
@@ -418,7 +424,7 @@ fn act(cfg: &Config, req: &Request, id: &str, token: Option<&str>) -> Result<Don
     }
 }
 
-fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], kept: usize) -> Question {
+fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], kept: &[Value]) -> Question {
     let stop = req.verb == Verb::Stop;
     let mut total = 0;
     let sessions: Vec<Resource> = scan.sessions.to_vec();
@@ -431,7 +437,7 @@ fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], 
     for id in ok {
         if let Some(t) = scan.worktrees.iter().find(|t| &t.id == id) {
             total += t.frees_bytes.or(t.size_bytes).unwrap_or(0);
-            wts.push(worktree_row(w, t));
+            wts.push(worktree_row(w, t, &scan.items));
         } else if let Some(i) = scan.items.iter().chain(&scan.processes).chain(&sessions).find(|i| &i.id == id) {
             total += if stop { i.mem_bytes } else { i.frees_bytes.or(i.size_bytes) }.unwrap_or(0);
             match i.method.as_str() {
@@ -450,17 +456,53 @@ fn question(w: &'static Words, req: &Request, scan: &ScanReport, ok: &[String], 
             None => Group::new(&w.app.g_trash, vec![Line::new(w.app.g_trash_note.clone())], trash),
         },
         Group::new("", vec![Line::of(&w.app.l_closing, w.app.closing.clone())], ends),
+        left_out(w, scan, kept),
     ];
     let size = if stop { human_mem(total) } else { human(total) };
     Question {
         title: w.ask(stop, ok.iter().all(|id| sessions.iter().any(|s| &s.id == id)), ok.len(), &size),
-        note: w.checked(kept),
+        note: w.checked(0),
         groups: groups.into_iter().filter(|g| !g.rows.is_empty()).collect(),
         danger: true,
         yes: if stop { &w.app.stop } else { &w.app.remove },
         no: &w.app.cancel,
         rtl: w.rtl,
     }
+}
+
+/// What was ticked and is left out since, each by name and why: the dialog's last part.
+fn left_out(w: &Words, scan: &ScanReport, kept: &[Value]) -> Group {
+    let all = scan.worktrees.iter().chain(&scan.items).chain(&scan.processes).chain(&scan.sessions);
+    let rows: Vec<Row> = kept
+        .iter()
+        .map(|k| {
+            let id = k["id"].as_str().unwrap_or_default();
+            let name = all.clone().find(|r| r.id == id).map(|r| ltr(&r.name)).unwrap_or_else(|| id.to_string());
+            let because: Vec<crate::model::Fact> = serde_json::from_value(k["because"].clone()).unwrap_or_default();
+            let why = if because.is_empty() { k["why"].as_str().unwrap_or_default().to_string() } else { because.iter().map(|f| w.fact(f)).collect::<Vec<_>>().join("; ") };
+            Row { name, size: None, lines: vec![Line::new(why)] }
+        })
+        .collect();
+    Group { title: w.app.kept[(rows.len() > 1) as usize].replace("{n}", &rows.len().to_string()), lines: vec![], rows }
+}
+
+/// What a dialog asks, in whichever of its four forms, with what passed the dry run and
+/// what was left out: every form shows `question`, and only `ok` may go on a yes.
+pub struct Prepared {
+    pub question: Question,
+    pub ok: Vec<(String, String)>,
+    pub kept: Vec<Value>,
+}
+
+/// Check the ids again (a dry run) and say what the dialog asks: the one question the app's
+/// window, an alert of the system, the terminal and an agent's client all show.
+pub fn prepare(cfg: &Config, verb: Verb, ids: &[String], via: &'static str, w: &'static Words) -> Result<Prepared, String> {
+    let req = Request { verb, ids: ids.to_vec(), words: w, via };
+    let (ok, kept) = check(cfg, &req)?;
+    let scan = State::new(&cfg.state_dir).scan_to_act_on()?;
+    let ids: Vec<String> = ok.iter().map(|o| o.0.clone()).collect();
+    let question = question(w, &req, &scan, &ids, &kept);
+    Ok(Prepared { question, ok: ok.into_iter().map(|(id, t)| (id, t.unwrap_or_default())).collect(), kept })
 }
 
 /// A path by its last part, with the whole of it under.
@@ -471,7 +513,7 @@ fn name_of(path: Option<&std::path::Path>, name: &str) -> (String, Option<String
     }
 }
 
-fn worktree_row(w: &Words, t: &Worktree) -> Row {
+fn worktree_row(w: &Words, t: &Worktree, builds: &[Resource]) -> Row {
     let (name, place) = name_of(Some(t.dir()), "");
     let mut lines: Vec<Line> = place.into_iter().map(|p| Line::of(&w.app.l_where, p)).collect();
     if !t.wt().ignored_other.is_empty() {
@@ -488,6 +530,19 @@ fn worktree_row(w: &Words, t: &Worktree) -> Row {
     };
     lines.push(Line::of(&w.app.l_stays, stays));
     lines.push(Line::of(&w.app.l_rebuild, w.app.rebuild.clone()));
+    lines.extend(gone(w, "worktree"));
+    // The build folders that go with it, by name and size.
+    let mut with: Vec<String> = t.wt().parts.iter().filter(|p| p.name != "other files").map(|p| format!("{} {}", p.name, human(p.bytes))).collect();
+    with.extend(
+        builds
+            .iter()
+            .filter(|b| b.in_worktree.as_deref() == Some(t.id.as_str()) || t.reach.as_ref().is_some_and(|r| r.inside.contains(&b.id)))
+            .filter(|b| !t.wt().parts.iter().any(|p| p.name == b.name))
+            .map(|b| format!("{} {}", b.name, b.size_bytes.map(human).unwrap_or_default()).trim().to_string()),
+    );
+    if !with.is_empty() {
+        lines.push(Line::of(&w.app.l_with, ltr(&with.join(", "))));
+    }
     Row { name, size: Some(ltr(&t.size_bytes.map(human).unwrap_or("?".into()))), lines }
 }
 
@@ -516,18 +571,6 @@ fn item_row(w: &Words, i: &Resource) -> Row {
             }
         }));
     }
-    // Every process the stop ends, by program, as the approval names them.
-    if let Some(r) = i.reach.as_ref().filter(|r| !r.processes.is_empty()) {
-        let mut seen: Vec<(String, usize)> = vec![];
-        for p in &r.processes {
-            match seen.iter_mut().find(|(n, _)| *n == p.name) {
-                Some((_, k)) => *k += 1,
-                None => seen.push((p.name.clone(), 1)),
-            }
-        }
-        let list = seen.iter().map(|(n, k)| if *k > 1 { format!("{n} ×{k}") } else { n.clone() }).collect::<Vec<_>>().join(", ");
-        lines.push(Line::of(&w.app.l_ends, ltr(&list)));
-    }
     for l in &i.loses {
         let loss = !NOTHING_LOST.contains(&l.code.as_str());
         let (goes, stays) = match w.app.halves.get(&l.code) {
@@ -541,7 +584,27 @@ fn item_row(w: &Words, i: &Resource) -> Row {
         let label = if session { &w.app.l_resume } else { &w.app.l_back };
         lines.push(Line::of(label, w.fact(&i.comes_back)));
     }
+    lines.extend(gone(w, &i.kind));
+    // Every process the stop ends, by program, as the approval names them.
+    if let Some(r) = i.reach.as_ref().filter(|r| !r.processes.is_empty()) {
+        let mut seen: Vec<(String, usize)> = vec![];
+        for p in &r.processes {
+            match seen.iter_mut().find(|(n, _)| *n == p.name) {
+                Some((_, k)) => *k += 1,
+                None => seen.push((p.name.clone(), 1)),
+            }
+        }
+        let list = seen.iter().map(|(n, k)| if *k > 1 { format!("{n} ×{k}") } else { n.clone() }).collect::<Vec<_>>().join(", ");
+        lines.push(Line::of(&w.app.l_ends, ltr(&list)));
+    }
     Row { name: i.name.clone(), size: Some(ltr(&size)), lines }
+}
+
+/// What can't come back, as its kind declares it: said in every form of the dialog.
+fn gone(w: &Words, kind: &str) -> Vec<Line> {
+    let k = crate::provider::kind(kind);
+    k.map(|k| k.gone.iter().map(|c| Line { loss: *c != "gone_nothing", ..Line::of(&w.app.l_gone, w.fact(&crate::model::Fact::new(c, &[]))) }).collect())
+        .unwrap_or_default()
 }
 
 /// Can this process put a question on the user's screen? Not over SSH, and not where the
@@ -651,7 +714,7 @@ pub(crate) mod tests {
         let scan = ScanReport { items, ..Default::default() };
         let ids: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
         let w = words::for_locale(None);
-        let q = question(w, &req(&ids), &scan, &ids, 0);
+        let q = question(w, &req(&ids), &scan, &ids, &[]);
         assert_eq!(q.groups.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), [w.app.g_now.as_str(), w.app.g_trash.as_str()]);
         assert!(q.groups[0].rows[0].lines[0].loss && q.danger);
         assert_eq!(q.groups[1].lines.len(), 2, "{:?}", q.groups[1]);
@@ -693,13 +756,13 @@ pub(crate) mod tests {
         };
         let scan = ScanReport { sessions: vec![s], ..Default::default() };
         let req = Request { verb: Verb::Stop, ids: vec!["5e55".into()], words: words::for_locale(Some("he")), via: "app" };
-        let q = question(req.words, &req, &scan, &req.ids, 0);
+        let q = question(req.words, &req, &scan, &req.ids, &[]);
         assert!(q.title.contains("סשן אחד"), "{}", q.title);
         for part in ["Parser work", "/w/atlas", "שקט", "5", "נשאר: השיחה והקבצים", "כדי להמשיך:"] {
             assert!(q.details().contains(part), "{part}: {}", q.details());
         }
         assert!(!q.details().contains('{'), "{}", q.details());
-        let en = question(words::for_locale(None), &req, &scan, &req.ids, 0);
+        let en = question(words::for_locale(None), &req, &scan, &req.ids, &[]);
         assert!(en.title.starts_with("Stop 1 session") && en.details().contains("Quiet: 5 days"), "{en:?}");
         // The dialog names every process the stop ends.
         assert!(en.details().contains("Ends: ") && en.details().contains("claude, some-mcp, node ×2"), "{}", en.details());
@@ -798,12 +861,16 @@ pub(crate) mod tests {
     #[test]
     fn yes_removes_what_was_asked_about_and_logs_it() {
         let f = fx();
-        // `b` gets work after the scan: it must not even be in the question.
+        // `b` gets work after the scan: it isn't among what goes, and is named last as left
+        // out, with why.
         std::fs::write(f.b.join("new"), "work").unwrap();
         let mut asked = None;
         let end = run(&f.cfg, &req(&f.ids), |q| { asked = Some(q); true }, |_| {}).unwrap();
         let q = asked.unwrap();
-        assert!(q.details().contains("wt-a") && !q.details().contains("wt-b"), "{q:?}");
+        let (goes, left) = q.groups.split_at(q.groups.len() - 1);
+        assert!(goes.iter().flat_map(|g| &g.rows).any(|r| r.name.contains("wt-a")), "{q:?}");
+        assert!(!goes.iter().flat_map(|g| &g.rows).any(|r| r.name.contains("wt-b")), "{q:?}");
+        assert!(left[0].rows[0].name.contains("wt-b") && !left[0].rows[0].lines[0].text.is_empty(), "{q:?}");
         assert_eq!(end["done"], json!([f.ids[0]]));
         assert_eq!(end["kept"][0]["id"], json!(f.ids[1]));
         assert!(!f.a.exists() && f.b.join("new").exists());

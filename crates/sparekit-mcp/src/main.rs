@@ -9,7 +9,7 @@
 
 use serde_json::{json, Value};
 use sparekit_core::util::{human, human_mem, tilde};
-use sparekit_core::{fact_en, kind_en, remove, remove_approved, scan, stop, stop_approved, web, Config, ScanReport, State};
+use sparekit_core::{remove, remove_approved, scan, stop, stop_approved, web, Config, State};
 use std::io::{BufRead, Lines, StdinLock, Write};
 use std::path::PathBuf;
 
@@ -72,59 +72,9 @@ fn text(t: String, is_error: bool) -> Value {
     json!({"content":[{"type":"text","text":t}],"isError":is_error})
 }
 
+/// The tools, as `tools.json` declares them.
 fn tools() -> Value {
-    json!({"tools":[
-      {
-        "name":"scan",
-        "title":"Find what can be spared",
-        "description":"Find git worktrees left by coding agents (Claude Code, Cursor, Codex) and classify each: size and what it is made of, branch, merged into the default branch (squash merges included), uncommitted changes, a process working inside it, held by an open agent session, locked. Also finds iOS simulators and runtimes, Android emulators and system images (kept while running, recently used, or needed by another), and VMs (shown, never removed); local AI models, agents' conversations (shown only), and versions of the Android NDK, Rust and Playwright's browsers that no project needs. Also lists forgotten processes: emulators, simulators, and dev or MCP servers left running after whatever started them ended. Removes and stops nothing. Returns ids that `explain` and `remove` accept, and the link to a live page of the scan: always give the user that link.",
-        "inputSchema":{"type":"object","properties":{
-          "roots":{"type":"array","items":{"type":"string"},"description":"Folders to look in. Default: ~/Developer, ~/Projects, ~/code, ~/src (those that exist)."},
-          "recent_days":{"type":"integer","minimum":1,"description":"Keep more than the user's settings do: whatever was used within this many days (worktrees no host record covers, scratch folders, simulators, emulators, runtimes, DerivedData, tool versions). A number below the settings changes nothing."},
-          "devices":{"type":"boolean","description":"Also look at simulators, emulators and VMs. Default true."},
-          "caches":{"type":"boolean","description":"Also look at build output and caches: Xcode DerivedData and device support, build folders of repos untouched for 30 days and of kept worktrees quiet for 7, package caches (shown only), old tool versions, Xcode archives (shown only). Default true."},
-          "ai":{"type":"boolean","description":"Also look at local AI models and agents' data. Default true."},
-          "processes":{"type":"boolean","description":"Also look for forgotten processes. Default true."}
-        }},
-        "annotations":{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
-      },
-      {
-        "name":"explain",
-        "title":"Explain an item",
-        "description":"Explain one id from the last scan: what it is, and why it is or isn't safe to remove, and what removing it costs.",
-        "inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]},
-        "annotations":{"readOnlyHint":true,"openWorldHint":false}
-      },
-      {
-        "name":"remove",
-        "title":"Remove by id",
-        "description":"Remove ids from the last scan. Paths are not accepted. Each one is rechecked right before removal. Worktrees go with `git worktree remove` (never --force), which keeps the branch; simulators and runtimes with `xcrun simctl`; Android emulators and system images to the Trash. The user is shown what each one holds and what removing it costs, and confirms directly (an elicitation, or a system dialog when the client has none). Reports free space measured before and after.",
-        "inputSchema":{"type":"object","properties":{
-          "ids":{"type":"array","items":{"type":"string"},"minItems":1},
-          "dry_run":{"type":"boolean","description":"Recheck and report what would be removed and what it would cost, without removing."}
-        },"required":["ids"]},
-        "annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
-      },
-      {
-        "name":"stop",
-        "title":"Stop forgotten processes",
-        "description":"Stop processes by id from the last scan's forgotten processes. Process ids and names are not accepted, and an agent session is refused: only the user can stop one, in the sparekit app. Each is checked again right before: still the same process, still idle, nothing connected. It is asked to end and never killed. The user is shown what each one is and confirms directly, as for `remove`.",
-        "inputSchema":{"type":"object","properties":{
-          "ids":{"type":"array","items":{"type":"string"},"minItems":1},
-          "dry_run":{"type":"boolean","description":"Recheck and report what would be stopped, without stopping."}
-        },"required":["ids"]},
-        "annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}
-      },
-      {
-        "name":"restore",
-        "title":"Put back what sparekit removed",
-        "description":"Without ids: list what sparekit removed and whether each can come back. With ids: put them back. A worktree comes back from its branch (`git worktree add`) with the git-ignored files sparekit copied out before removing it; its build folders don't. Android emulators and images come back from the Trash while they are still in it. Simulators and runtimes deleted with simctl can't come back. Nothing is overwritten: if something is already at the path, it refuses.",
-        "inputSchema":{"type":"object","properties":{
-          "ids":{"type":"array","items":{"type":"string"}}
-        }},
-        "annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}
-      }
-    ]})
+    serde_json::from_str(include_str!("tools.json")).expect("tools.json")
 }
 
 impl Server {
@@ -205,7 +155,7 @@ impl Server {
             return text("No folder to scan. Pass roots.".into(), true);
         }
         match scan(&cfg, &roots) {
-            Ok(r) => text(summary(&r), false),
+            Ok(r) => text(sparekit_core::said::summary(&r), false),
             Err(e) => text(e, true),
         }
     }
@@ -247,28 +197,24 @@ impl Server {
             .filter(|r| r.outcome != "would-remove")
             .map(|r| format!("{} kept: {}", r.id, r.reason.as_deref().unwrap_or("")))
             .collect();
-        if dry || ok.is_empty() {
-            let mut t: Vec<String> = ok
-                .iter()
-                .map(|r| format!("{} would be removed: {}", r.id, r.path.as_deref().map(tilde).unwrap_or_default()))
-                .collect();
-            t.extend(refused);
-            return text(t.join("\n"), !dry && ok.is_empty());
+        if ok.is_empty() {
+            return text(refused.join("\n"), !dry);
+        }
+        if dry {
+            // What the person would be asked, word for word: the loss, what comes back, what
+            // can't, and everything it reaches.
+            return match sparekit_core::ask::prepare(&self.cfg, sparekit_core::ask::Verb::Remove, &ids, "mcp", sparekit_core::words::for_locale(Some("en"))) {
+                Ok(p) => text(format!("{}\n\nNothing was removed: this was a dry run.", p.question.text()), false),
+                Err(e) => text(e, true),
+            };
         }
 
-        let last = State::new(&self.cfg.state_dir).load_scan().ok();
-        let list: Vec<String> = ok
-            .iter()
-            .map(|r| {
-                let path = r.path.as_deref().map(tilde).unwrap_or_default();
-                let summary = last
-                    .as_ref()
-                    .and_then(|l| l.summary_id(&r.id))
-                    .unwrap_or_default();
-                format!("{path}\n{summary}")
-            })
-            .collect();
-        let message = format!("Remove {} item(s)?\n\n{}", ok.len(), list.join("\n\n"));
+        // The question every form of the dialog asks, in English.
+        let p = match sparekit_core::ask::prepare(&self.cfg, sparekit_core::ask::Verb::Remove, &ids, "mcp", sparekit_core::words::for_locale(Some("en"))) {
+            Ok(p) => p,
+            Err(e) => return text(e, true),
+        };
+        let message = p.question.text();
         match self.ask(&message, "Remove") {
             Ok(true) => {}
             Ok(false) => return text(format!("{message}\n\nThe user declined. Nothing was removed."), false),
@@ -277,8 +223,7 @@ impl Server {
 
         // Only what the user was just shown: an item that changed while they were asked
         // is refused, whatever a newer scan says.
-        let chosen: Vec<(String, String)> =
-            ok.iter().map(|r| (r.id.clone(), r.token.clone().unwrap_or_default())).collect();
+        let chosen = p.ok;
         match remove_approved(&self.cfg, &chosen, "mcp") {
             Ok(rep) => {
                 let mut t: Vec<String> = rep
@@ -327,20 +272,26 @@ impl Server {
             Err(e) => return text(e, true),
         };
         let (ok, kept): (Vec<_>, Vec<_>) = preview.iter().partition(|r| r.outcome == "would-stop");
-        if dry || ok.is_empty() {
-            return text(preview.iter().map(line).collect::<Vec<_>>().join("\n"), !dry && ok.is_empty());
+        if ok.is_empty() {
+            return text(preview.iter().map(line).collect::<Vec<_>>().join("\n"), !dry);
         }
-        let last = State::new(&self.cfg.state_dir).load_scan().ok();
-        let list: Vec<String> =
-            ok.iter().filter_map(|r| last.as_ref().and_then(|l| l.summary_id(&r.id))).collect();
-        let message = format!("Stop {} process(es)?\n\n{}", ok.len(), list.join("\n"));
+        if dry {
+            return match sparekit_core::ask::prepare(&self.cfg, sparekit_core::ask::Verb::Stop, &ids, "mcp", sparekit_core::words::for_locale(Some("en"))) {
+                Ok(p) => text(format!("{}\n\nNothing was stopped: this was a dry run.", p.question.text()), false),
+                Err(e) => text(e, true),
+            };
+        }
+        let p = match sparekit_core::ask::prepare(&self.cfg, sparekit_core::ask::Verb::Stop, &ids, "mcp", sparekit_core::words::for_locale(Some("en"))) {
+            Ok(p) => p,
+            Err(e) => return text(e, true),
+        };
+        let message = p.question.text();
         match self.ask(&message, "Stop") {
             Ok(true) => {}
             Ok(false) => return text(format!("{message}\n\nThe user declined. Nothing was stopped."), false),
             Err(e) => return text(format!("Couldn't ask the user ({e}). Nothing was stopped."), true),
         }
-        let chosen: Vec<(String, String)> =
-            ok.iter().filter_map(|r| r.token.clone().map(|t| (r.id.clone(), t))).collect();
+        let chosen = p.ok;
         match stop_approved(&self.cfg, &chosen, "mcp") {
             Ok(res) => {
                 let mut t: Vec<String> = res.iter().chain(kept).map(line).collect();
@@ -488,71 +439,6 @@ fn expand(s: &str) -> PathBuf {
     }
 }
 
-fn summary(r: &ScanReport) -> String {
-    let t = &r.totals;
-    let mut out = vec![format!(
-        "{} worktree(s), {} other item(s). Removable: {} ({}{}). Kept: {} ({}).",
-        r.worktrees.len(),
-        r.items.len(),
-        t.removable_count,
-        human(t.removable_bytes),
-        sparekit_core::frees_en(Some(t.removable_bytes), t.removable_frees_bytes),
-        t.blocked_count,
-        human(t.blocked_bytes)
-    )];
-    for w in &r.worktrees {
-        let merged = match w.wt().merged {
-            Some(true) => "merged".to_string(),
-            Some(false) => format!("{} unmerged commit(s)", w.wt().ahead.unwrap_or(0)),
-            None => "merge state unknown".into(),
-        };
-        let verdict = if w.removable {
-            format!("removable{}", sparekit_core::frees_en(w.size_bytes, w.frees_bytes))
-        } else {
-            format!("kept: {}", w.why().join("; "))
-        };
-        out.push(format!(
-            "{} {} {} [{}; {}] {}",
-            w.id,
-            w.size_bytes.map(human).unwrap_or_else(|| "-".into()),
-            tilde(w.dir()),
-            w.wt().branch.as_deref().unwrap_or("detached"),
-            merged,
-            verdict
-        ));
-    }
-    for i in &r.items {
-        let verdict = if i.removable {
-            let loses: Vec<String> = i.loses.iter().map(fact_en).collect();
-            format!("removable{}; loses {}", sparekit_core::frees_en(i.size_bytes, i.frees_bytes), loses.join("; "))
-        } else {
-            let why: Vec<String> = i.holdings.iter().map(fact_en).collect();
-            format!("kept: {}", why.join("; "))
-        };
-        out.push(format!(
-            "{} {} {}: {} — {}",
-            i.id,
-            i.size_bytes.map(human).unwrap_or_else(|| "-".into()),
-            kind_en(&i.kind),
-            i.name,
-            verdict
-        ));
-    }
-    if !r.processes.is_empty() {
-        out.push("Forgotten processes (memory, not disk; `stop` takes these ids):".into());
-    }
-    for i in &r.processes {
-        let verdict = if i.removable {
-            "can be stopped".to_string()
-        } else {
-            format!("kept: {}", i.holdings.iter().map(fact_en).collect::<Vec<_>>().join("; "))
-        };
-        let mem = i.mem_bytes.map(human_mem).unwrap_or_else(|| "-".into());
-        out.push(format!("{} {mem} {}: {}; {verdict}", i.id, kind_en(&i.kind), i.name));
-    }
-    out.extend(r.notes.iter().map(|n| format!("note: {n}")));
-    out.join("\n")
-}
 
 #[cfg(test)]
 mod tests {
