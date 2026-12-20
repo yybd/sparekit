@@ -227,15 +227,15 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
     let Ok(procs) = ps() else { return vec![] };
     let tcp: Result<Vec<Tcp>, String> = crate::platform::sockets().map(|v| v.into_iter().map(|s| (s.pid, s.name, s.connected)).collect());
     let hosts = crate::hosts::load(cfg);
-    let named = &hosts.sessions;
+    let named = |pid: i32| crate::records::session_of(&hosts, pid);
     let claims = crate::claims::load(cfg);
     let dirs = if cfg.measure_size { crate::hosts::cwd_processes().unwrap_or_default() } else { vec![] };
     // A list of open sessions that can't be read says of none that it is open.
-    let open = if hosts.open_unread { Default::default() } else { hosts.open.clone() };
+    let open = crate::records::open_ids(&hosts);
     let by_pid: HashMap<i32, &P> = procs.iter().map(|p| (p.pid, p)).collect();
     let uid = crate::platform::uid();
     let agent_of = |p: &P| -> Option<&'static str> {
-        if let Some(c) = named.iter().find(|c| c.pid == p.pid) {
+        if let Some(c) = named(p.pid) {
             return Some(crate::holders::name(c.holder));
         }
         crate::holders::agent(&p.exe, &p.args)
@@ -262,16 +262,14 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
             all.iter().filter(|c| c.pid != p.pid && agent_of(c).is_none()).map(|c| (memory(c.pid).ram, *c)).collect();
         kids.sort_by(|a, b| b.0.cmp(&a.0));
         let running = shown_names(kids.into_iter().map(|k| k.1));
-        let cwd = named
-            .iter()
-            .find(|c| c.pid == p.pid)
+        let cwd = named(p.pid)
             .map(|c| c.cwd.clone())
             .or_else(|| dirs.iter().find(|d| d.pid == p.pid).map(|d| d.cwd.clone()))
             // An app's own folder isn't a project someone works on.
             .filter(|c| c != Path::new("/") && !crate::platform::APP_FOLDERS.iter().any(|d| c.starts_with(d)));
-        let record = named.iter().find(|c| c.pid == p.pid);
+        let record = named(p.pid);
         let sid = record.and_then(|c| c.session_id.as_deref()).unwrap_or_default();
-        let back = Back { saved: record.is_some_and(|c| c.saved), in_app: open.contains(sid) };
+        let back = crate::records::Back { saved: record.is_some_and(|c| c.saved), in_app: open.contains(sid) };
         let me = std::process::id() as i32;
         let shared = tcp.as_ref().map(|t| shown_names(shared_with(t, &all, &procs).into_iter())).map_err(Clone::clone);
         let (mut holdings, quiet_secs) = keeps(agent, record, p, &all, back, now_secs(), cfg.session_quiet_hours, me, shared);
@@ -297,7 +295,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
         out.push(Resource {
             id: id_for(Path::new(&format!("proc-session:{}:{}", p.pid, p.start))),
             kind: "proc-session".into(),
-            name: named.iter().find(|c| c.pid == p.pid).and_then(|c| c.name.clone()).unwrap_or_else(|| agent.to_string()),
+            name: named(p.pid).and_then(|c| c.name.clone()).unwrap_or_else(|| agent.to_string()),
             key: p.pid.to_string(),
             mem_bytes: Some(mem.ram),
             swap_bytes: Some(mem.swapped),
@@ -325,18 +323,6 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
     out.sort_by(|a, b| b.mem_bytes.cmp(&a.mem_bytes));
     out
 }
-
-/// What it takes for a session to go on after a stop.
-#[derive(Clone, Copy)]
-struct Back {
-    /// Its conversation is on disk.
-    saved: bool,
-    /// The Claude app has it as an open session, and starts it again when it is written to.
-    in_app: bool,
-}
-
-/// A record's start time and its process's may differ by this much and still be one.
-const RECORD_SLACK: u64 = 180;
 
 /// What a process under a session is to it. Only what is told positively is its own; when
 /// timing alone would decide, it isn't told.
@@ -462,32 +448,28 @@ fn keeps(
     record: Option<&crate::hosts::Session>,
     root: &P,
     all: &[&P],
-    back: Back,
+    back: crate::records::Back,
     now: u64,
     limit: u64,
     me: i32,
     shared: Result<Vec<String>, String>,
 ) -> (Vec<Fact>, Option<u64>) {
-    let unknown = || (vec![Fact::new("session_no_record", &[("agent", agent.into())])], None);
-    // The record's pid may have gone to another program since.
-    let same = |c: &&crate::hosts::Session| {
-        crate::holders::cli_agent(&root.exe) == Some(agent)
-            && c.started.is_some_and(|s| s.abs_diff(now.saturating_sub(root.elapsed)) <= RECORD_SLACK)
+    // What its record says: the check on programs' records.
+    let said = crate::records::on_session(agent, crate::holders::cli_agent(&root.exe), record, now.saturating_sub(root.elapsed), back, now, limit);
+    let (quiet, mut no, after) = match said {
+        crate::records::OnSession::Unknown(f) => return (vec![f], None),
+        crate::records::OnSession::Busy(f) => {
+            let mut no = Vec::new();
+            if all.iter().any(|x| x.pid == me) {
+                no.push(self::f("proc_self"));
+            }
+            no.push(f);
+            return (no, None);
+        }
+        crate::records::OnSession::Quiet { secs, now, after } => (secs, now, after),
     };
-    let Some((c, status, since)) = record.filter(same).and_then(|c| Some((c, c.status.as_deref()?, c.status_since?))) else {
-        return unknown();
-    };
-    let mut no = Vec::new();
-    let quiet = now.saturating_sub(since);
     if all.iter().any(|x| x.pid == me) {
-        no.push(f("proc_self"));
-    }
-    if status != "idle" {
-        no.push(f("session_busy"));
-        return (no, None);
-    }
-    if quiet < limit.saturating_mul(3600) {
-        no.push(Fact::new("session_recent", &[("hours", (quiet / 3600).to_string()), ("limit", limit.to_string())]));
+        no.insert(0, f("proc_self"));
     }
     let role = roles(root, all, child_of(agent));
     let names = |of: Role| {
@@ -516,12 +498,7 @@ fn keeps(
     if cpu >= BUSY {
         no.push(Fact::new("proc_busy", &[("cpu", format!("{cpu:.0}"))]));
     }
-    if !back.in_app || c.reopened_by.is_none() {
-        no.push(f("session_elsewhere"));
-    }
-    if !back.saved {
-        no.push(f("session_unsaved"));
-    }
+    no.extend(after);
     (no, Some(quiet))
 }
 
@@ -551,7 +528,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("proc_window", "its window is open"),
     ("proc_young", "running for {hours} hour(s); anything under {limit} hours is kept"),
     ("session_busy", "it is working now, or waiting for an answer"),
-    ("session_elsewhere", "it isn't an open session of the Claude app: close it where it was opened"),
+    ("session_elsewhere", "it isn't open in an app that starts it again: close it where it was opened"),
     ("session_loses", "timers and watches it set, and remote control until it is opened again; the conversation and the files stay"),
     ("session_no_record", "{agent} keeps no record of when it last worked, so it is shown only"),
     ("session_quiet", "quiet for {hours} hours"),
@@ -1483,7 +1460,7 @@ mod tests {
         };
         let look = |rec: &crate::hosts::Session, root: P, kids: Vec<P>| -> Vec<String> {
             let all: Vec<&P> = std::iter::once(&root).chain(&kids).collect();
-            let back = Back { saved: true, in_app: true };
+            let back = crate::records::Back { saved: true, in_app: true };
             keeps("Claude Code", Some(rec), &root, &all, back, now, 24, 1, Ok(vec![])).0.into_iter().map(|b| b.code).collect()
         };
         let root = || p(10, 1, "/x/claude", "");

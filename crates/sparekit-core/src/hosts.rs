@@ -45,6 +45,9 @@ pub struct HostData {
     pub unread: Vec<crate::model::Fact>,
     /// Every agent's conversation list, as the report carries them.
     pub chats: Vec<crate::model::ChatRecord>,
+    /// Every place of records and how reading it went: the holder's name, what they are,
+    /// and `read`, `absent` (not there, or no place for them here) or `unread`.
+    pub looked: Vec<(String, &'static str, &'static str)>,
 }
 
 /// Every holder's records, read into states. What reading came to is decided here, the
@@ -55,12 +58,20 @@ pub fn load(cfg: &Config) -> HostData {
     for a in crate::holders::ALL {
         for r in a.records {
             let Some(place) = (r.place)(cfg) else {
+                h.looked.push((a.name.into(), r.what, "absent"));
                 if r.what == "chats" {
                     h.chats.push(crate::model::ChatRecord { agent: a.id.into(), name: a.name.into(), state: "off".into(), ..Default::default() });
                 }
                 continue;
             };
-            take(&mut h, a, r.what, &place, (r.read)(&place));
+            let read = (r.read)(&place);
+            let state = match &read {
+                crate::holders::Read::Absent => "absent",
+                crate::holders::Read::Unreadable { .. } => "unread",
+                crate::holders::Read::Read { .. } => "read",
+            };
+            h.looked.push((a.name.into(), r.what, state));
+            take(&mut h, a, r.what, &place, read);
         }
     }
     h

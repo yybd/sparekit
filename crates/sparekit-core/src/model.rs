@@ -13,6 +13,9 @@ pub struct Proc {
     /// desktop-session (the Claude desktop app's launcher), claude-session, or process.
     #[serde(default)]
     pub kind: String,
+    /// The program whose session it is, when its record says.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub agent: String,
 }
 
 /// What only an agent's session has. The rest is its `Resource`'s, of kind `proc-session`.
@@ -90,7 +93,7 @@ fn is_zero(n: &u32) -> bool {
 }
 
 /// Why a worktree counts as held by an agent session even though no process is in it.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Hold {
     /// `claude-desktop` (a lease in the app's own registry), `codex`, `antigravity` or `cursor`
     /// (an open conversation there works in it) or `recent` (the fallback rule).
@@ -102,6 +105,9 @@ pub struct Hold {
     /// Days since the session was last active (claude-desktop) or the worktree was touched (recent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub days: Option<u64>,
+    /// A session holds it in its holder's registry, rather than a conversation open in it.
+    #[serde(skip)]
+    pub lease: bool,
 }
 
 /// One part of a worktree's size, and what it costs to get it back after removal.

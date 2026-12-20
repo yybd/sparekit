@@ -158,3 +158,51 @@ fn no_holder_finds_a_holding() {
     assert!(codes.len() > 50, "the checks' codes weren't read");
     assert!(found.is_empty(), "{found:#?}");
 }
+
+/// What a holder's states hold is decided in one place: `records`, which `hosts` fills.
+/// `holders::shown` reads them too, to name who is in a folder: shown, never decided by.
+#[test]
+fn one_check_reads_every_holders_states() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let reads = ["hosts.leases", "h.leases", "hosts.threads", "h.threads", "hosts.sessions", "h.sessions", ".open_unread", "hosts.open", "h.open"];
+    let mut found = vec![];
+    let mut files: Vec<std::path::PathBuf> = vec![];
+    for d in [src.clone(), src.join("holders"), src.join("interfaces"), src.join("platform")] {
+        files.extend(std::fs::read_dir(d).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "rs")));
+    }
+    for f in files {
+        let rel = f.strip_prefix(&src).unwrap().to_string_lossy().into_owned();
+        if ["hosts.rs", "records.rs", "holders/shown.rs", "contract.rs"].contains(&rel.as_str()) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&f).unwrap();
+        // A test may look at what was read.
+        let code = text.split("#[cfg(test)]").next().unwrap_or("");
+        found.extend(reads.iter().filter(|r| code.contains(*r)).map(|r| format!("{rel} reads {r}")));
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// Every word of what the records hold takes the holder's name, and names no holder: a new
+/// holder adds no words.
+#[test]
+fn a_new_holder_adds_no_words() {
+    let codes: Vec<&str> = ["tree_sessions", "tree_desktop", "tree_chat", "temp_session"]
+        .iter()
+        .flat_map(|id| crate::checks::by_id(id).unwrap().finds.iter().map(|f| f.0))
+        .chain(["session_no_record", "session_busy", "session_recent", "session_elsewhere", "session_unsaved", "tree_proc_claude"])
+        .collect();
+    let names: Vec<&str> = crate::holders::ALL.iter().map(|h| h.name).chain(["Claude", "Codex", "Cursor", "Antigravity"]).collect();
+    for lang in crate::words::all() {
+        let words: Vec<(String, String)> = codes
+            .iter()
+            .map(|c| format!("f_{c}"))
+            .chain(["ev_q_sessions", "ev_q_desktop", "ev_q_chat"].map(String::from))
+            .filter_map(|k| Some((k.clone(), lang.page.get(&k)?.to_string())))
+            .collect();
+        assert!(words.len() > 15, "{}: the words weren't read", lang.lang);
+        for (k, w) in words {
+            assert!(!names.iter().any(|n| w.contains(n)), "{} {k} names a holder: {w}", lang.lang);
+        }
+    }
+}

@@ -187,7 +187,7 @@ mod tests {
         assert_eq!(mark(vec![recent("4", "30"), Fact::new("procs_in_repo", &[])]), ("use".into(), None));
         let mut w = Worktree::new_worktree(crate::model::WorktreeParts {
             dirty: Some(0),
-            held: Some(Hold { by: "recent".into(), detail: String::new(), session: None, days: Some(2) }),
+            held: Some(Hold { by: "recent".into(), detail: String::new(), session: None, days: Some(2), lease: false }),
             ..Default::default()
         });
         w.holdings = vec![Fact::new("tree_held_recent", &[])];

@@ -768,7 +768,7 @@ pub fn fact_en(x: &Fact) -> String {
             "the Claude desktop app's worktree registry is in a format sparekit doesn't read (version {}), so it can't tell whether a session there uses this worktree",
             a("v")
         ),
-        "unread_desktop" => "the Claude desktop app's worktree registry couldn't be read, so sparekit can't tell whether a session there uses this worktree".into(),
+        "unread_desktop" => format!("{}'s worktree registry couldn't be read, so sparekit can't tell whether a session there uses this worktree", a("agent")),
         "unread_chat" if a("how") == "version" => format!(
             "{} keeps its conversations in a format sparekit doesn't read, so it can't tell whether one of them uses this worktree",
             a("agent")
@@ -777,7 +777,7 @@ pub fn fact_en(x: &Fact) -> String {
             "{}'s conversation list couldn't be read, so sparekit can't tell whether a conversation there uses this worktree",
             a("agent")
         ),
-        "unread_sessions" => "the list of running Claude Code sessions couldn't be read, so sparekit can't tell whether one of them uses this worktree".into(),
+        "unread_sessions" => format!("the list of running {} sessions couldn't be read, so sparekit can't tell whether one of them uses this worktree", a("agent")),
         "wt_ignored_unlisted" => "couldn't list its git-ignored files, which removing it deletes".into(),
         "wt_build_unreadable" => format!("couldn't read all of {}, which may hold files no build brings back", a("dir")),
         "kept_by_you" => format!("your settings always keep {}", a("path")),
@@ -786,7 +786,7 @@ pub fn fact_en(x: &Fact) -> String {
         "unread_claim" => format!("the claim file {} couldn't be read, and it may name this", a("file")),
         "tree_dirty_unknown" => "couldn't check for uncommitted changes".into(),
         "tree_dirty" => format!("{} uncommitted or untracked change(s)", a("n")),
-        "tree_proc_claude" if !a("s").is_empty() => format!("Claude Code session \"{}\" is running in it (pid {})", a("s"), a("pid")),
+        "tree_proc_claude" if !a("s").is_empty() => format!("{} session \"{}\" is running in it (pid {})", a("agent"), a("s"), a("pid")),
         "tree_proc_open" => format!("{} (pid {}) has files in it open", a("cmd"), a("pid")),
         "tree_proc" | "tree_proc_claude" | "tree_proc_desktop" => format!("{} (pid {}) is working inside it", a("cmd"), a("pid")),
         "tree_procs_unknown" => "couldn't check which processes are working inside it".into(),
@@ -799,7 +799,7 @@ pub fn fact_en(x: &Fact) -> String {
             let who = c.trim_start_matches("tree_held_").trim_start_matches("tree_quiet_").trim_end_matches("_nodays");
             let ago = if x.args.contains_key("d") { format!(", last active {} day(s) ago", a("d")) } else { String::new() };
             match who {
-                "desktop" => format!("leased by the open Claude desktop session \"{}\"{ago}", a("s")),
+                "desktop" => format!("leased by the open {} session \"{}\"{ago}", a("agent"), a("s")),
                 _ => format!("the open {} conversation \"{}\" works in it{ago}", a("agent"), a("s")),
             }
         }
@@ -836,7 +836,7 @@ pub fn fact_en(x: &Fact) -> String {
         "build_local_files" => format!("holds {} file(s) no build makes ({}); move them out to free it", a("n"), a("names")),
         "build_unread_unknown" => "couldn't read all of it, and it may hold files no build makes".into(),
         "wt_nested_repo" => format!("there's a git repo inside {}, which may hold commits", a("dir")),
-        "wt_session_unread" => "the file of the Claude desktop session that holds it couldn't be read, so sparekit can't tell whether the session is open".into(),
+        "wt_session_unread" => format!("the file of the {} session that holds it couldn't be read, so sparekit can't tell whether the session is open", a("agent")),
         "temp_session_idle" => format!("its {} session is open in the desktop app; archive it to free this", a("agent")),
         "temp_sessions_unknown" => format!("a record of {} sessions couldn't be read, so sparekit can't tell whether this one is open", a("agent")),
         "hf_layout" => "Hugging Face's shared files are in a layout sparekit doesn't know".into(),

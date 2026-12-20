@@ -27,6 +27,7 @@ mod memory;
 mod model;
 mod procs;
 mod provider;
+mod records;
 mod release_files;
 mod remove;
 mod restore;

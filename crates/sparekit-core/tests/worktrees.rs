@@ -934,7 +934,7 @@ fn every_session_that_holds_a_worktree_is_in_its_evidence_not_only_the_last() {
     let w = find(&r, &wt);
     // `held` names the one that worked last; the evidence names both.
     assert_eq!(w.wt().held.as_ref().map(|h| h.by.as_str()), Some("codex"));
-    let desk = check(w, "desktop", "");
+    let desk = check(w, "desktop", "Claude desktop app");
     assert!(desk.state == "read" && desk.found.iter().any(|x| x.args.get("s").is_some_and(|s| s == "Fix the parser")), "{desk:?}");
     let cx = check(w, "chat", "Codex");
     assert!(cx.found.iter().any(|x| x.args.get("s").is_some_and(|s| s == "Write the tests")), "{cx:?}");

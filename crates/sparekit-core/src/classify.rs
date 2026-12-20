@@ -136,6 +136,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
                         command: display_command(&pr.command),
                         session: None,
                         kind: if desktop { "desktop-session" } else { "process" }.into(),
+                        agent: String::new(),
                     });
                 }
             }
@@ -155,6 +156,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
                         command: display_command(&pr.command),
                         session: None,
                         kind: "open-file".into(),
+                        agent: String::new(),
                     });
                 }
             }
@@ -163,80 +165,36 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     }
     // sparekit's own server stands where the agent that started it does: name the agent.
     w.wt_mut().in_use.sort_by_key(|x| x.command.starts_with("sparekit"));
-    for cp in ctx.hosts.sessions.iter().filter(|c| crate::util::inside(&c.cwd, p)) {
+    for cp in crate::records::sessions_in(&ctx.hosts, p) {
         match w.wt_mut().in_use.iter_mut().find(|x| x.pid == cp.pid) {
             Some(x) => {
                 x.session = cp.name.clone();
                 x.kind = "claude-session".into();
+                x.agent = crate::holders::name(cp.holder).into();
             }
             None => w.wt_mut().in_use.push(Proc {
                 pid: cp.pid,
-                command: "claude".into(),
+                command: crate::holders::by_id(cp.holder).and_then(|h| h.programs.first()).unwrap_or(&"").to_string(),
                 session: cp.name.clone(),
                 kind: "claude-session".into(),
+                agent: crate::holders::name(cp.holder).into(),
             }),
         }
     }
 
     w.wt_mut().last_touched = last_touched(p);
-    let lease = ctx.hosts.leases.get(p);
-    let mut covered = false;
+    // What every program's records say of it: the check on programs' records.
+    let said = crate::records::on_path(&ctx.hosts, p);
+    let covered = said.covered;
+    if let Some(src) = said.source {
+        w.wt_mut().source = src;
+    }
+    w.wt_mut().lease = said.lease;
+    w.wt_mut().notes.extend(said.notes);
     // Every open session that names the worktree. Any one of them holds it, and the one
     // that worked last says how quiet it is.
-    let mut sessions: Vec<Hold> = Vec::new();
-    if let Some(lease) = lease {
-        w.wt_mut().source = "claude-desktop".into();
-        match &lease.session {
-            Some(s) if !s.archived => {
-                covered = true;
-                w.wt_mut().lease = Some("open".into());
-                let title = s.title.clone().unwrap_or_else(|| lease.session_id.clone());
-                let days = s.last_activity_ms.map(|ms| days_ago(ms / 1000));
-                let ago = days
-                    .map(|d| format!(", last active {d} day(s) ago"))
-                    .unwrap_or_default();
-                sessions.push(Hold {
-                    by: "claude-desktop".into(),
-                    detail: format!("leased by the open Claude desktop session \"{title}\"{ago}"),
-                    session: Some(title),
-                    days,
-                });
-            }
-            // An archived session ends its own hold and nothing else: work in the folder
-            // since then still counts, by the recency rule below.
-            Some(_) => {
-                w.wt_mut().lease = Some("archived".into());
-                w.wt_mut().notes.push("Its Claude desktop session is archived.".into());
-            }
-            None if lease.unread => {
-                covered = true;
-                w.wt_mut().lease = Some("unread".into());
-                unchecked.push(crate::model::Fact::new("wt_session_unread", &[]));
-            }
-            None => w.wt_mut().lease = Some("missing".into()),
-        }
-        if w.wt().lease.as_deref() == Some("missing") {
-            w.wt_mut().notes.push(format!(
-                "The Claude desktop app lists a lease by session {}, which sparekit can't find.",
-                lease.session_id
-            ));
-        }
-    }
-    for th in ctx.hosts.threads.iter().filter(|t| crate::util::inside(&t.cwd, p)) {
-        covered = true;
-        if lease.is_none() && sessions.is_empty() {
-            w.wt_mut().source = th.agent.into();
-        }
-        let days = th.updated_secs.map(days_ago);
-        let ago = days.map(|d| format!(", last active {d} day(s) ago")).unwrap_or_default();
-        let title = if th.title.is_empty() { "untitled".to_string() } else { th.title.clone() };
-        sessions.push(Hold {
-            by: th.agent.into(),
-            detail: format!("the open {} conversation \"{title}\" works in it{ago}", crate::holders::name(th.agent)),
-            session: Some(title),
-            days,
-        });
-    }
+    let sessions = said.holds;
+    let record_unknown = said.unknown;
     // One whose time can't be read may have worked a moment ago: it is the last, so that an
     // older one beside it doesn't make the worktree look quiet.
     let holds = sessions.clone();
@@ -246,6 +204,7 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
             let d = days_ago(t);
             if d < ctx.cfg.recent_days as u64 {
                 w.wt_mut().held = Some(Hold {
+                    lease: false,
                     by: "recent".into(),
                     detail: format!(
                         "touched {d} day(s) ago; no host record says whether a session still \
@@ -259,8 +218,8 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
         }
     }
 
-    // A record of sessions that is there and couldn't be read may name this worktree.
-    unchecked.extend(ctx.hosts.unread.iter().cloned());
+    // Records there and not read may name this worktree.
+    unchecked.extend(record_unknown);
     if let Some(k) = crate::settings::kept(ctx.cfg, p) {
         unchecked.push(crate::model::Fact::new("kept_by_you", &[("path", crate::util::tilde(k))]));
     }
@@ -353,7 +312,11 @@ fn verdict(w: &mut Worktree, cfg: &Config) {
             _ => "tree_proc",
         };
         let s = p.session.clone().unwrap_or_default();
-        b.push(Fact::new(code, &[("cmd", p.command.clone()), ("pid", p.pid.to_string()), ("s", s)]));
+        let mut args = vec![("cmd", p.command.clone()), ("pid", p.pid.to_string()), ("s", s)];
+        if !p.agent.is_empty() {
+            args.push(("agent", p.agent.clone()));
+        }
+        b.push(Fact::new(code, &args));
     }
     if w.wt().in_use_unknown {
         b.push(Fact::new("tree_procs_unknown", &[]));

@@ -120,7 +120,7 @@ pub fn of(ctx: &Ctx, owners: &Owners, dir: &Path) -> Vec<Holder> {
     let me = std::process::id() as i32;
     for c in ctx.hosts.sessions.iter().filter(|c| crate::util::inside(&c.cwd, dir)) {
         out.push(Holder {
-            who: "Claude Code".into(),
+            who: crate::holders::name(c.holder).into(),
             what: "session".into(),
             state: "working".into(),
             detail: c.name.clone(),
@@ -151,7 +151,7 @@ pub fn of(ctx: &Ctx, owners: &Owners, dir: &Path) -> Vec<Holder> {
         let Some(s) = &lease.session else { continue };
         let days = s.last_activity_ms.map(|ms| days_ago(ms / 1000));
         out.push(Holder {
-            who: "Claude desktop app".into(),
+            who: crate::holders::name(lease.holder).into(),
             what: "session".into(),
             state: record_state(s.archived, days),
             detail: s.title.clone(),

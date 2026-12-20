@@ -23,7 +23,8 @@ pub fn question(f: &Fact) -> (&'static str, String) {
     let agent = || f.args.get("agent").cloned().unwrap_or_default();
     // As the check that found it declares.
     match crate::checks::finder("worktree", c).map(|k| k.question) {
-        Some("chat") => ("chat", agent()),
+        // Asked once for each holder whose records of that kind are read.
+        Some(q @ ("chat" | "sessions" | "desktop")) => (q, agent()),
         Some(q) => (q, String::new()),
         None => {
             debug_assert!(false, "a worktree has the fact {c}, which nobody declares");
@@ -34,7 +35,7 @@ pub fn question(f: &Fact) -> (&'static str, String) {
 
 /// What `hold` says as a reason: the same words the worktree's own reason uses.
 pub fn hold_fact(h: &Hold, quiet_days: u64) -> Fact {
-    let who = if h.by == "claude-desktop" { "desktop" } else { "chat" };
+    let who = if h.lease { "desktop" } else { "chat" };
     let s = ("s", h.session.clone().unwrap_or_default());
     let agent = ("agent", crate::holders::name(&h.by).to_string());
     match h.days {
@@ -55,37 +56,17 @@ pub fn of(ctx: &Ctx, w: &Worktree, holds: &[Hold], quiet_days: u64, looked_at_fi
     let mut out = vec![
         check("changes", "", if w.wt().dirty.is_none() { "unread" } else { "read" }),
         check("processes", "", if !cfg.check_processes { "off" } else if w.wt().in_use_unknown { "unread" } else { "read" }),
-        check(
-            "sessions",
-            "",
-            // No place for the records in the settings: none on this machine.
-            if cfg.claude_sessions_dir.is_none() {
-                "absent"
-            } else if h.unread.iter().any(|f| f.code == "unread_sessions") {
-                "unread"
-            } else {
-                "read"
-            },
-        ),
-        check(
-            "desktop",
-            "",
-            match h.desktop.state.as_str() {
-                _ if has("wt_session_unread") => "unread",
-                "read" => "read",
-                // No place for the records in the settings: none on this machine.
-                "absent" | "off" | "" => "absent",
-                _ => "unread",
-            },
-        ),
     ];
-    for c in &h.chats {
-        let state = match c.state.as_str() {
-            "read" => "read",
-            "absent" | "off" | "" => "absent",
-            _ => "unread",
+    // Every holder's records, each a question of its own: the check on programs' records.
+    for (name, what, state) in &h.looked {
+        let q = match *what {
+            "sessions" => "sessions",
+            "leases" => "desktop",
+            "chats" => "chat",
+            _ => continue,
         };
-        out.push(check("chat", &c.name, state));
+        let unread = *state == "unread" || (q == "desktop" && w.holdings.iter().any(|b| b.code == "wt_session_unread" && b.args.get("agent") == Some(name)));
+        out.push(check(q, name, if unread { "unread" } else { state }));
     }
     out.push(check("claims", "", if ctx.claims.unread.is_empty() { "read" } else { "unread" }));
     out.push(check("keep", "", "read"));
@@ -97,7 +78,7 @@ pub fn of(ctx: &Ctx, w: &Worktree, holds: &[Hold], quiet_days: u64, looked_at_fi
 
     let put = |f: Fact, out: &mut Vec<Answer>| {
         let (q, who) = question(&f);
-        match out.iter_mut().find(|c| c.q == q && (q != "chat" || c.who == who)) {
+        match out.iter_mut().find(|c| c.q == q && (!matches!(q, "chat" | "sessions" | "desktop") || c.who == who)) {
             // One conversation in two folders of the worktree is still one conversation.
             Some(c) if c.found.contains(&f) => {}
             Some(c) => c.found.push(f),
@@ -124,8 +105,8 @@ pub fn en(c: &Answer) -> String {
     let q = match c.q.as_str() {
         "changes" => "uncommitted changes".to_string(),
         "processes" => "programs working in it".into(),
-        "sessions" => "running Claude Code sessions".into(),
-        "desktop" => "Claude desktop app sessions".into(),
+        "sessions" => format!("running {} sessions", c.who),
+        "desktop" => format!("{} sessions that hold worktrees", c.who),
         "chat" => format!("open {} conversations", c.who),
         "claims" => "claims from other tools".into(),
         "keep" => "your \"always keep\" list".into(),

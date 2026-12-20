@@ -234,7 +234,7 @@ pub fn scan(cfg: &Config, roots: &[PathBuf]) -> Result<ScanReport, String> {
             unread: ctx.claims.unread.len(),
         },
         claude_sessions_dir: cfg.claude_sessions_dir.clone(),
-        claude_sessions_running: ctx.hosts.sessions.len(),
+        claude_sessions_running: crate::records::running(&ctx.hosts),
         processes_checked: ctx.procs.as_ref().ok().map(Vec::len),
         recent_days: cfg.recent_days,
         sources: dev.sources.clone(),

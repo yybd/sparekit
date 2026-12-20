@@ -189,6 +189,11 @@ pub const ALL: &[&Holder] = &[
     &others::COPILOT,
 ];
 
+/// The holder of this id.
+pub fn by_id(id: &str) -> Option<&'static Holder> {
+    ALL.iter().copied().find(|a| a.id == id)
+}
+
 /// The name people know an agent by, from its id. An id nobody knows is shown as it is.
 pub fn name(id: &str) -> &str {
     ALL.iter().find(|a| a.id == id).map_or(id, |a| a.name)
