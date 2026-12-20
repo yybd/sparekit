@@ -981,14 +981,17 @@ function drawWho() {
   const box = $("ramWho"), k = ramPart;
   box.hidden = !k || !data.memory;
   if (box.hidden) return;
-  // macOS says per program what is compressed, with what went on to the swap in it; Linux
-  // says what is in swap, and nothing of what is compressed.
+  // macOS says per program what is compressed, at its size before compression and with what
+  // went on to the swap in it, and nothing of what is in swap alone; Linux says what is in
+  // swap, and nothing of what is compressed. What a program's compressed memory takes of the
+  // RAM nobody says: it is estimated at the compressor's own ratio, and marked so.
   const mac = data.system.os === "macOS", os = data.system.os;
   const text = { apps: "who_apps", comp: mac ? "who_comp" : "who_comp_none", wired: "who_wired", avail: "who_avail", swap: mac ? "who_swap_mac" : "who_swap" }[k];
   const m = data.memory;
   const out = [el("h3", {}, t("part_" + k)), el("p", { class: "sub" }, t(text, { os, orig: mem(m.compressed_original_bytes), size: mem(m.compressed_bytes) }))];
-  const list = !who ? null : k === "apps" ? who.ram : k === "comp" ? (mac ? who.compressed : null) : k === "swap" ? (mac ? who.compressed : who.swap) : null;
-  const wants = listed(k) && !(k === "comp" && !mac);
+  const list = !who ? null : k === "apps" ? who.ram : k === "comp" ? (mac ? who.compressed : null) : k === "swap" ? (mac ? null : who.swap) : null;
+  const wants = listed(k) && (k === "comp" ? mac : k === "swap" ? !mac : true);
+  const ratio = m.compressed_original_bytes ? Math.min(1, m.compressed_bytes / m.compressed_original_bytes) : 0;
   if (wants && whoBusy && !who) out.push(el("p", { class: "sub" }, t("whoReading")));
   else if (wants && whoFailed) out.push(el("p", { class: "err" }, t("whoFail")));
   else if (wants && list && !list.length) out.push(el("p", { class: "empty" }, t("whoNone")));
@@ -1008,7 +1011,11 @@ function drawWho() {
           b.onclick = () => reveal(stop.id);
           cell.append(el("div", {}, b));
         }
-        return el("tr", {}, cell, el("td", { class: "num" }, mem(h.ram_bytes)), el("td", { class: "num" }, mem(h[other] || 0)));
+        const v = h[other] || 0;
+        const last = mac
+          ? el("td", { class: "num", title: t("whoCompOrig", { size: mem(v) }) }, "≈ " + mem(Math.round(v * ratio)))
+          : el("td", { class: "num" }, mem(v));
+        return el("tr", {}, cell, el("td", { class: "num" }, mem(h.ram_bytes)), last);
       })))));
   }
   box.replaceChildren(...out);

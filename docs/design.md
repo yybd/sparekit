@@ -112,8 +112,10 @@ it would delete, and what that costs, before anything is deleted.
   helpers counted as the app, by name only. It is read when a part is opened, not at every
   refresh: one `top` reads every user's processes. What the system doesn't say per process
   is said, not guessed: macOS gives no program's wired memory, and counts a program's
-  compressed and swapped memory as one number, at its size before compression (the page
-  says what all of it takes in RAM); Linux gives swap and nothing of zswap. A program's RAM
+  compressed and swapped memory as one number, at its size before compression. What it
+  takes of the RAM is estimated at the compressor's own ratio and marked ≈, its size before
+  compression on hover. macOS writes many programs' compressed memory to the swap together,
+  so the swap has no list there. Linux gives swap and nothing of zswap. A program's RAM
   is its resident size, shared pages counted in each, as its footprint leaves out some of
   what is compressed.
 - The page builds every sentence from the scan's data (`scope`, `held.session`,
