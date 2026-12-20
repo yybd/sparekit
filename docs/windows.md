@@ -29,8 +29,9 @@ folder.
 
 Proposed: the first for the scan, since it names the process; the second when the core
 asks every check again right before removal. A process that can't be read is reported as
-not read. If neither can run, the check couldn't look: every resource with a place on the
-disk has an unknown holding, and nothing is removed.
+not read. When the way used at that moment can't run, the check couldn't look, whether or
+not the other can: every resource with a place on the disk has an unknown holding, and
+nothing is removed. A scan-only test covers each way failing alone.
 
 ## Stopping a process
 

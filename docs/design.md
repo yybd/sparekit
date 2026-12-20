@@ -123,7 +123,7 @@ it would delete, and what that costs, before anything is deleted.
    sessions are on the machine and can't be read (broken, or a version sparekit doesn't
    know), one of its sessions may be using any worktree, so none is offered until they read
    again. A machine without that program has no records, and nothing is kept on their
-   account. Only "not found" means the program isn't there; records that can't be opened
+   account. Only "not found" while no process of the program runs means it isn't there; records that can't be opened
    for any other reason (permissions, say) are records that couldn't be read. The same holds
    for one session's own file: the worktree or scratch folder it may hold is kept. And for a
    date: when the last use of a resource can't be told, it is kept as "couldn't check".
@@ -471,7 +471,7 @@ holds, once for every program, so no holder can leave one out:
 `claims/` and takes it away when it is done:
 
 ```json
-{ "v": 1, "by": "my-agent", "paths": ["/abs/path/to/folder"], "until": 1767000000 }
+{ "v": 1, "by": "my-agent", "paths": ["/abs/path/to/folder"] }
 ```
 
 A claim can only keep: nothing in the file can say a folder is free, so nobody has to be
@@ -656,8 +656,9 @@ nothing. For everything that can be removed, the scan also works out **frees at 
 It is a lower bound. Blocks shared only among the files being removed are freed too, but
 can't be told apart, so they aren't promised. Lower bounds can be added up, unlike sizes:
 the total on the page and in the menu bar is their sum, with the size beside it. A resource
-that couldn't be measured adds nothing to that total. What a stop gives back (resident
-memory and swap) is said before.
+that couldn't be measured adds nothing to that total. What a stop may give back is said
+before, as the memory the process takes: at most that, since shared pages count in every
+process that shares them.
 
 Two things delay the space:
 

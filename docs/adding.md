@@ -65,7 +65,8 @@ all. Its tests show its resources held by each of them.
 
 **Take out:** the user turns it off with its switch on the page, or its id in `skip_kinds`
 ([providers.md](providers.md#turning-a-kind-off-skip_kinds)). In code, delete its line;
-the tests say what still names it.
+the tests say what still names it. Its id goes to the core's list of retired ids, which
+settings may still name without an error: a setting that turned it off stays valid.
 
 **Keep working:** its words exist in all ten languages, and every check it chooses exists.
 The core's tests fail on either.
@@ -130,9 +131,11 @@ fn one(dir: &Path) -> Option<Resource> {
         id: id_for(Path::new(&format!("conda-env:{key}"))),
         kind: "conda-env".into(),
         name: dir.file_name()?.to_string_lossy().into_owned(),
-        fingerprint: format!("{:?}", m.modified().ok()),
+        // The folder itself (its device and inode) and when it last changed: a folder made
+        // again at the same path is another resource.
+        fingerprint: format!("{}:{}|{:?}", m.dev(), m.ino(), m.modified().ok()),
         path: Some(dir.to_path_buf()),
-        method: Method::Trash,
+        method: Method::None,          // a kind that only shows has no method
         key,
         ..Default::default()
     })
@@ -233,7 +236,12 @@ fn read_threads(dir: &Path, running: bool) -> Read<Vec<State>> {
         Err(_) => return Read::Unreadable { place: dir.into(), how: "closed" },
     };
     let mut states = Vec::new();
-    for e in rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")) {
+    for e in rd {
+        // An entry that can't be listed may be any session: the records are unread.
+        let Ok(e) = e else { return Read::Unreadable { place: dir.into(), how: "closed" } };
+        if !e.path().extension().is_some_and(|x| x == "json") {
+            continue;
+        }
         let v: Option<serde_json::Value> = std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice(&b).ok());
         // One file that can't be read may name any folder: the records are unread.
         let Some(cwd) = v.as_ref().and_then(|v| v["cwd"].as_str()) else {
@@ -252,7 +260,9 @@ fn read_threads(dir: &Path, running: bool) -> Read<Vec<State>> {
 A holder finds no holding, decides nothing and chooses no resources
 ([model.md](model.md#11-an-example-a-holder)). It needs no words: texts take its `name`.
 
-**Take out:** delete its file and its line; its records stop being read.
+**Take out:** delete its file and its line, with the owner's word: what only its records
+held may now be offered. Run the same fixture before and after, and compare what is
+offered; every resource offered after and not before is named in the change.
 
 **Keep working:** a changed record format reads as `unknown` (`broken` or `version`) until
 the holder follows it, never as an empty list.

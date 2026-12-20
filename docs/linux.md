@@ -3,8 +3,10 @@
 What is the same on every system, and the order a system is opened in, are in
 [systems.md](systems.md). This page is how Linux answers.
 
-**On Linux sparekit does what it does on macOS**: it scans, removes, stops and brings back
-every kind (the owner's word, 2026-12-19; `platform::ONLY_KINDS` is empty), from the
+**On Linux sparekit does what it does on macOS**: it scans, removes and stops every kind
+(the owner's word, 2026-12-19; `platform::ONLY_KINDS` is empty), and brings back what a
+method lets come back (what went to the trash or to sparekit's own trash, and worktrees;
+not what a vendor's tool deleted, nor a stopped process), from the
 command line, through an agent, by a policy and in the app. Not on Linux: what only macOS
 has (Xcode, simulators, iPhone backups, the Claude app).
 

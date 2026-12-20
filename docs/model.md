@@ -34,8 +34,10 @@ only part that acts.
 
 ## 1. Resource
 
-**A resource is one thing one action frees. It has a key, which names it for good, and a
-fingerprint, which must be the same when it is acted on as when it was shown.**
+**A resource is one thing sparekit finds and shows, that one action may free** (a kind that
+only shows has the action "show"). **It has a key, which finds it again, and a
+fingerprint, which must be the same when it is acted on as when it was shown**: the
+fingerprint tells the thing itself, so one made again under the same key is another.
 
 | | Disk | Memory |
 |---|---|---|
@@ -66,7 +68,8 @@ acted on, and a removal or a stop refuses one turned off since the scan. The rep
 the kinds that are off. Turning one off keeps more and is saved at once; turning one on
 offers more and is saved only after a yes in a dialog of the system. Both are written to the
 log first. An id no kind has is an error in the settings, which stops every removal until it
-is fixed. On the page each kind has its switch.
+is fixed; the id of a kind taken out is kept in the core's list of retired ids, which
+settings may still name. On the page each kind has its switch.
 
 ## 3. Provider
 
@@ -90,6 +93,9 @@ the holdings there are — or says it couldn't look.** Only checks find holdings
     here, whether it frees enough;
   - **to the kinds that choose it**: recent use, a process running from it, uncommitted
     changes, a finished package in a build folder.
+- **A check says for each resource whether it applies**, by its own rule: a file open in it
+  doesn't apply to a process, which has no place on the disk. "Doesn't apply" comes only
+  from that rule, never from a missing answer.
 - **A check is written once, wherever many kinds need it.** A check only one kind needs
   may live with its provider; it is still a check, and the core asks it as any other.
 - **Every check starts as not looked at.** Only its answer changes that. A check that
@@ -157,11 +163,14 @@ every resource it:
 1. **Only checks find holdings; only the core decides and acts.**
 2. **Holdings only add.** Nothing takes a holding away that a check found.
 3. **What wasn't looked at holds.**
-4. **Adding keeps more; taking away needs the owner.** Adding a check, a holding, a holder
-   or a kind that only shows needs no one's word. Removing or weakening a check, letting a
-   kind act, or a rule by which a holding covers less than everything it names (an idle
-   session's worktree holds its work but not its ignored build folders after 7 days) needs
-   the owner's word.
+4. **Adding keeps more; whatever may let more go needs the owner.** Adding a check, a
+   holding, a holder or a kind that only shows needs no one's word. Any change to a module,
+   taking it out included, that may let more go needs the owner's word: removing or
+   weakening a check, removing a holder (what only its records held), letting a kind act,
+   or a rule by which a holding covers less than everything it names (an idle session's
+   worktree holds its work but not its ignored build folders after 7 days). Such a change
+   runs the same fixture before and after, and names every resource offered after and not
+   before.
 5. **Everything breaks toward keeping.** A provider that fails finds nothing; a check that
    fails is unknown; a holder that can't read is unknown.
 
@@ -169,10 +178,10 @@ every resource it:
 
 | | Add | Take out | Keep working | Test |
 |---|---|---|---|---|
-| **Kind** | a line in the provider of its source: action, checks chosen, words. A new kind only shows until the owner's word | the user's switch (`skip_kinds`); in code, delete the line | its words in ten languages; the checks it chooses exist | its provider's test, in a temp dir it made |
+| **Kind** | a line in the provider of its source: action, checks chosen, words. A new kind only shows until the owner's word | the user's switch (`skip_kinds`); in code, delete the line and keep its id as retired | its words in ten languages; the checks it chooses exist | its provider's test, in a temp dir it made |
 | **Provider** | only for a new source: `discover` and `find` | delete it and its kinds | a source that changes finds nothing until fixed | real files in a temp dir; never a real worktree |
 | **Check** | free: it only keeps more | the owner's word | every failure says "couldn't look" | that it finds the holding, and that a failure is unknown |
-| **Holder** | one file for the program | delete it; its records stop being read | a changed record format reads as unknown until the holder follows it | fixture records in a temp dir: read, broken, absent, elsewhere |
+| **Holder** | one file for the program | the owner's word: what only its records held may be offered; the fixture before and after | a changed record format reads as unknown until the holder follows it | fixture records in a temp dir: read, broken, absent, elsewhere |
 
 **The core's tests hold the rules for every module:** every kind's checks exist, every
 holding a module can find is declared and has words in every language, a check not
@@ -271,7 +280,13 @@ Each is a test to be written.
 - **Claude Code's records are read only from `~/.claude/sessions`**: `CLAUDE_CONFIG_DIR`
   isn't followed, and no folder is taken as no Claude Code.
 - **Agents with no records have no holder**: their names are in `holders.rs` as programs.
-- **"Can't be done here" and "frees too little"** are kept as `missing`, not `review`.
+- **"Can't be done here"** (`not_here`, `no_trash`) is kept as `missing`, not `review`;
+  "frees too little" and "another disk" already give `review`.
+- **Two value holdings give `review`, not `protected`**: a finished package in a build
+  folder (`release_files`) and a file no build makes (`build_local_files`). Both keep the
+  resource.
+- **There is no list of retired kind ids.**
+- **A policy's cap counts a resource of unknown size as nothing**; by the model it is left.
 - **There is no switch per kind**: only `skip`, for whole parts of the scan; a policy run
   turns `caches` and `ai` on whatever `skip` says.
 - **`worktree-builds` is a provider of its own**, though its source is the worktrees
@@ -284,6 +299,10 @@ Each is a test to be written.
 
 ## Open questions for the owner
 
+- **`agent-temp` in a policy.** A policy may name only kinds that come back by themselves,
+  but the code lets it name agents' scratch folders, which may hold a draft of the user's
+  that only `restore` brings back, until the Trash is emptied. Simplest: take it out of
+  the kinds a policy may name.
 - **A kind off, inside a resource of another kind.** Turning off `build-dir` keeps build
   folders found on their own; does it also keep a worktree that contains one? Simplest:
   no, the switch is about that kind's resources only, and the worktree is judged by its

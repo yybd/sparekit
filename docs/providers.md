@@ -133,7 +133,7 @@ agent, a nightly script, a company's own tool). It writes a file into `claims/` 
 sparekit's state folder (`~/Library/Application Support/sparekit/claims/`):
 
 ```json
-{ "v": 1, "by": "my-agent", "paths": ["/abs/path/to/folder"], "until": 1767000000 }
+{ "v": 1, "by": "my-agent", "paths": ["/abs/path/to/folder"] }
 ```
 
 - Everything at, under or holding a claimed path is held, with `by` as the one holding it.

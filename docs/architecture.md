@@ -97,7 +97,8 @@ for. The format is in [providers.md](providers.md#a-holder).
 
 Every question asked of the system is in `platform/`: no other file names a system, calls
 one or runs one of its programs. It answers and carries out methods; it decides nothing.
-Today it answers for macOS; the plan for Linux and Windows is in [systems.md](systems.md).
+Today it answers for macOS and Linux; what each system has, and the plan for Windows, are
+in [systems.md](systems.md).
 
 ### Interfaces
 
