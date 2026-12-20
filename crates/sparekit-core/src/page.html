@@ -827,6 +827,13 @@ function renderSaid() {
   x.onclick = () => { says = null; render(); };
   box.append(el("div", { class: "back" }, el("b", {}, line), moving() ? null : x));
   if (kept.length) box.append(el("ul", { class: "plain sub" }, kept.map(k => el("li", {}, ltr(k.name || k.id, ""), ": ", ...(k.because && k.because.length ? k.because.flatMap((f, i) => i ? ["; ", ...rich(fx(f))] : rich(fx(f))) : rich(said(k.why)))))));
+  // What changed since the scan is seen as it is now only by a new scan.
+  if (kept.some(k => /^changed since the scan/.test(k.why || ""))) {
+    const again = el("button", { class: "link", "data-k": "rescanSaid" }, t("scanNow"));
+    again.disabled = moving();
+    again.onclick = () => $("rescan").click();
+    box.append(el("div", { class: "back", style: "margin-top:8px" }, el("span", {}, t("go_rescan")), again));
+  }
   if (!back && !proc) for (const id of done) {
     const h = (data.history || []).find(h => h.id === id && h.restorable && !h.restored_at);
     if (h) box.append(el("div", { class: "back", style: "margin-top:8px" }, el("span", {}, ltr(h.path ? tilde(h.path) : h.name, "")), backButton(h)));

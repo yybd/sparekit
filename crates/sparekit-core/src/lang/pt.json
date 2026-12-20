@@ -365,6 +365,7 @@
     "go_stopped": "Parados: {n}.",
     "go_stoppedRam": "Logo antes ocupavam {size} de RAM; no máximo, foi isso que voltou.",
     "go_kept": "Ficaram: {n}, porque:",
+    "go_rescan": "Algo mudou desde a verificação: verifique de novo para ver como está agora e escolha novamente.",
     "prompt_procs": "Use o sparekit para parar os processos esquecidos ({n}) que ele diz que podem ser parados: {ids}. Antes de parar, mostre o que é cada um e pare só o que eu confirmar.",
     "f_model_open": "{command} (pid {pid}) o tem aberto",
     "f_open_unknown": "não foi possível verificar se algum processo o tem aberto",

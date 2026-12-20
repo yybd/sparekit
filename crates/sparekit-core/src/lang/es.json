@@ -365,6 +365,7 @@
     "go_stopped": "Detenidos: {n}.",
     "go_stoppedRam": "Justo antes ocupaban {size} de RAM; como mucho, eso es lo que volvió.",
     "go_kept": "Se conservaron: {n}, porque:",
+    "go_rescan": "Algo cambió desde el análisis: analiza de nuevo para verlo como está ahora y vuelve a elegir.",
     "prompt_procs": "Usa sparekit para detener los {n} proceso(s) olvidado(s) que dice que se pueden detener: {ids}. Antes de detenerlos, muéstrame qué es cada uno y detén solo lo que yo confirme.",
     "f_model_open": "{command} (pid {pid}) lo tiene abierto",
     "f_open_unknown": "no se pudo comprobar si algún proceso lo tiene abierto",

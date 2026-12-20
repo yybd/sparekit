@@ -365,6 +365,7 @@
     "go_stopped": "Stopped: {n}.",
     "go_stoppedRam": "They held {size} of RAM right before; that much came back, at most.",
     "go_kept": "Stayed: {n}, because:",
+    "go_rescan": "Something changed since the scan: scan again to see it as it is now, then choose again.",
     "prompt_procs": "Use sparekit to stop the {n} forgotten process(es) it says can be stopped: {ids}. Before stopping, show me what each one is, and stop only what I confirm.",
     "f_model_open": "{command} (pid {pid}) has it open",
     "f_open_unknown": "couldn't check whether a process has it open",

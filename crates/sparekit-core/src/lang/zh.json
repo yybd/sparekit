@@ -365,6 +365,7 @@
     "go_stopped": "已停止：{n}。",
     "go_stoppedRam": "停止前它们占用 {size} 内存；最多释放了这么多。",
     "go_kept": "保留：{n}，因为：",
+    "go_rescan": "扫描后有内容发生了变化：请重新扫描以查看当前状态，然后重新选择。",
     "prompt_procs": "请使用 sparekit 停止它指出可以停止的被遗忘进程，共 {n} 个：{ids}。停止之前，先向我展示每一个是什么，并且只停止我确认的。",
     "f_model_open": "{command}（pid {pid}）正打开着它",
     "f_open_unknown": "无法检查是否有进程打开着它",
