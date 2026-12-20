@@ -3,7 +3,7 @@
 *English · [עברית](he/adding.md)*
 
 A module is a kind, a provider, a check or a holder. For each: how to add it, take it out,
-keep it working and test it, with a short whole example. This page follows
+keep it working, test it and document it, with a short whole example. This page follows
 [model.md](model.md#9-modules-adding-taking-out-keeping-testing). How the parts fit is in
 [architecture.md](architecture.md); every field, in [providers.md](providers.md); the
 safety rules, in [design.md](design.md#safety-rules--every-module-keeps-them).
@@ -282,6 +282,71 @@ reported, an archived one isn't), broken, absent, and elsewhere (not there while
 program runs). Every holder with records passes
 `a_list_that_is_not_there_is_absent_and_one_that_is_broken_is_unreadable`: add it there.
 
+## Documenting a module
+
+Every module says what it is in one fixed form, **in its own code, beside its
+declaration**: a doc comment at the top of its file (a provider, a holder, a platform), or
+on its line (a kind, a check). No module has a page of its own in `docs/`: a page apart
+from the code falls behind it. The declaration's fields already say much (a kind's id,
+action, checks, what it loses and how it comes back), and the page shows them; the comment
+says the rest, under the same headings for every module of a sort. A heading with nothing
+to say says "none". Every comment ends with **Tested by**, naming its tests.
+
+**A kind**
+
+```rust
+/// What it is: Xcode's derived data, one folder per project.
+/// Found from: the caches provider, walking ~/Library/Developer/Xcode/DerivedData.
+/// Lost, and how it comes back: build products, logs, index; the next build, with a full re-index.
+/// The owner's word: may move to the Trash (date).
+/// Tested by: tests/providers.rs (xcode-derived).
+```
+
+**A provider**
+
+```rust
+//! Source: what it reads to know the resources exist (git, simctl, a tool's folder).
+//! Kinds: the ids it finds.
+//! Source absent: what it finds then (nothing), and what the scan says.
+//! Source unreadable: what it finds then (nothing), and what the scan says.
+//! Doesn't see: what it can't find, and why.
+//! Tested by: tests/providers.rs (its fixture).
+```
+
+**A check**
+
+```rust
+/// Reads: what it looks at (the machine's open files, git's reflog, a folder's dates).
+/// Applies to: every resource, or the kinds that choose it; when it doesn't apply, and why.
+/// Finds: the holdings, each with its type (use, value, unknown, review).
+/// Couldn't look: what counts as that, a partial answer included.
+/// Tested by: a holding found, none found, and a failure that is unknown.
+```
+
+**A holder**
+
+```rust
+//! Program: its name, and how its processes are told (program names, packages).
+//! Records: where they are on each system; their format, and the versions it knows.
+//! Not read: what reads as unreadable (closed, broken, a version it doesn't know, elsewhere).
+//! States: what it reads them into.
+//! Processes under a session: what is Own, what is Asked; the rest is Unknown.
+//! Makes: where the program makes worktrees, scratch folders, data.
+//! Tested by: fixture records, read, broken, absent and elsewhere.
+```
+
+**A platform**
+
+```rust
+//! System: which one, and its step in the order a system opens in.
+//! Facts it gives: and the ones it can't, which are unknown.
+//! Methods it carries out: and the ones it can't, which are review.
+//! Tested by: the shared cases on this system, and its own tests.
+```
+
+**A test holds the form**, as one holds the words in ten languages: a module whose comment
+lacks a heading fails it.
+
 ## Run
 
 ```bash
@@ -310,4 +375,5 @@ The one way in with no code is a claim, and a claim only keeps.
 | Take out | the user's switch (`skip_kinds`); in code, delete the line and add its id to the retired ids | delete it and its kinds, their ids retired | the owner's word | the owner's word; the same fixture before and after, every newly offered resource named |
 | Keep working | its words; the checks it chooses exist | a changed source finds nothing until fixed | every failure says "couldn't look" | a changed format reads as `unknown` |
 | Test | its provider's, in a temp dir; `tests/providers.rs` | real files in a temp dir; `tests/providers.rs` | finds the holding; a failure is `unknown` | read, broken, absent, elsewhere |
+| Document | its line's comment: what, found from, lost, owner's word, tested by | its file's comment: source, kinds, absent, unreadable, doesn't see, tested by | reads, applies to, finds, couldn't look, tested by | program, records, not read, states, processes, makes, tested by |
 | Owner's word | to let it act | to let its kinds act | to take out or weaken | none to read records; a `child` that lets more be stopped needs it |

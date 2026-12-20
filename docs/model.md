@@ -4,7 +4,7 @@
 
 **The aim: the simplest model there can be.** As few concepts as possible, each basic,
 together covering everything sparekit does, so that it is plain how to add a module, take
-one out, keep one working and test one. A new need is met with these concepts, not with a
+one out, keep one working, test one and document one. A new need is met with these concepts, not with a
 new one; a concept is added only when none of these can say what is needed, and then with
 the owner's word.
 
@@ -238,6 +238,11 @@ processes, compared by hand with the system's own tools; 3. moving to the Trash 
 back; 4. kinds that come back by themselves; 5. worktrees and the other kinds that hold
 work; 6. stopping processes, as far as the system can.
 
+**Every module is documented in its own code**, beside its declaration, under the same
+headings for every module of a sort, ending with the tests that hold it; a test fails when a
+heading is missing. No module has a page of its own. The headings are in
+[adding.md](adding.md#documenting-a-module).
+
 **The core's tests hold the rules for every module:** every kind's checks exist, every
 holding a module can find is declared and has words in every language, a check not
 answered is unknown, and nothing acts without its line in the log.
@@ -356,6 +361,7 @@ the shared tests of each platform.
 - **The platform doesn't answer per method.** It has `can_change` (every action or none)
   and `ONLY_KINDS` (a whole kind), and whether there is a trash folder; it doesn't say
   whether it can stop a process or bring something back.
+- **No test holds the documentation form**, and the modules' comments don't follow it yet.
 - **There is no switch per kind**: only `skip`, for whole parts of the scan; a policy run
   turns `caches` and `ai` on whatever `skip` says.
 - **`worktree-builds` is a provider of its own**, though its source is the worktrees
