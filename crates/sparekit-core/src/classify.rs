@@ -286,8 +286,10 @@ pub fn classify(ctx: &Ctx, f: &Found) -> Worktree {
     // A repo inside a build folder goes for good with the worktree, commits included.
     if w.removable && unchecked.is_empty() {
         for (d, rel) in build_output.iter().zip(&build_rel) {
-            if crate::worktree_builds::package_copies(d).is_none() {
-                unchecked.push(crate::model::Fact::new("wt_nested_repo", &[("dir", rel.clone())]));
+            match crate::worktree_builds::package_copies(d) {
+                Ok(_) => {}
+                Err(crate::worktree_builds::NotCopies::Repo) => unchecked.push(crate::model::Fact::new("wt_nested_repo", &[("dir", rel.clone())])),
+                Err(crate::worktree_builds::NotCopies::Unread) => unchecked.push(crate::model::Fact::new("wt_build_unreadable", &[("dir", rel.clone())])),
             }
         }
     }

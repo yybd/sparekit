@@ -28,8 +28,7 @@ So a resource goes by a policy only when all of these hold:
   applies to every resource nor one its kind chose;
 - its kind is one the policy names, from the list below;
 - its kind is on: not in `skip_kinds`, and not in a part of the scan that `skip` leaves
-  out. **Not yet so in the code:** a policy run scans `caches` and `ai` whatever `skip`
-  says, and there is no `skip_kinds` yet;
+  out. **Not yet so in the code:** there is no `skip_kinds` yet;
 - it has a place on the disk under one of the policy's folders;
 - it is old enough, by its last use as the scan found it. A resource whose last use isn't
   known is not old.
@@ -51,7 +50,7 @@ itself.
 
 Agents' scratch folders (`agent-temp`) are not on it: one may hold the user's own draft,
 which nothing makes again (decided by the owner on 2026-12-20). A person may still remove
-one when asked. **Not yet so in the code:** `policy::KINDS` still lists it.
+one when asked.
 
 Each is removed by its kind's own action and method, as for a person. A policy can't choose
 another.
@@ -87,8 +86,8 @@ person's yes, as [model.md](model.md#2-kind) says; a policy is not that yes.
   too, and the longer of the two wins: a policy can't make anything younger go.
 - `max_per_run_gb`: more than 0. Each resource counts what the scan says removing it frees,
   or else its size. A removal that would take the run past it is left, and the run goes on
-  to the next. **Not yet so in the code:** a resource with neither counts as nothing
-  against the cap; by the model it is left.
+  to the next. A resource with neither is left too: a size not known is not a size of
+  nothing.
 - `until`: a date, `YYYY-MM-DD`, at most a year ahead. After its last day the policy does
   nothing until a person installs a new one.
 

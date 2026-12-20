@@ -180,6 +180,7 @@ fn judge(cfg: &Config, now: u64, look: &Look, agent: &str, dir: &Path, name: &st
         }
         None => it.blockers.push(Fact::new("temp_unknown", &[])),
     }
+    it.looked_at(&["use", "made_by", "recent"]);
     it.fingerprint = format!("{:?}", it.last_used);
     crate::caches::trash(cfg, &mut it);
     it

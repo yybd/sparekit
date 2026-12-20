@@ -83,6 +83,7 @@ pub(crate) fn aged(ctx: &Ctx, it: &mut Resource, p: &Path) {
     if let Some(b) = recent(ctx.now, it.last_used, ctx.cfg.tool_days, "installed_recent") {
         it.blockers.push(b);
     }
+    it.looked_at(&["use", "recent"]);
 }
 
 // ---------- Android NDK ----------
@@ -121,6 +122,7 @@ fn ndks(ctx: &Ctx, dir: &Path, repos: &[PathBuf]) -> Vec<Resource> {
             } else if !unclear.is_empty() {
                 it.blockers.push(Fact::new("ndk_unclear", &[("names", unclear.join(", "))]));
             }
+            it.looked_at(&["needed"]);
             aged(ctx, &mut it, &p);
             it.loses.push(f("downloaded_only"));
             it.comes_back = Fact::new("cb_ndk", &[("version", v)]);
@@ -199,6 +201,7 @@ fn browsers(ctx: &Ctx, dir: &Path) -> Vec<Resource> {
             } else if needed.contains(&n) {
                 it.blockers.push(f("playwright_used"));
             }
+            it.looked_at(&["needed"]);
             aged(ctx, &mut it, &p);
             it.loses.push(f("downloaded_only"));
             it.comes_back = f("cb_playwright");
@@ -261,6 +264,7 @@ fn toolchains(ctx: &Ctx, home: &Path, repos: &[PathBuf]) -> Vec<Resource> {
                 let names: Vec<String> = by.into_iter().collect();
                 it.blockers.push(Fact::new("version_used", &[("names", names.join(", "))]));
             }
+            it.looked_at(&["needed"]);
             aged(ctx, &mut it, &p);
             it.loses.push(f("downloaded_only"));
             it.comes_back = Fact::new("cb_rust", &[("name", n)]);

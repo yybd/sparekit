@@ -52,8 +52,19 @@ pub fn load_leases(cfg: &Config, h: &mut HostData) {
 /// The Claude Code sessions running now into `h`.
 pub fn load_running(cfg: &Config, h: &mut HostData) {
     if let Some(dir) = &cfg.claude_sessions_dir {
-        if let Err(e) = fs::read_dir(dir) {
-            if e.kind() != std::io::ErrorKind::NotFound {
+        match fs::read_dir(dir) {
+            Ok(_) => {}
+            // No list while Claude Code runs: it keeps it somewhere sparekit doesn't look.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if claude_runs() {
+                    h.notes.push(format!(
+                        "Claude Code is running and its list of sessions isn't at {}: no worktree is offered for removal.",
+                        crate::util::tilde(dir)
+                    ));
+                    h.unread.push(unread("sessions", "elsewhere", ""));
+                }
+            }
+            Err(e) => {
                 h.notes.push(format!("Couldn't open the list of running Claude Code sessions ({e}): no worktree is offered for removal."));
                 h.unread.push(unread("sessions", "closed", ""));
             }
@@ -70,6 +81,25 @@ pub fn load_running(cfg: &Config, h: &mut HostData) {
             h.claude_procs.len()
         ));
     }
+}
+
+/// Whether a Claude Code of this user's runs now. Not being able to tell counts as yes.
+fn claude_runs() -> bool {
+    let me = crate::platform::uid();
+    let Ok(all) = crate::platform::processes() else { return true };
+    all.iter().filter(|p| p.uid == me && !p.ended && !p.contained).any(|p| {
+        let args: Vec<String> = p.command.split_whitespace().skip(1).map(String::from).collect();
+        crate::holders::agent(&p.name, &args) == Some("Claude Code")
+    })
+}
+
+/// Where Claude Code keeps its records: `CLAUDE_CONFIG_DIR` when it is set.
+pub fn config_dir(home: &Path) -> PathBuf {
+    config_dir_from(home, std::env::var_os("CLAUDE_CONFIG_DIR"))
+}
+
+fn config_dir_from(home: &Path, set: Option<std::ffi::OsString>) -> PathBuf {
+    set.filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".claude"))
 }
 
 #[derive(Deserialize)]
@@ -281,3 +311,16 @@ fn load_claude_procs(dir: &Path) -> (Vec<ClaudeProc>, bool) {
     (out, broken)
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_records_follow_the_config_dir() {
+        let home = Path::new("/home/me");
+        assert_eq!(config_dir_from(home, None), home.join(".claude"));
+        assert_eq!(config_dir_from(home, Some("".into())), home.join(".claude"));
+        assert_eq!(config_dir_from(home, Some("/elsewhere/claude".into())), Path::new("/elsewhere/claude"));
+    }
+}

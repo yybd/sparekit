@@ -7,7 +7,7 @@ builds, its steps, and the tests that end it. A stage is done only when its test
 its lines have left [gaps.md](gaps.md); when the last stage is done, gaps.md and this page
 have nothing left to say and go.
 
-**Status:** stage 0 is built (20.12.2026). The stages after it wait.
+**Status:** stages 0 and 1 are built (20.12.2026). The stages after them wait.
 
 ## What specifies what
 
@@ -187,8 +187,9 @@ giving `review`; a stop's one log line.
    `open_files` returns, beside the list, the processes it read in part (a working folder
    read, the `fd` folder or `maps` not). The check "a file open in it" answers "couldn't
    look" for every resource with a place on the disk while there is one, and the scan
-   names the process. *To measure on a real Linux machine in this stage:* how often it
-   happens. If it keeps everything on ordinary machines, the owner decides whether the
+   names the process. *Built as:* the read fails, naming the process; one of another
+   user's, or one that is ending, is not read in part. *To measure on a real Linux machine
+   (not done yet: only in a container):* how often it happens. If it keeps everything on ordinary machines, the owner decides whether the
    holding may be narrowed to the folders such a process could reach.
 3. **macOS the same** (`platform/macos.rs`): an `lsof` that ends early, or reports a
    process it couldn't read, is a partial answer too.
@@ -203,21 +204,30 @@ giving `review`; a stop's one log line.
 
 **Tests that end it:**
 
-- [ ] `a_check_that_was_not_answered_is_unknown`: a provider's question left unanswered
+- [x] `a_check_that_was_not_answered_is_unknown`: a provider's question left unanswered
       gives `missing`, not `candidate`;
-- [ ] `a_check_turned_off_is_unknown`;
-- [ ] `a_process_read_in_part_keeps_every_folder` on a made-up `/proc` whose `fd` can't be
+- [x] `a_check_turned_off_is_unknown`;
+- [x] `a_process_read_in_part_keeps_every_folder` on a made-up `/proc` whose `fd` can't be
       listed, and `…_and_offers_again_when_it_reads`;
-- [ ] `a_policy_leaves_a_resource_of_unknown_size`, `a_policy_refuses_agent_temp`,
+- [x] `a_policy_leaves_a_resource_of_unknown_size`, `a_policy_refuses_agent_temp`,
       `a_policy_scans_only_what_skip_allows`;
-- [ ] `claude_records_not_found_while_it_runs_are_unread`,
+- [x] `claude_records_not_found_while_it_runs_are_unread`,
       `claude_records_follow_the_config_dir`;
-- [ ] `a_finished_package_is_protected`;
-- [ ] `a_stop_cut_off_leaves_its_first_line`;
-- [ ] the cases "something needed can't be read", "working folder read but open files
+- [x] `a_finished_package_is_protected`;
+- [x] `a_stop_cut_off_leaves_its_first_line`;
+- [x] the cases "something needed can't be read", "working folder read but open files
       not" and "a removal cut off part way" are un-ignored and pass;
-- [ ] the fixture's diff shows only resources that moved toward keeping;
+- [x] the fixture's diff shows only resources that moved toward keeping;
 - [ ] the end-of-stage list.
+
+*Where stage 1 stands:* every named test above passes, the three cases are un-ignored,
+and the fixture's answers didn't move. The suite passes on macOS; on Linux arm64 in a
+container, as an ordinary user, it passes one test at a time (run in parallel, worktree
+tests that were already flaky there still are; one memory test wants more processes than
+a container has). Clippy gives no warning. A scan of a real Mac with the binaries before
+and after: 9 of 522 resources moved, all from review to protected, and nothing new is
+offered; a dry run of one resource of each of its three actions works. Not done: CI, a
+real Linux machine, the page in both languages, and a test of an `lsof` that exits 1.
 
 ---
 

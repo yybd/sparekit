@@ -40,7 +40,7 @@ fn the_session(r: &ScanReport, pid: i32) -> Resource {
     r.sessions.iter().find(|s| s.ses().pid == pid).cloned().expect("the session is listed")
 }
 
-/// 1. A folder removed and made again at the same path between the dry run and the approval
+/// Case 1: A folder removed and made again at the same path between the dry run and the approval
 /// is another folder: the approval no longer matches.
 #[test]
 #[ignore = "stage 2: a resource's fingerprint is its last use"]
@@ -58,7 +58,7 @@ fn a_folder_made_again_at_the_same_path_is_another_resource() {
     assert!(dir.join("pkg/index.js").is_file());
 }
 
-/// 2. A process under a session replaced by another, with the same number of processes: the
+/// Case 2: A process under a session replaced by another, with the same number of processes: the
 /// approval named every process the stop ends, so it no longer matches.
 #[test]
 #[ignore = "stage 2: a stop's approval names the session only"]
@@ -75,7 +75,7 @@ fn a_replaced_process_needs_a_new_approval() {
     assert_eq!(r.outcome, "refused", "{:?}", r.reason);
 }
 
-/// 3. Two sessions share one MCP server: stopping one never ends what the other uses, and when
+/// Case 3: Two sessions share one MCP server: stopping one never ends what the other uses, and when
 /// that can't be told, no stop is offered.
 #[test]
 #[ignore = "stage 2: what a session's processes are shared with isn't told"]
@@ -83,7 +83,7 @@ fn a_server_two_sessions_share_is_never_ended() {
     panic!("stage 2 builds the holder's answer of whose a process is, which this case needs");
 }
 
-/// 4. A kind turned off, inside a resource of another kind: an action that would remove it is
+/// Case 4: A kind turned off, inside a resource of another kind: an action that would remove it is
 /// kept; one that doesn't reach it goes by its other checks.
 #[test]
 #[ignore = "stage 4: there is no switch per kind"]
@@ -91,7 +91,7 @@ fn a_kind_that_is_off_inside_another_keeps_what_would_remove_it() {
     panic!("stage 4 builds `skip_kinds`, which this case needs");
 }
 
-/// 5. A holder's records can't be read, or changed format: unknown on what they could name,
+/// Case 5: A holder's records can't be read, or changed format: unknown on what they could name,
 /// said why; the rest stays offered.
 #[test]
 fn a_holders_records_that_changed_format_are_unknown_and_the_rest_stays_offered() {
@@ -108,7 +108,7 @@ fn a_holders_records_that_changed_format_are_unknown_and_the_rest_stays_offered(
     assert_eq!(get(&m, &r, "build-dir", BUILD).outcome, "candidate", "what no record names stays offered");
 }
 
-/// 6. A folder and one inside it chosen together: nothing counted twice, nothing acted on
+/// Case 6: A folder and one inside it chosen together: nothing counted twice, nothing acted on
 /// twice. What is inside an offered resource goes with it and isn't offered apart, so the two
 /// can't be chosen together.
 #[test]
@@ -134,10 +134,9 @@ fn a_folder_and_one_inside_it_are_counted_once_and_acted_on_once() {
     assert!(!m.home.join(done).join("node_modules").exists(), "what was inside went with it");
 }
 
-/// 7. A removal or a stop cut off part way: the log shows what was being done, and `restore`
+/// Case 7: A removal or a stop cut off part way: the log shows what was being done, and `restore`
 /// brings back what can come back.
 #[test]
-#[ignore = "stage 1: a stop writes no line before it acts"]
 fn a_removal_or_a_stop_cut_off_part_way_leaves_its_first_line() {
     let mut m = Machine::empty(here());
     let pid = m.session();
@@ -151,7 +150,24 @@ fn a_removal_or_a_stop_cut_off_part_way_leaves_its_first_line() {
     assert!(first < done);
 }
 
-/// 8. The first action reached what the person needed: nothing more is offered only because
+/// A stop whose first line can't be written isn't made.
+#[test]
+fn a_stop_cut_off_leaves_its_first_line() {
+    let mut m = Machine::empty(here());
+    let pid = m.session();
+    let s = the_session(&m.scan(), pid);
+    let dry = stop(&m.cfg, std::slice::from_ref(&s.id), true, "app").unwrap().remove(0);
+    let log = m.cfg.state_dir.join("log.jsonl");
+    let _ = fs::remove_file(&log);
+    fs::create_dir_all(&log).unwrap();
+    let r = stop_approved(&m.cfg, &[(s.id.clone(), dry.token.unwrap())], "app").unwrap().remove(0);
+    assert_eq!(r.outcome, "refused", "{:?}", r.reason);
+    assert!(r.reason.unwrap().contains("log couldn't be written"));
+    // SAFETY: signal 0 only asks whether the process is there.
+    assert_eq!(unsafe { libc::kill(pid, 0) }, 0, "still running");
+}
+
+/// Case 8: The first action reached what the person needed: nothing more is offered only because
 /// it may go.
 #[test]
 #[ignore = "after the plan: there is no goal"]
@@ -159,7 +175,7 @@ fn nothing_more_is_offered_once_the_goal_is_reached() {
     panic!("a goal of the person's is decided after the plan (docs/plan.md, After the plan)");
 }
 
-/// 9. A file open in a resource keeps it (use).
+/// Case 9: A file open in a resource keeps it (use).
 #[test]
 fn a_file_open_in_a_resource_keeps_it() {
     let mut m = Machine::full(here());
@@ -174,9 +190,8 @@ fn a_file_open_in_a_resource_keeps_it() {
     assert!(!it.removable);
 }
 
-/// 10. Something needed can't be read on this system: an unknown holding.
+/// Case 10: Something needed can't be read on this system: an unknown holding.
 #[test]
-#[ignore = "stage 1: a folder that can't be read is told as a repo inside it (review)"]
 fn what_cant_be_read_is_an_unknown_holding() {
     let m = Machine::full(here());
     let shut = m.home.join(BUILD).join("shut");
@@ -191,22 +206,34 @@ fn what_cant_be_read_is_an_unknown_holding() {
     assert_eq!(it.outcome, "missing", "{:?}", it.blockers);
 }
 
-/// 11. A process's working folder is read but its open files can't be: an unknown holding on
-/// what it could be using.
+/// Case 11: A process's working folder is read but its open files can't be: an unknown holding on
+/// what it could be using. On Linux the platform reads `/proc`; here a made-up one, with a
+/// process of ours whose open files can't be listed.
 #[test]
-#[ignore = "stage 1: on Linux a process whose open files can't be read is listed by its folder alone"]
 fn a_process_whose_open_files_cant_be_read_holds_what_it_could_use() {
-    panic!("stage 1 builds the platform's partial answer, which this case needs; it is read from a made-up /proc");
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let p = root.join("20");
+    fs::create_dir_all(p.join("fd")).unwrap();
+    fs::write(p.join("stat"), "20 (node) S 1 20 20 0 -1 0 0 0 0 0 1 1 0 0 20 0 1 0 100 1 1\n").unwrap();
+    fs::write(p.join("status"), "Name:\tnode\nUid:\t4242\t4242\t4242\t4242\n").unwrap();
+    std::os::unix::fs::symlink("/home/me/repo", p.join("cwd")).unwrap();
+    assert!(sparekit_core::open_files_under(root, 4242).is_ok());
+    fs::set_permissions(p.join("fd"), fs::Permissions::from_mode(0o000)).unwrap();
+    let read = sparekit_core::open_files_under(root, 4242);
+    fs::set_permissions(p.join("fd"), fs::Permissions::from_mode(0o755)).unwrap();
+    let why = read.expect_err("a process read in part is no answer");
+    assert!(why.contains("pid 20"), "{why}");
 }
 
-/// 12. A worktree holds a build folder of a kind that is off: the worktree is kept, and says why.
+/// Case 12: A worktree holds a build folder of a kind that is off: the worktree is kept, and says why.
 #[test]
 #[ignore = "stage 4: there is no switch per kind"]
 fn a_worktree_holding_a_build_folder_of_a_kind_that_is_off_is_kept_and_says_why() {
     panic!("stage 4 builds `skip_kinds`, which this case needs");
 }
 
-/// 13. The system can't carry out the kind's method: a review holding, shown and not offered.
+/// Case 13: The system can't carry out the kind's method: a review holding, shown and not offered.
 #[test]
 #[ignore = "stage 6: what can't be done here is `missing`"]
 fn a_method_the_system_cant_carry_out_is_review_and_shown() {
@@ -220,7 +247,7 @@ fn a_method_the_system_cant_carry_out_is_review_and_shown() {
     assert_eq!(it.outcome, "review", "{:?}", it.blockers);
 }
 
-/// 14. A process under a session whose role can't be told keeps the stop.
+/// Case 14: A process under a session whose role can't be told keeps the stop.
 #[test]
 #[ignore = "stage 2: a process started within three minutes of its session counts as its own"]
 fn a_process_whose_role_cant_be_told_keeps_the_stop() {
@@ -232,7 +259,7 @@ fn a_process_whose_role_cant_be_told_keeps_the_stop() {
     assert!(!s.removable, "offered with a process no one can tell: {:?}", s.blockers);
 }
 
-/// 15. Bringing back to a path something now holds is refused, and nothing is overwritten.
+/// Case 15: Bringing back to a path something now holds is refused, and nothing is overwritten.
 #[test]
 fn restore_refuses_a_taken_path() {
     let m = Machine::full(here());
@@ -243,4 +270,15 @@ fn restore_refuses_a_taken_path() {
     let back = restore(&m.cfg, std::slice::from_ref(&it.id), "test").unwrap();
     assert_eq!(back[0].outcome, "refused", "{:?}", back[0].reason);
     assert_eq!(fs::read_to_string(dir.join("other")).unwrap(), "mine");
+}
+
+/// Claude Code runs and its list of sessions isn't where sparekit looks: it keeps it
+/// somewhere else, so whether a session uses a folder wasn't looked at.
+#[test]
+fn claude_records_not_found_while_it_runs_are_unread() {
+    let mut m = Machine::full(Layout::Mac);
+    m.session();
+    fs::remove_dir_all(m.home.join(".claude/sessions")).unwrap();
+    let r = m.scan();
+    assert!(r.notes.iter().any(|n| n.contains("Claude Code is running and its list of sessions isn't at")), "{:?}", r.notes);
 }

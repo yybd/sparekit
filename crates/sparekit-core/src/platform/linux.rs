@@ -88,7 +88,7 @@ pub fn processes() -> Result<Vec<Process>, String> {
 }
 
 pub fn open_files(only_cwd: bool) -> Result<Vec<Open>, String> {
-    procfs::open_files(Path::new(PROC), only_cwd)
+    procfs::open_files(Path::new(PROC), only_cwd, super::unix::uid())
 }
 
 pub fn sockets() -> Result<Vec<Socket>, String> {

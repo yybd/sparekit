@@ -76,10 +76,14 @@ pub fn open_files(only_cwd: bool) -> Result<Vec<Open>, String> {
     let which: &[&str] = if only_cwd { &["-d", "cwd"] } else { &[] };
     let (status, text) = crate::util::run_within(Command::new("lsof").args(["-n", "-P", "-w"]).args(which).args(["-F", "pcfn"]), LSOF_LIMIT)
         .map_err(|e| format!("lsof: {e}"))?;
-    // lsof exits 1 when some processes can't be read; the rest is still good. With no exit
-    // code it was ended in the middle, and what it printed is not the whole list.
-    if status.code().is_none() {
-        return Err("lsof was ended before it finished".into());
+    // With no exit code it was ended in the middle, and what it printed is not the whole
+    // list. It exits 1 when it couldn't read some process: a file that one holds open could
+    // be in any folder, so the list says nothing of any. (Measured on 20.12.2026: on a Mac
+    // with the user's and the system's processes running, it exits 0.)
+    match status.code() {
+        None => return Err("lsof was ended before it finished".into()),
+        Some(0) => {}
+        Some(n) => return Err(format!("lsof couldn't read every process (it exited {n})")),
     }
     if text.trim().is_empty() {
         return Err("lsof listed no processes".into());

@@ -83,7 +83,7 @@ pub const ANSWERS: &[(&str, &[&str])] = &[
     ("action", &["archive_report_only", "backup_report_only", "cache_report_only", "python_report_only"]),
     ("recent", &["age_unknown", "installed_recent", "recent", "repo_recent"]),
     ("needed", &["ndk_unclear", "newest_support", "no_rustup", "playwright_unclear", "playwright_used", "rust_default", "rust_no_default", "sdk_unclear", "version_default", "version_globals", "version_newest", "version_unclear", "version_used"]),
-    ("work", &["build_local_files", "nested_repo", "not_ignored", "release_files", "release_files_unknown", "tracked_files"]),
+    ("work", &["build_local_files", "build_unread_unknown", "nested_repo", "not_ignored", "release_files", "release_files_unknown", "tracked_files"]),
     ("use", &["procs_in_repo", "procs_unknown_repo"]),
 ];
 
@@ -266,6 +266,7 @@ fn derived_data(ctx: &Ctx, dir: &Path) -> Vec<(Resource, Option<PathBuf>)> {
         if let Some(b) = recent(ctx.now, last, ctx.cfg.tool_days, "recent") {
             it.blockers.push(b);
         }
+        it.looked_at(&["use", "recent"]);
         match &ws {
             Some(w) if Path::new(w).exists() => it.facts.push(Fact::new("derived_workspace", &[("path", crate::util::tilde(Path::new(w)))])),
             Some(w) => it.facts.push(Fact::new("derived_orphan", &[("path", crate::util::tilde(Path::new(w)))])),
@@ -317,6 +318,7 @@ fn device_support(ctx: &Ctx, xcode: &Path) -> Vec<(Resource, Option<PathBuf>)> {
             if let Some(b) = recent(ctx.now, last, ctx.cfg.tool_days, "recent") {
                 it.blockers.push(b);
             }
+            it.looked_at(&["use", "recent", "needed"]);
             it.loses.push(f("downloaded_only"));
             it.comes_back = f("cb_device_support");
             trash(ctx.cfg, &mut it);
@@ -372,6 +374,7 @@ pub fn build_item(ctx: &Ctx, repo: &Path, dir: &Path) -> Resource {
     if let Some(b) = recent(ctx.now, last, ctx.cfg.build_stale_days, "repo_recent") {
         it.blockers.push(b);
     }
+    it.looked_at(&["recent"]);
     match &ctx.cwd {
         Ok(procs) => {
             // sparekit's own MCP server stands in the repo of the agent that started it. The
@@ -385,10 +388,12 @@ pub fn build_item(ctx: &Ctx, repo: &Path, dir: &Path) -> Resource {
     if it.blockers.is_empty() {
         it.blockers.extend(ctx.in_use(dir));
     }
+    it.looked_at(&["use"]);
     build_output_checks(repo, &rel, &mut it);
     // It reads the whole folder: last, and only when it could change the answer.
     if it.blockers.is_empty() {
         crate::worktree_builds::contents(ctx.cfg, repo, &rel, &mut it);
+        it.looked_at(&["work"]);
     }
     it.facts.push(Fact::new("build_repo", &[("repo", crate::util::tilde(repo))]));
     it.loses.push(Fact::new("build_output", &[("name", name.clone())]));

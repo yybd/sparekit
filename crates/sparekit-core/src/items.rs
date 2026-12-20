@@ -343,6 +343,7 @@ fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Resource, Option<PathBuf
             it.blockers.push(f("device_yours"));
             it.facts.push(Fact::new("device_hint", &[("udid", d.udid.clone())]));
         }
+        it.looked_at(&["use", "recent", "needed"]);
         it.loses.push(if d.apps.is_empty() {
             f("device_empty")
         } else {
@@ -394,8 +395,9 @@ fn simulators(ctx: &Ctx, cmd: &[String]) -> Result<Vec<(Resource, Option<PathBuf
                     &[("names", with_apps.join(", ")), ("n", with_apps.len().to_string())],
                 ));
             }
-            // simctl gives no date for a runtime nothing has booted on.
+            // simctl gives no date for a runtime nothing has booted on: then nothing has.
             it.blockers.extend(it.last_used.and_then(|t| ctx.recent(Some(t))));
+            it.looked_at(&["use", "recent", "needed"]);
             if on.is_empty() {
                 it.loses.push(f("downloaded_only"));
             } else {
@@ -580,6 +582,7 @@ fn avd_item(ctx: &Ctx, a: &Avd) -> Resource {
         Err(_) => it.blockers.push(f("procs_unknown")),
     }
     it.blockers.extend(ctx.recent(it.last_used));
+    it.looked_at(&["use", "recent"]);
     it.loses.push(f("avd_data"));
     it.comes_back = f("cb_avd");
     if let Some(img) = &a.image {
@@ -628,6 +631,7 @@ fn images(ctx: &Ctx, sdk: &Path, avds: &[Avd]) -> Vec<(Resource, Option<PathBuf>
                 // Installed lately is wanted lately, as for every other downloaded tool.
                 it.last_used = crate::util::newest_mtime([abi.as_path()]);
                 it.blockers.extend(crate::caches::recent(ctx.now, it.last_used, ctx.cfg.tool_days, "installed_recent"));
+                it.looked_at(&["recent", "needed"]);
                 it.loses.push(f("downloaded_only"));
                 it.comes_back = Fact::new("cb_android_image", &[("pkg", pkg.clone())]);
                 if cfg!(target_arch = "aarch64") && b.starts_with("x86") {

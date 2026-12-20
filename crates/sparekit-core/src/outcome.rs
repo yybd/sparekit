@@ -3,11 +3,12 @@
 //!
 //! - `candidate`: every check passed; it can go, and the page says what that costs.
 //! - `protected`: something is using it, or it holds work: an agent, a process, a session,
-//!   uncommitted changes, recent use, or the user's own "always keep".
+//!   uncommitted changes, a finished package or a file kept only there, recent use, or the
+//!   user's own "always keep".
 //! - `missing`: sparekit couldn't check something it needs, so it doesn't offer it. This
 //!   is its own answer: the fix is on sparekit's side or in a permission, not in the item.
 //! - `review`: nothing is using it and nothing is unknown, but removing it isn't
-//!   sparekit's call: a finished package, a locked worktree, a cache its own tool cleans.
+//!   sparekit's call: a locked worktree, a cache its own tool cleans.
 
 use crate::model::{Fact, Resource, Worktree};
 
@@ -105,6 +106,8 @@ const PROTECTED: &[&str] = &[
     "repo_recent", "installed_recent", "wt_recent", "wt_session_recent", "proc_young", "used_by_avds",
     "devices_with_apps", "newest_support", "version_used", "version_default", "version_newest", "playwright_used", "rust_default",
     "kept_by_you", "claimed", "wt_changes_stay", "wt_session_stays", "temp_session_open", "temp_session_idle", "temp_in_use", "files_open",
+    // Work that exists nowhere else: a built package, a file the build folder alone keeps.
+    "release_files", "build_local_files",
 ];
 
 pub(crate) fn missing(code: &str) -> bool {
@@ -131,7 +134,8 @@ pub fn of_worktree(w: &Worktree) -> &'static str {
         return "candidate";
     }
     let by_you = w.wt().kept_by.iter().any(|f| f.code == "kept_by_you");
-    if w.wt().dirty.is_some_and(|d| d > 0) || !w.wt().in_use.is_empty() || w.wt().held.is_some() || by_you {
+    let finished = !w.wt().release_files.is_empty();
+    if w.wt().dirty.is_some_and(|d| d > 0) || !w.wt().in_use.is_empty() || w.wt().held.is_some() || by_you || finished {
         "protected"
     } else if w.wt().dirty.is_none() || w.wt().in_use_unknown || w.wt().release_files_unknown || w.wt().kept_by.iter().any(|f| missing(&f.code)) {
         "missing"
@@ -149,12 +153,20 @@ mod tests {
         Resource { blockers: codes.iter().map(|c| Fact::new(c, &[])).collect(), ..Default::default() }
     }
 
+    /// A built package or a file kept only in the build folder is work: kept, not a question.
+    #[test]
+    fn a_finished_package_is_protected() {
+        assert_eq!(of_item(&item(&["release_files"])), "protected");
+        assert_eq!(of_item(&item(&["build_local_files"])), "protected");
+        assert_eq!(of_item(&item(&["release_files", "open_unknown"])), "protected");
+    }
+
     #[test]
     fn in_use_wins_over_unknown_and_unknown_over_review() {
         assert_eq!(of_item(&Resource { removable: true, ..Default::default() }), "candidate");
         assert_eq!(of_item(&item(&["procs_unknown_repo", "procs_in_repo"])), "protected");
-        assert_eq!(of_item(&item(&["release_files", "open_unknown"])), "missing");
-        assert_eq!(of_item(&item(&["release_files"])), "review");
+        assert_eq!(of_item(&item(&["nested_repo", "open_unknown"])), "missing");
+        assert_eq!(of_item(&item(&["nested_repo"])), "review");
         assert_eq!(of_item(&item(&["cache_report_only"])), "review");
     }
 

@@ -129,6 +129,7 @@ fn judge(cfg: &Config, now: u64, open: &Result<Vec<CwdProc>, String>, it: &mut R
     }
     it.last_used = paths.iter().filter_map(|p| last_used(p, 6)).max();
     it.blockers.extend(crate::caches::recent(now, it.last_used, cfg.model_idle_days.max(cfg.tool_days), "model_recent"));
+    it.looked_at(&["use", "recent"]);
     it.fingerprint = format!("{:?}|{}", it.last_used, paths.len());
     it.loses.push(f("downloaded_only"));
     it.loses.push(f("model_setup"));
@@ -218,6 +219,8 @@ fn hugging_face(hub: &Path) -> Vec<Resource> {
             if !known {
                 it.blockers.push(f("hf_layout"));
             }
+            // What else needs its files: the blobs other repos link to stay.
+            it.looked_at(&["needed"]);
             let path = if what == "models" { repo } else { format!("{what}/{repo}") };
             it.comes_back = Fact::new("cb_hf", &[("repo", path)]);
             it
@@ -277,6 +280,8 @@ fn model_files(tool: &str, dir: &Path) -> Vec<Resource> {
             let stem = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
             it.name = format!("{tool} {stem}");
             it.facts.push(Fact::new("model_from", &[("tool", tool.to_string())]));
+            // One file the tool downloaded, which nothing else shares.
+            it.looked_at(&["needed"]);
             it.comes_back = Fact::new("cb_model_file", &[("tool", tool.to_string())]);
             it
         })

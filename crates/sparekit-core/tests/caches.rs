@@ -203,7 +203,7 @@ fn a_repos_build_folder_is_judged_by_what_is_in_it_and_by_its_own_use() {
     for r in &repos {
         let it = fx.item(&s, "build-dir", &r.join("target"));
         assert_eq!(codes(it), ["build_local_files"], "{}", it.name);
-        assert_eq!(it.outcome, "review");
+        assert_eq!(it.outcome, "protected", "a file kept only there is work");
         assert!(fx.remove(&it.id).reason.unwrap().contains("no build makes"));
     }
     assert_eq!(codes(fx.item(&s, "build-dir", &nested.join("target"))), ["nested_repo"]);
@@ -732,6 +732,28 @@ fn a_policy_removes_only_what_a_person_would_be_offered_and_says_so() {
     assert_eq!(log.matches(&format!("\"via\":\"policy:{}\"", run.policy.hash)).count(), 4, "a line before and after each");
     // A file owned by the user shows no one's approval outside tests.
     assert!(sparekit_core::policy::run(&fx.cfg, &p, 0, true).unwrap_err().contains("owned by root"));
+}
+
+/// A part of the scan the user's settings leave out is left out of a policy run too.
+#[test]
+fn a_policy_scans_only_what_skip_allows() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let mut fx = fx();
+    let a = fx.repo("a");
+    fx.age_repo(&a);
+    let me = fs::metadata(&fx.base).unwrap().uid();
+    let p = fx.base.join("state/policy.json");
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    let until = sparekit_core::util::iso(sparekit_core::util::now_secs() + 30 * 86_400);
+    fs::write(&p, format!(
+        r#"{{"v":1,"kinds":["build-dir"],"roots":["{}"],"older_than_days":14,"max_per_run_gb":5,"until":"{}"}}"#,
+        fx.root.display(), &until[..10])).unwrap();
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
+    fx.cfg.caches = false;
+    let run = sparekit_core::policy::run(&fx.cfg, &p, me, true).unwrap();
+    assert!(run.removed.is_empty(), "{:?}", run.removed);
+    fx.cfg.caches = true;
+    assert_eq!(sparekit_core::policy::run(&fx.cfg, &p, me, true).unwrap().removed.len(), 1);
 }
 
 /// A machine with no trash: what is removed waits in sparekit's own folder, comes back

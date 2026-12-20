@@ -288,6 +288,11 @@ pub fn find(cfg: &Config, old: &Resource) -> Option<Resource> {
     let _look = crate::hosts::one_look();
     let mut it = (p.find)(cfg, old)?;
     admit_one(p, &mut it);
+    // Whether it frees enough was answered by the scan that offered it; what it frees is
+    // measured again as it goes.
+    if old.removable {
+        it.looked_at(&["worth"]);
+    }
     // The engine's own question, asked again now: a program with a file open in it.
     let open = if cfg.check_processes { crate::hosts::open_files() } else { Ok(vec![]) };
     crate::evidence::judge_item(cfg, &mut it, &open);

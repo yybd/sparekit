@@ -66,3 +66,11 @@ pub use state::State;
 pub fn kind_ids() -> Vec<&'static str> {
     provider::kinds().map(|k| k.id).collect()
 }
+
+/// For the tests of the shared cases: the platform's reading of Linux's open files, from a
+/// made-up `/proc` at `root`, as the user `uid`. The number of files it read, or why it
+/// couldn't read them all.
+#[doc(hidden)]
+pub fn open_files_under(root: &std::path::Path, uid: u32) -> Result<usize, String> {
+    platform::procfs::open_files(root, false, uid).map(|v| v.len())
+}

@@ -201,10 +201,13 @@ fn build_item(cfg: &Config, w: &Worktree, dir: &Path, shared: &[Fact], touched: 
     } else if let Some(b) = recent(now, last, limit, "wt_recent") {
         it.blockers.push(b);
     }
+    // The worktree's own: who works in it and whose session made it, in `shared`.
+    it.looked_at(&["use", "made_by", "recent"]);
     build_output_checks(w.dir(), &rel, &mut it);
     // The slow check last, and only when it could change the answer.
     if it.blockers.is_empty() {
         contents(cfg, w.dir(), &rel, &mut it);
+        it.looked_at(&["work"]);
     }
 
     it.facts.push(Fact::new("build_worktree", &[("path", tilde(w.dir()))]));
@@ -225,9 +228,10 @@ fn build_item(cfg: &Config, w: &Worktree, dir: &Path, shared: &[Fact], touched: 
 /// `.env` or a key, a finished package. It reads the whole folder, so it comes last.
 pub(crate) fn contents(cfg: &Config, root: &Path, rel: &str, it: &mut Resource) {
     match package_copies(&root.join(rel)) {
-        None => it.blockers.push(f("nested_repo")),
-        Some(0) => {}
-        Some(n) => it.facts.push(Fact::new("package_copies", &[("n", n.to_string())])),
+        Err(NotCopies::Repo) => it.blockers.push(f("nested_repo")),
+        Err(NotCopies::Unread) => it.blockers.push(f("build_unread_unknown")),
+        Ok(0) => {}
+        Ok(n) => it.facts.push(Fact::new("package_copies", &[("n", n.to_string())])),
     }
     match crate::local_files::find(root, rel, &cfg.local_files) {
         None => it.blockers.push(f("build_unread_unknown")),
@@ -254,18 +258,26 @@ pub(crate) fn last_used(dir: &Path, depth: u32) -> Option<u64> {
     modified(&own).max(if depth > 0 && own.is_dir() { inside(dir, depth) } else { None })
 }
 
+/// Why the repos inside a build folder can't be told to be only downloads.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum NotCopies {
+    /// One of them may hold someone's commits.
+    Repo,
+    /// A part couldn't be read: what is in it is unknown.
+    Unread,
+}
+
 /// The git repos anywhere inside: how many are clean copies a package manager downloaded.
-/// None when one of them may hold someone's commits, or when something can't be read.
-pub(crate) fn package_copies(dir: &Path) -> Option<usize> {
+pub(crate) fn package_copies(dir: &Path) -> Result<usize, NotCopies> {
     let mut copies = 0;
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        for e in fs::read_dir(&d).ok()? {
-            let e = e.ok()?;
-            let is_dir = e.file_type().ok()?.is_dir();
+        for e in fs::read_dir(&d).map_err(|_| NotCopies::Unread)? {
+            let e = e.map_err(|_| NotCopies::Unread)?;
+            let is_dir = e.file_type().map_err(|_| NotCopies::Unread)?.is_dir();
             if e.file_name() == ".git" {
                 if !is_dir || !clean_copy(&d) {
-                    return None;
+                    return Err(NotCopies::Repo);
                 }
                 copies += 1;
             } else if is_dir {
@@ -273,7 +285,7 @@ pub(crate) fn package_copies(dir: &Path) -> Option<usize> {
             }
         }
     }
-    Some(copies)
+    Ok(copies)
 }
 
 /// A Swift package as its package manager checks it out (`checkouts/<name>`), with nothing in

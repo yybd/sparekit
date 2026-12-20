@@ -194,6 +194,9 @@ fn main() -> ExitCode {
                 if !run.over_cap.is_empty() {
                     println!("  {} more left: the run's cap was reached", run.over_cap.len());
                 }
+                if !run.unmeasured.is_empty() {
+                    println!("  {} more left: what they free couldn't be measured, so the cap can't be kept", run.unmeasured.len());
+                }
                 if run.removed.is_empty() {
                     println!("  nothing to remove");
                 } else if !dry_run {

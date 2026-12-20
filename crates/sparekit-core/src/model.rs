@@ -299,7 +299,8 @@ pub struct Check {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub who: String,
     /// read, absent (nothing of it on this machine), off (not looked at here, by settings),
-    /// skipped (not needed: something else already keeps it) or unread.
+    /// skipped (not needed: something else already keeps it) or unread. Only read and absent
+    /// are an answer: what wasn't looked at holds.
     pub state: String,
     /// What it found that keeps the worktree. Empty: nothing.
     #[serde(default)]
@@ -307,9 +308,9 @@ pub struct Check {
 }
 
 impl Check {
-    /// Read, or nothing to read, and nothing found.
+    /// Read, or nothing to read, and nothing found. A check turned off wasn't looked at.
     pub fn clear(&self) -> bool {
-        matches!(self.state.as_str(), "read" | "absent" | "off") && self.found.is_empty()
+        matches!(self.state.as_str(), "read" | "absent") && self.found.is_empty()
     }
 }
 
@@ -324,6 +325,15 @@ pub struct ClaimScope {
 }
 
 impl Resource {
+    /// Its provider looked into `qs`: an answer, with or without a holding.
+    pub fn looked_at(&mut self, qs: &[&str]) {
+        for q in qs {
+            if !self.looked.iter().any(|l| l == q) {
+                self.looked.push((*q).to_string());
+            }
+        }
+    }
+
     /// Why it is kept, in English.
     pub fn why(&self) -> Vec<String> {
         self.blockers.iter().map(crate::items::fact_en).collect()
@@ -415,6 +425,11 @@ pub struct Resource {
     pub loses: Vec<Fact>,
     /// How it comes back.
     pub comes_back: Fact,
+    /// The questions of its kind its provider looked into, whether it found something or
+    /// not. One it declared and didn't look into is unknown: what wasn't looked at holds.
+    /// Made again by every look, so never saved.
+    #[serde(skip)]
+    pub looked: Vec<String>,
     /// What else is worth knowing.
     #[serde(default)]
     pub facts: Vec<Fact>,

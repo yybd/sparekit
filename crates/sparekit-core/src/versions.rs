@@ -319,7 +319,9 @@ fn claudes(ctx: &Ctx, dir: &Path) -> Vec<Resource> {
         .collect()
 }
 
+/// Each kind here asks what needs it before it comes here.
 fn done(ctx: &Ctx, mut it: Resource, p: &Path, back: Fact) -> Resource {
+    it.looked_at(&["needed"]);
     aged(ctx, &mut it, p);
     it.loses.push(f("downloaded_only"));
     it.comes_back = back;

@@ -43,8 +43,10 @@ mod macos_files;
 #[cfg(target_os = "macos")]
 pub use {macos::*, macos_files::*};
 
-#[cfg(any(target_os = "linux", test))]
-mod procfs;
+// Read from a root it is given, so it is tried on every system, Linux's own `/proc` only
+// on Linux.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) mod procfs;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]

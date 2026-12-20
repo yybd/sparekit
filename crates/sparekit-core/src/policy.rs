@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// The only kinds a policy may name: each comes back by itself.
-pub const KINDS: &[&str] = &["build-dir", crate::worktree_builds::KIND, "cache", "xcode-derived", crate::agent_temp::KIND];
+pub const KINDS: &[&str] = &["build-dir", crate::worktree_builds::KIND, "cache", "xcode-derived"];
 
 /// Whose file a policy has to be: the administrator's.
 pub const ADMIN: u32 = crate::platform::ADMIN;
@@ -126,6 +126,8 @@ pub struct Run {
     pub removed: Vec<crate::remove::ItemResult>,
     /// Allowed by the policy and offered by the scan, left because the cap was reached.
     pub over_cap: Vec<String>,
+    /// Allowed and offered, and left: what it frees wasn't measured, so the cap can't be kept.
+    pub unmeasured: Vec<String>,
     /// Allowed by the policy, and refused at the look again right before.
     pub refused: Vec<crate::remove::ItemResult>,
     pub freed_bytes: i64,
@@ -154,20 +156,26 @@ pub fn run(cfg: &Config, path: &Path, owner: u32, dry_run: bool) -> Result<Run, 
     if !dry_run {
         crate::held::expire(cfg);
     }
-    let mut look = Config { caches: true, ai: true, measure_size: true, ..cfg.clone() };
+    // What the user's settings leave out of a scan, a run leaves out too.
+    let mut look = Config { measure_size: true, ..cfg.clone() };
     // Never less than the user's own rules.
     look.at_least_days(p.older_than_days);
-    look.agent_temp_dirs.retain(|(_, d)| p.roots.iter().any(|r| crate::util::inside(&crate::util::canon(d), r)));
     let report = crate::scan::scan(&look, &p.roots)?;
     let via = format!("policy:{}", p.hash);
-    let mut out = Run { policy: p.clone(), dry_run, removed: vec![], over_cap: vec![], refused: vec![], freed_bytes: 0 };
+    let mut out = Run { policy: p.clone(), dry_run, removed: vec![], over_cap: vec![], unmeasured: vec![], refused: vec![], freed_bytes: 0 };
     let mut taken: u64 = 0;
     for it in chosen(&p, report.items.iter(), now) {
-        let size = it.frees_bytes.or(it.size_bytes).unwrap_or(0);
-        if taken + size > p.max_bytes {
-            out.over_cap.push(it.id.clone());
-            continue;
-        }
+        let size = match fits(it.frees_bytes.or(it.size_bytes), taken, p.max_bytes) {
+            Fits::Yes(size) => size,
+            Fits::Unmeasured => {
+                out.unmeasured.push(it.id.clone());
+                continue;
+            }
+            Fits::OverCap => {
+                out.over_cap.push(it.id.clone());
+                continue;
+            }
+        };
         let mut r = crate::remove::remove(&look, std::slice::from_ref(&it.id), dry_run, &via)?;
         let r = r.results.remove(0);
         if r.outcome == "removed" || r.outcome == "would-remove" {
@@ -181,10 +189,41 @@ pub fn run(cfg: &Config, path: &Path, owner: u32, dry_run: bool) -> Result<Run, 
     Ok(out)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Fits {
+    Yes(u64),
+    OverCap,
+    /// A size not known is not a size of nothing.
+    Unmeasured,
+}
+
+/// Whether one more of `size` stays within the cap, `taken` already gone.
+fn fits(size: Option<u64>, taken: u64, max: u64) -> Fits {
+    match size {
+        None => Fits::Unmeasured,
+        Some(s) if taken + s > max => Fits::OverCap,
+        Some(s) => Fits::Yes(s),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_policy_leaves_a_resource_of_unknown_size() {
+        assert_eq!(fits(None, 0, u64::MAX), Fits::Unmeasured);
+        assert_eq!(fits(Some(5), 0, 10), Fits::Yes(5));
+        assert_eq!(fits(Some(5), 6, 10), Fits::OverCap);
+    }
+
+    #[test]
+    fn a_policy_refuses_agent_temp() {
+        let t = tempfile::tempdir().unwrap();
+        let p = write(t.path(), &GOOD.replace(r#""cache""#, r#""agent-temp""#), 0o644);
+        assert!(read(&p, me(), NOW).unwrap_err().contains("can't remove agent-temp"));
+    }
 
     fn me() -> u32 {
         crate::platform::uid()

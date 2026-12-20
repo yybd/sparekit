@@ -75,7 +75,7 @@ fn token_of(parts: &[&str]) -> String {
 const CHANGED_SINCE_ASKED: &str = "changed since you were asked about it: look at it again";
 const NO_LOG: &str = "the log can't be written, so restore couldn't know about it; nothing was removed";
 
-fn new_op(id: &str) -> String {
+pub(crate) fn new_op(id: &str) -> String {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     format!("{id}-{nanos}")
 }

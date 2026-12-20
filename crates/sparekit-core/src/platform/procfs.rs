@@ -117,13 +117,34 @@ const SYSTEM: &[&str] = &["/usr/lib/", "/usr/lib64/", "/lib/", "/lib64/", "/dev/
 /// for the program, `mem` for a file mapped into memory, the number for the rest. A process
 /// of another user can't be read and isn't in the list. Err when not one process could be:
 /// the caller must then treat every folder as possibly in use.
-pub fn open_files(root: &Path, only_cwd: bool) -> Result<Vec<Open>, String> {
+/// Err also when a process of `uid`'s, still running, could be read only in part: its folder
+/// and not its open files, or neither. A file it holds open could be in any folder, so
+/// nothing can be said of any (what wasn't looked at holds).
+pub fn open_files(root: &Path, only_cwd: bool, uid: u32) -> Result<Vec<Open>, String> {
     let (mut out, mut read) = (vec![], 0);
     let mine = fs::read_link(root.join("self/ns/mnt")).ok();
     let mut ours: Option<Vec<Mount>> = None;
+    // Asked after a read failed: one that has ended since, or is ending (a zombie keeps its
+    // status and loses its files), holds nothing open.
+    let own = |dir: &Path| {
+        let pid = dir.file_name().and_then(|n| n.to_str()).and_then(|n| n.parse().ok()).unwrap_or(0);
+        let running = stat(root, pid).is_some_and(|(_, f)| !matches!(f.first().map(String::as_str), Some("Z" | "X" | "x")));
+        running && text(dir.join("status")).and_then(|s| field(&s, "Uid:")).is_some_and(|u| u == u64::from(uid))
+    };
+    let in_part = |pid: i32, _dir: &Path| {
+        let command = stat(root, pid).map(|s| s.0).unwrap_or_default();
+        format!("couldn't read all the open files of {command} (pid {pid})")
+    };
     for pid in pids(root)? {
         let dir = root.join(pid.to_string());
-        let Ok(cwd) = fs::read_link(dir.join("cwd")) else { continue };
+        let Ok(cwd) = fs::read_link(dir.join("cwd")) else {
+            // Another user's isn't ours to read; one of ours that ended between the two
+            // reads has no files open.
+            if own(&dir) {
+                return Err(in_part(pid, &dir));
+            }
+            continue;
+        };
         read += 1;
         let command = stat(root, pid).map(|s| s.0).unwrap_or_default();
         // A process in a container names files as the container sees them. Where the file
@@ -158,10 +179,16 @@ pub fn open_files(root: &Path, only_cwd: bool) -> Result<Vec<Open>, String> {
         if let Ok(exe) = fs::read_link(dir.join("exe")) {
             add(exe, "txt");
         }
-        for e in fs::read_dir(dir.join("fd")).into_iter().flatten().flatten() {
-            if let Ok(to) = fs::read_link(e.path()) {
-                add(to, &e.file_name().to_string_lossy());
+        match fs::read_dir(dir.join("fd")) {
+            Ok(fds) => {
+                for e in fds.flatten() {
+                    if let Ok(to) = fs::read_link(e.path()) {
+                        add(to, &e.file_name().to_string_lossy());
+                    }
+                }
             }
+            Err(_) if own(&dir) => return Err(in_part(pid, &dir)),
+            Err(_) => {}
         }
         for l in text(dir.join("maps")).unwrap_or_default().lines() {
             // address perms offset dev inode path: the path is the rest, and may hold spaces.
@@ -423,6 +450,7 @@ mod tests {
         w("40/cmdline", &format!("{}\0--resume\0", r.join("opt/claude").display()));
         symlink(&real, r.join("40/exe")).unwrap();
         symlink("/home/me", r.join("40/cwd")).unwrap();
+        fs::create_dir(r.join("40/fd")).unwrap();
 
         // Another user's: no exe, cwd or fd to read.
         w("30/stat", &stat(30, "sshd", "Z", 1, 0, (0, 0), 100));
@@ -464,12 +492,12 @@ mod tests {
     #[test]
     fn open_files_name_the_folder_a_process_works_in() {
         let t = proc();
-        let cwd = open_files(t.path(), true).unwrap();
+        let cwd = open_files(t.path(), true, 1000).unwrap();
         let of = |v: &[Open], pid| v.iter().filter(|o| o.pid == pid).map(|o| (o.fd.clone(), o.cwd.to_string_lossy().into_owned())).collect::<Vec<_>>();
         assert_eq!(cwd.len(), 3, "the process that can't be read isn't listed");
         assert_eq!(of(&cwd, 20), [("cwd".to_string(), "/home/me/repo".to_string())]);
 
-        let mut all = of(&open_files(t.path(), false).unwrap(), 20);
+        let mut all = of(&open_files(t.path(), false, 1000).unwrap(), 20);
         all.sort();
         // Not the system's library, not the socket, not the file that was deleted.
         assert_eq!(
@@ -480,7 +508,37 @@ mod tests {
         fs::remove_file(t.path().join("10/cwd")).unwrap();
         fs::remove_file(t.path().join("20/cwd")).unwrap();
         fs::remove_file(t.path().join("40/cwd")).unwrap();
-        assert!(open_files(t.path(), true).is_err());
+        assert!(open_files(t.path(), true, 1000).is_err());
+    }
+
+    /// A process of ours whose folder was read and whose open files weren't: no folder can be
+    /// told free of it.
+    #[test]
+    fn a_process_read_in_part_keeps_every_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = proc();
+        let fd = t.path().join("20/fd");
+        fs::set_permissions(&fd, fs::Permissions::from_mode(0o000)).unwrap();
+        let read = open_files(t.path(), false, 1000);
+        fs::set_permissions(&fd, fs::Permissions::from_mode(0o755)).unwrap();
+        let e = read.unwrap_err();
+        assert!(e.contains("pid 20"), "{e}");
+        // The same, with its folder unreadable too; another user's is still left alone.
+        fs::remove_file(t.path().join("20/cwd")).unwrap();
+        assert!(open_files(t.path(), true, 1000).unwrap_err().contains("pid 20"));
+        assert!(open_files(t.path(), true, 4242).is_ok(), "another user's processes aren't ours to read");
+    }
+
+    #[test]
+    fn a_process_read_in_part_keeps_every_folder_and_offers_again_when_it_reads() {
+        let t = proc();
+        assert!(open_files(t.path(), false, 1000).is_ok());
+        // One of ours that is ending has lost its files: it holds none open.
+        let r = t.path();
+        fs::create_dir_all(r.join("50")).unwrap();
+        fs::write(r.join("50/stat"), "50 (cargo) Z 10 50 50 0 -1 0 0 0 0 0 1 1 0 0 20 0 1 0 100 1 1\n").unwrap();
+        fs::write(r.join("50/status"), "Name:\tcargo\nUid:\t1000\t1000\t1000\t1000\n").unwrap();
+        assert!(open_files(r, false, 1000).is_ok());
     }
 
     #[test]

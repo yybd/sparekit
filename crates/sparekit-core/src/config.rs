@@ -138,7 +138,7 @@ impl Config {
         let mut cfg = Self {
             state_dir,
             claude_desktop_dir: Some(place("{app}/Claude")),
-            claude_sessions_dir: Some(home.join(".claude/sessions")),
+            claude_sessions_dir: Some(crate::holders::claude::config_dir(&home).join("sessions")),
             chat_dirs: crate::holders::chat_dirs(&home),
             agent_dirs: crate::holders::worktree_dirs(&home),
             recent_days: 7,

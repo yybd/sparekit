@@ -294,6 +294,7 @@ pub fn sessions(cfg: &Config) -> Vec<crate::model::AgentSession> {
             comes_back: Fact::new("cb_session", &[]),
             method: crate::model::Method::Terminate,
             fingerprint: format!("{}|{}", p.pid, p.start),
+            looked: ["use", "recent", "made_by"].map(String::from).to_vec(),
             session: Some(crate::model::SessionParts {
                 agent: agent.into(),
                 pid: p.pid,
@@ -595,6 +596,7 @@ fn judge(s: &Snapshot, min_hours: u64) -> Vec<Resource> {
             }
         }
         it.facts.push(Fact::new("proc_count", &[("pid", p.pid.to_string()), ("n", all.len().to_string())]));
+        it.looked_at(&["use", "recent", "made_by"]);
         describe(&mut it);
         it.last_used = Some(now_secs().saturating_sub(p.elapsed));
         out.push(it);
@@ -664,6 +666,8 @@ fn simulators(list: &Value, procs: &[P], now: u64, min_hours: u64) -> Vec<(Resou
             if tests {
                 it.blockers.push(f("proc_tests"));
             }
+            // Who started a simulator isn't asked: simctl doesn't say.
+            it.looked_at(&["use", "recent"]);
             describe(&mut it);
             let pids = root.map(|r| tree(procs, r.pid).iter().map(|p| p.pid).collect()).unwrap_or_default();
             out.push((it, pids));
@@ -804,6 +808,7 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
             token: None,
         };
         let why = |i: &Resource| i.blockers.iter().map(fact_en).collect::<Vec<_>>().join("; ");
+        let mut op: Option<String> = None;
         r.reason = match old {
             _ if !seen.insert(id.clone()) => Some("listed twice".into()),
             _ if scan.shared_id(&id) => Some("more than one thing in the last scan has this id: scan again".into()),
@@ -829,7 +834,16 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
                     r.token = Some(token_of(&n));
                     None
                 }
-                Some(n) => match stop_one(cfg, &n) {
+                // On record, synced, before it is stopped: a stop cut off part way still
+                // shows what was being done. Not written, not stopped.
+                Some(n) => match log_intent(&state, &n, via).and_then(|line| {
+                    op = Some(line);
+                    stop_one(cfg, &n)
+                }) {
+                    Err(e) if op.is_none() => {
+                        eprintln!("sparekit: {e}");
+                        Some("the log couldn't be written, so nothing was stopped".into())
+                    }
                     Ok(m) => {
                         r.outcome = "stopped".into();
                         if let Some(m) = m {
@@ -846,7 +860,7 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
         };
         if !dry_run {
             let entry = json!({
-                "time": iso(now_secs()), "via": via, "id": r.id, "outcome": r.outcome, "reason": r.reason,
+                "op": op, "time": iso(now_secs()), "via": via, "id": r.id, "outcome": r.outcome, "reason": r.reason,
                 "kind": old.map(|i| &i.kind), "key": old.map(|i| &i.key), "name": r.name, "mem_bytes": r.mem_bytes,
                 "swap_bytes": r.swap_bytes,
             });
@@ -857,6 +871,17 @@ fn stop_run(cfg: &Config, ids: &[(String, Option<String>)], dry_run: bool, via: 
         out.push(r);
     }
     Ok(out)
+}
+
+/// The line that says a stop is about to be made, and the id that ties it to its result.
+fn log_intent(state: &State, it: &Resource, via: &str) -> Result<String, String> {
+    let op = crate::remove::new_op(&it.id);
+    let entry = json!({
+        "op": op, "time": iso(now_secs()), "via": via, "id": it.id, "outcome": "stopping",
+        "kind": it.kind, "key": it.key, "name": it.name, "fingerprint": it.fingerprint,
+    });
+    state.append_log(&entry)?;
+    Ok(op)
 }
 
 /// Stop one, and say what it held in RAM right before: what stopping it gave back. None

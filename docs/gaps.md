@@ -12,44 +12,34 @@ follows; when the page is empty it goes. The order the lines are closed in is
 - **Checks are not one thing yet.** What applies to every resource sits in the core
   (`ENGINE_ASKS`, `ENGINE_ANSWERS`) with the measurement; checks several kinds share,
   such as recent use, are written in each provider; a kind lists question ids, not checks.
-- **A check not answered counts as looked at.** The evidence set starts each question as
-  `read` (`evidence.rs`, `of_item`), and `off` counts as clear (`Check::clear`).
 - **Holders find holdings themselves.** A session's holdings are written in the processes
   provider (`procs.rs`), for Claude Code alone; the worktrees provider tells a Claude Code
   worktree by `.claude/worktrees` (`discover.rs`), and the worktree kind asks Claude's
   records as questions of its own.
-- **Claude Code's records are read only from `~/.claude/sessions`**: `CLAUDE_CONFIG_DIR`
-  isn't followed, and no folder is taken as no Claude Code.
 - **Agents with no records have no holder**: their names are in `holders.rs` as programs.
 - **"Can't be done here"** (`not_here`, `no_trash`) is kept as `missing`, not `review`;
   "frees too little" and "another disk" already give `review`.
-- **Two value holdings give `review`, not `protected`**: a finished package in a build
-  folder (`release_files`) and a file no build makes (`build_local_files`). Both keep the
-  resource.
 - **There is no list of retired kind ids.**
-- **A policy's cap counts a resource of unknown size as nothing**; by the model it is left.
-- **A partial read of a process's open files on Linux counts as read.** `open_files` in
-  `procfs.rs` skips a process's `fd` folder that can't be listed, and the process stays in
-  the list with only its working folder: a file it holds open there is not seen.
 - **The platform doesn't answer per method.** It has `can_change` (every action or none)
   and `ONLY_KINDS` (a whole kind), and whether there is a trash folder; it doesn't say
   whether it can stop a process or bring something back.
 - **No test holds the documentation form**, and the modules' comments don't follow it yet.
-- **There is no switch per kind**: only `skip`, for whole parts of the scan; a policy run
-  turns `caches` and `ai` on whatever `skip` says.
+- **There is no switch per kind**: only `skip`, for whole parts of the scan.
 - **`worktree-builds` is a provider of its own**, though its source is the worktrees
   provider's: git.
 - **Names that clash with the model:** "blockers" and "facts" for holdings; the report's
   `holders` field, which lists every process in a folder; `memory::Holder` for a program's
   share of memory; `held` for sparekit's own trash; `model::Check` for an entry of the
   evidence set.
-- **A stop writes one line to the log, after**, not one before and one after.
 - **A process under a session that started within three minutes of it counts as its own**
   (`WITH_IT` in `procs.rs`): by the model only one told positively is `Own`, and any other
   is `Unknown`.
 - **A stop's approval names the session only** (`token_of`: its id, key, fingerprint and
   method), and the stop gathers the processes under it again.
-- **The kinds a policy may name include `agent-temp`** (`policy::KINDS`).
+- **Who started a booted simulator isn't asked**: `simctl` doesn't say, so the question
+  stays not looked at and no simulator is offered to stop (stage 1 made the unasked
+  question hold). Offering them again needs a way to tell, or the owner's word to take the
+  question off the kind.
 
 ## In the interfaces
 
@@ -88,11 +78,11 @@ today. Each is a test in `crates/sparekit-core/tests/cases.rs`, ignored until it
 | A kind is off, inside a resource of another kind | no: there is no switch per kind yet |
 | A holder's records can't be read, or changed format | yes for Claude Code and the Claude app |
 | A folder and one inside it chosen together, or two resources sharing data | yes for a folder and one inside it: what is inside an offered resource isn't offered apart; two resources sharing data not checked |
-| A removal cut off part way | yes for removal; a stop has no first line |
+| A removal cut off part way | yes: a removal and a stop each write their first line, synced, before they act |
 | The first action reached what the person needed | no: there is no goal yet ([design.md](design.md)) |
 | A file is open in a resource | yes on macOS and Linux |
-| Something needed can't be read on this system | in part: when nothing can be read; a folder in a build folder that can't be read is told as a repo inside it (review), not unknown |
-| A process's working folder is read but its open files can't be | no on Linux: the open files are skipped without a word (`procfs.rs`) |
+| Something needed can't be read on this system | yes: a folder in a build folder that can't be read is unknown (`build_unread_unknown`) |
+| A process's working folder is read but its open files can't be | yes: on Linux one of the user's processes read in part, and on macOS an `lsof` that couldn't read a process, leave the "open in it" check unknown for every resource |
 | A worktree holds a build folder of a kind that is off | no: there is no switch per kind yet |
 | The system can't carry out the kind's method | in part: `no_trash`, `not_here` give missing |
 | A process under a session whose role can't be told | no: the three-minute rule |

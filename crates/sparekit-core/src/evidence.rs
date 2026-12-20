@@ -58,8 +58,9 @@ pub fn of(ctx: &Ctx, w: &Worktree, holds: &[Hold], quiet_days: u64, looked_at_fi
         check(
             "sessions",
             "",
+            // No place for the records in the settings: none on this machine.
             if cfg.claude_sessions_dir.is_none() {
-                "off"
+                "absent"
             } else if h.unread.iter().any(|f| f.code == "unread_sessions") {
                 "unread"
             } else {
@@ -72,8 +73,8 @@ pub fn of(ctx: &Ctx, w: &Worktree, holds: &[Hold], quiet_days: u64, looked_at_fi
             match h.desktop.state.as_str() {
                 _ if has("wt_session_unread") => "unread",
                 "read" => "read",
-                "absent" => "absent",
-                "off" | "" => "off",
+                // No place for the records in the settings: none on this machine.
+                "absent" | "off" | "" => "absent",
                 _ => "unread",
             },
         ),
@@ -81,15 +82,15 @@ pub fn of(ctx: &Ctx, w: &Worktree, holds: &[Hold], quiet_days: u64, looked_at_fi
     for c in &h.chats {
         let state = match c.state.as_str() {
             "read" => "read",
-            "absent" => "absent",
-            "off" | "" => "off",
+            "absent" | "off" | "" => "absent",
             _ => "unread",
         };
         out.push(check("chat", &c.name, state));
     }
     out.push(check("claims", "", if ctx.claims.unread.is_empty() { "read" } else { "unread" }));
     out.push(check("keep", "", "read"));
-    out.push(check("recent", "", if cfg.recent_days == 0 { "off" } else { "read" }));
+    // A limit of no days is an answer: nothing is recent by it.
+    out.push(check("recent", "", "read"));
     out.push(check("git", "", "read"));
     let files_unread = ["wt_ignored_unlisted", "wt_build_unreadable", "tree_release_unknown"].iter().any(|c| has(c));
     out.push(check("files", "", if files_unread { "unread" } else if looked_at_files { "read" } else { "skipped" }));
@@ -217,7 +218,17 @@ pub fn of_item(cfg: &crate::config::Config, it: &crate::model::Resource, open: &
     let Some(kind) = crate::provider::kind(&it.kind) else {
         return vec![Check { q: "action".into(), state: "unread".into(), ..Default::default() }];
     };
-    let mut out: Vec<Check> = kind.questions().into_iter().map(|q| Check { q: q.into(), state: "read".into(), ..Default::default() }).collect();
+    // The engine's own questions it answers below; the provider's are unknown until it says
+    // it looked into them.
+    let engine: Vec<&str> = kind.action.engine_asks().iter().copied().filter(|q| *q != "use" || it.path.is_some()).collect();
+    let mut out: Vec<Check> = kind
+        .questions()
+        .into_iter()
+        .map(|q| {
+            let looked = engine.contains(&q) || it.looked.iter().any(|l| l == q);
+            Check { q: q.into(), state: if looked { "read" } else { "unread" }.into(), ..Default::default() }
+        })
+        .collect();
     for c in out.iter_mut() {
         match c.q.as_str() {
             // The engine looks in the folder; without one, only the provider can answer.
@@ -225,7 +236,7 @@ pub fn of_item(cfg: &crate::config::Config, it: &crate::model::Resource, open: &
                 c.state = if !cfg.check_processes { "off" } else if open.is_err() { "unread" } else { "read" }.into();
             }
             "use" if !kind.asks.contains(&"use") => c.state = "unread".into(),
-            "worth" if !cfg.measure_size => c.state = "off".into(),
+            "worth" if !cfg.measure_size && !it.looked.iter().any(|l| l == "worth") => c.state = "off".into(),
             _ => {}
         }
     }
@@ -239,11 +250,16 @@ pub fn of_item(cfg: &crate::config::Config, it: &crate::model::Resource, open: &
             }
         };
         let c = &mut out[i];
-        if crate::outcome::missing(&f.code) {
-            c.state = "unread".into();
-        }
+        // Something found is an answer, unless what it says is that it couldn't look.
+        c.state = if crate::outcome::missing(&f.code) { "unread" } else if c.state == "unread" && !engine.contains(&c.q.as_str()) { "read" } else { c.state.as_str() }.into();
         if !c.found.contains(f) {
             c.found.push(f.clone());
+        }
+    }
+    // A question not looked into because something else already keeps it.
+    if out.iter().any(|c| !c.found.is_empty()) {
+        for c in out.iter_mut().filter(|c| c.state == "unread" && c.found.is_empty() && !engine.contains(&c.q.as_str())) {
+            c.state = "skipped".into();
         }
     }
     out.sort_by_key(|c| ITEM_QUESTIONS.iter().position(|q| *q == c.q).unwrap_or(ITEM_QUESTIONS.len()));
@@ -328,10 +344,37 @@ mod tests {
         }
     }
 
+    /// A question its provider declared and didn't look into holds: the resource is unknown.
+    #[test]
+    fn a_check_that_was_not_answered_is_unknown() {
+        let cfg = crate::config::Config::isolated("/nonexistent".into());
+        let mut it = trash_item("build-dir", Some("/nowhere/target"));
+        it.looked_at(&["recent"]);
+        judge_item(&cfg, &mut it, &Ok(vec![]));
+        assert!(!it.removable);
+        let work = it.evidence.iter().find(|c| c.q == "work").unwrap();
+        assert_eq!(work.state, "unread");
+        assert_eq!(crate::outcome::of_item(&it), "missing", "{:?}", it.blockers);
+    }
+
+    /// A check the settings turn off wasn't looked at either.
+    #[test]
+    fn a_check_turned_off_is_unknown() {
+        let mut cfg = crate::config::Config::isolated("/nonexistent".into());
+        cfg.check_processes = false;
+        let mut it = trash_item("build-dir", Some("/nowhere/target"));
+        it.looked_at(&["recent", "work"]);
+        judge_item(&cfg, &mut it, &Ok(vec![]));
+        assert!(!it.removable);
+        assert!(it.blockers.iter().any(|b| b.code == "evidence_unread" && b.args["q"] == "use"), "{:?}", it.blockers);
+        assert_eq!(crate::outcome::of_item(&it), "missing", "{:?}", it.blockers);
+    }
+
     #[test]
     fn an_item_answers_every_question_its_kind_declares() {
         let cfg = crate::config::Config::isolated("/nonexistent".into());
         let mut it = trash_item("build-dir", Some("/nowhere/target"));
+        it.looked_at(&["recent", "work"]);
         judge_item(&cfg, &mut it, &Ok(vec![]));
         let qs: Vec<&str> = it.evidence.iter().map(|c| c.q.as_str()).collect();
         assert_eq!(qs, ["use", "recent", "work", "keep", "claims", "worth"]);
@@ -374,8 +417,8 @@ mod tests {
     #[test]
     fn only_a_set_read_in_full_and_empty_allows() {
         let c = |state: &str, found: Vec<Fact>| Check { q: "x".into(), who: String::new(), state: state.into(), found };
-        assert!(allows(&[c("read", vec![]), c("absent", vec![]), c("off", vec![])]));
-        for bad in ["unread", "skipped", "", "something else"] {
+        assert!(allows(&[c("read", vec![]), c("absent", vec![])]));
+        for bad in ["unread", "off", "skipped", "", "something else"] {
             assert!(!allows(&[c("read", vec![]), c(bad, vec![])]), "{bad}");
         }
         assert!(!allows(&[c("read", vec![Fact::new("tree_dirty", &[])])]));
