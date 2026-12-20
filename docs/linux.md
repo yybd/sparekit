@@ -1,207 +1,236 @@
-# What Linux needs
+# Linux
 
-The plan and its order are in [systems.md](systems.md). This is Linux's table: each
-question `platform` asks, and its answer.
+What is the same on every system, and the order a system is opened in, are in
+[systems.md](systems.md). This page is how Linux answers.
 
-**On Linux sparekit does what it does on macOS**: it scans, removes, stops and brings
-back every kind (the owner's word, 2026-12-19; `platform::ONLY_KINDS` is empty). What a
-system hasn't opened yet would be shown with the reason `not_here`, and stay. Not on Linux:
-the desktop app and its page, and what only macOS has (Xcode, simulators).
-`platform/procfs.rs` reads `/proc` and has tests on a made-up
-`/proc`; `platform/linux.rs` answers the rest. *seen* was looked at on a real machine or in
-a container; *check* is an assumption.
+**On Linux sparekit does what it does on macOS**: it scans, removes, stops and brings back
+every kind (the owner's word, 2026-12-19; `platform::ONLY_KINDS` is empty), from the
+command line, through an agent, by a policy and in the app. Not on Linux: what only macOS
+has (Xcode, simulators, iPhone backups, the Claude app).
 
-Shared with macOS in `platform/unix.rs`: a file's numbers (`meta`), `symlink`, `private`,
-`only_mine`, `path_of`, `pid_alive`, `uid`, `ADMIN`, `ask_to_end`, `one_form`, `inside`.
+`platform/procfs.rs` reads a folder shaped like `/proc`, and has tests on a made-up one;
+`platform/linux.rs` points it at the real one and answers the rest. Shared with macOS in
+`platform/unix.rs`: `meta`, `symlink`, `private`, `only_mine`, `path_of`, `pid_alive`,
+`uid`, `ADMIN`, `ask_to_end` (`SIGTERM`), `one_form`, `inside`.
 
-## What was tried, and what it showed
+## Who works inside a folder
 
-In a Debian 12 arm64 container (Rust's official image), as a plain user:
+This answer decides safety: on it rest the general holder's "a file open in it" and the
+general check "a process runs from it". It is read from `/proc` directly: `lsof` is not
+installed by default (*seen*).
 
-- The core, the CLI and the MCP server compile, and the whole suite passes (235 tests).
-  Two tests are Xcode's and run on macOS only.
-- A scan of two made-up repos and a pip cache: the three sizes are, to the byte, what
-  `du --block-size=1` says; the repo a process stood in was kept for that process; and
-  with no trash in the container, nothing was offered (`no_trash`). `remove` refused.
-- A container has no `/etc/machine-id` unless it is given one, and then nothing may be
-  removed on a scan's word: sparekit can't tell which computer the scan is of. That is the
-  rule working, and the tests need a machine id to run.
-
-Two things only Linux showed:
-
-- **The kernel names a program by the file its links lead to.** A program installed as a
-  link (`bin/claude` to a folder of versions) came out as the version's file, and wasn't
-  known as an agent. Now the path it was started by counts, when that is a whole path to
-  the same file. One started by a bare name found on `PATH` still comes out as the file
-  the link leads to: such a session is shown and not offered.
-- **What a removal frees** was unknown for every file. Now a file's allocated bytes count
-  on file systems where files never share blocks; on btrfs, XFS, ZFS and bcachefs it stays
-  unknown until shared blocks are asked about.
-
-On a real machine (a Raspberry Pi 5 file server, Debian 12 arm64, ext4, as root), with the
-program built in that container:
-
-- A scan read all 267 processes `ps` lists, every user's, and the memory and swap numbers
-  `free` gives, in a tenth of a second. The machine holds no code, so it found nothing.
-- Two made-up repos and a pip cache in a folder of their own: the sizes are `du`'s to the
-  byte, and the repo a process stood in was kept for that process.
-- A server has no trash, so nothing was offered there. Since then such a machine has a
-  holding folder ([design.md](design.md#a-machine-with-no-trash)), tried in the
-  tests on both systems and not yet on that machine.
-- Three processes in Docker containers stand, as the host reads them, in `/config`, `/`
-  and `/app`: paths of the container's own view (*seen*).
-
-Removal, on the same machine, of made-up repos in a folder of their own. A removal from
-the command line needs a person at a terminal, so it ran as a server would: by a policy.
-
-- Of three old repos, the policy removed the build folder of the one nobody stood in. The
-  one a process stood in stayed, and so did the one a Docker container stood in through
-  a mount.
-- The folder went to the holding folder, readable by its owner only; git saw the repo as
-  before; `restore` put it back, to the byte.
-- Removed again and made to look 31 days old: a scan left it, and the next policy run
-  deleted it, wrote that in the log, and the disk got those 30 MB back.
-
-## Before anything more is removed or stopped on Linux
-
-Known to be open, beyond trying it all on a real machine:
-
-- **How busy a process is**: answered. Its processor time is read twice, half a second
-  or more apart, and `cpu` is what it did between (*seen*: a made-up busy process read
-  102%, where `ps` said 98.9%, and an idle one 0).
-- **Which programs are the system's own**: answered, in `platform::SYSTEM_PROGRAMS`
-  (`/usr/lib`, `/usr/libexec`, `/usr/sbin`, `/snap` and the like; not `/usr/bin`,
-  `/usr/local` or `/opt`, where `node` and `python` live). A process in a container is
-  never offered. *seen*: a scan as root of a server with 220 processes of its own and 47
-  in containers offered none.
-- **The desktop's trash**: a thing moved into `Trash/files` gets its `.trashinfo` note,
-  and loses it when it comes back. Tried in the tests only: no desktop was at hand.
-- **Removing a worktree and stopping a process were not carried out on a real machine**:
-  both need a person at a terminal. Their dry runs were: of three made-up worktrees, the
-  merged one would go, the one with an unsaved file and the one a process stood in stay;
-  of two made-up dev servers, both stay (young, and one busy).
-- **A process in a container** names files as the container sees them. Answered: for a
-  process in another mount namespace, its `mountinfo` and this machine's say where the
-  file is here, and that path is what counts (*seen*: a container standing in a repo
+- **For each process**: `/proc/<pid>/cwd` (its working folder), `exe` (its program),
+  `fd/*` (each open file) and `maps` (each file mapped into memory). Files under `/usr/lib`,
+  `/lib`, `/dev`, `/proc`, `/sys` and `memfd:` are left out, except as a working folder. A
+  file deleted while open is no one's folder.
+- **Another user's process** can't be read without root. It is still listed by the name
+  the kernel gives it, and the scan reports that its files were not read, as `lsof` does on
+  macOS. Where `/proc` hides other users' processes (`hidepid`), they aren't even listed:
+  the scan says it saw only its own user's.
+- **A process in a container** names files as the container sees them. For a process in
+  another mount namespace, its `mountinfo` and this machine's say where the file is here
+  (`host_path`), and that path is what counts (*seen*: a container standing in a repo
   mounted into it kept that repo). A path in the container's own file system stays as it
-  was read. Not tried: a container run without root, and one in another machine's VM.
-- **`XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME`** are read: `{app}`,
-  `{caches}` and `{data}` are where they say, when that is a whole path.
-- **Yarn's cache** is found by its Linux name, `~/.cache/yarn`.
-- **Texts**: what a scan says it read names `/proc`, not `lsof`. The page's own texts
-  still say `lsof`: they are for the app, which isn't on Linux.
-- **Getting it**: a version tag builds one statically linked file for each of x86_64 and
-  arm64 and attaches them to the release (`.github/workflows/release.yml`). The arm64
-  file was built in a container and ran on the real machine, the MCP server too. No
-  version was tagged yet, so there is nothing to download.
-- **CI** runs the suite on Linux x86_64, Linux arm64 and macOS on every push
-  (`.github/workflows/ci.yml`). Written, and not yet run: nothing was pushed.
+  was read (*seen*: `/config`, `/`, `/app`). Not tried: a container run without root, and
+  one in another machine's VM.
+- **If not one process's working folder can be read**, `open_files` fails, and every
+  resource with a place on the disk has an unknown holding.
 
-## The one that decides safety: who works inside a folder
+## Processes
 
-`/proc/<pid>/cwd` is a link to each process's working folder, and `/proc/<pid>/fd/` holds a
-link for each open file (*seen*). They are read directly: `lsof` is not installed by
-default (*seen*).
-
-- A process of another user can't be read without root. It is counted, and reported as
-  not read, as `lsof` does on macOS. On a machine where `/proc` hides other users'
-  processes (`hidepid`), they aren't even counted: the scan says it saw only its own user's.
-- A process inside a container shows a path in the container's own view: `procfs` turns
-  it into this machine's by the two `mountinfo` files (`host_path`).
-- The rule stays: if `/proc` can't be read, nothing is removable.
+- **The list** is every numbered folder in `/proc`: `stat` (parent, start, processor time,
+  terminal, state), `status` (user), `exe` (the program's path), `cmdline`. If `/proc` can't
+  be read, or lists no processes, `processes` fails.
+- **A process's key** is its pid and its start: the system's boot time (`btime` in
+  `/proc/stat`) and its start in ticks. No other process ever has both.
+- **The program's name.** The kernel names a program by the file its links lead to: a
+  program installed as a link (`bin/claude` to a folder of versions) comes out as the
+  version's file, and a holder that tells its processes by their program wouldn't know it.
+  So the path it was started by counts, when that is a whole path to the same file. One
+  started by a bare name found on `PATH` still comes out as the file the link leads to:
+  such a session is shown and not offered.
+- **How busy it is**: its processor time is read twice, half a second or more apart, and
+  `cpu` is what it did between, so a process that idled for days and works now is busy
+  (*seen*: a busy process read 102% where `ps` said 98.9%, an idle one 0).
+- **The system's own programs** (`SYSTEM_PROGRAMS`): under `/usr/lib`, `/usr/lib64`,
+  `/usr/libexec`, `/usr/sbin`, `/sbin`, `/lib`, `/lib64`, `/usr/share`, `/snap`, `/var/lib`.
+  Not `/usr/bin`, `/usr/local` or `/opt`: `node` and `python` live there. One of these,
+  left with no parent, isn't something a developer forgot.
+- **Where apps are installed** (`APP_FOLDERS`): `/opt`, `/snap`, `/usr/share`, `/usr/lib`.
+  An app standing in its own folder isn't working on a project.
+- **A process in a container is never offered** (`contained`): its files and its parents
+  are another system's. *seen*: a scan as root of a server with 220 processes of its own and
+  47 in containers offered none.
+- **A service of the system**: a process whose `/proc/<pid>/cgroup` names a `.service`
+  unit is kept running by systemd. If no process is in one, `services` fails and no one can
+  say (*check* user units).
+- **Asking a process to end** is `SIGTERM`, as on macOS.
 
 ## The answers
 
-| Question | macOS today | Linux |
+| Question | Linux | macOS, for comparison |
 |---|---|---|
-| `processes` | `ps` | `/proc/<pid>/stat` (parent, start, CPU time, terminal), `status` (user), `exe` (the program's path), `cmdline` |
-| `open_files` | `lsof` | `/proc/<pid>/cwd`, `/proc/<pid>/fd/*` |
-| `sockets` | `lsof -iTCP` | `/proc/net/tcp` and `tcp6` give the socket's inode; the process is the one with `socket:[inode]` among its `fd` links |
-| `services` | `launchctl list` | a process whose `/proc/<pid>/cgroup` names a `.service` unit is kept running by systemd (*check* user units) |
-| `memory(pid)` | `proc_pid_rusage` for the resident size; what `top` says is compressed | `Rss` and `Swap` of `/proc/<pid>/smaps_rollup` (*seen*); `VmRSS` and `VmSwap` of `status` when it can't be read |
-| `memory_now` | `host_statistics64` | `/proc/meminfo`: total `MemTotal`; free `MemFree`; cached `Cached + Buffers + SReclaimable − Shmem`; used the rest; swap `SwapTotal − SwapFree`; compressed `Zswap`, 0 without it. Pressure from `/proc/pressure/memory` (*seen*), with thresholds to be decided, or left empty |
-| `memory_of_all` | `ps` resident size and `top -l 1 -stats pid,cmprs` (compressed and swapped together, size before compression), every user's processes | `memory(pid)` of every pid in `/proc`: RAM and swap; nothing per process for zswap |
-| `disk_bytes` | `statfs` | `statvfs`: `f_bavail × f_frsize`, `f_blocks × f_frsize` |
-| `list_in_full` | `getattrlistbulk` | none: one file at a time (answered) |
-| `private_bytes` | APFS private size | the file's allocated bytes where files never share blocks (ext4, overlayfs, tmpfs); none on btrfs, XFS, ZFS and bcachefs, where `FIEMAP` marks shared extents (*check*) |
-| `computer` | `gethostuuid` | `/etc/machine-id`, 32 hex digits (*seen*) |
-| `os_version` | `sw_vers` | `VERSION_ID` of `/etc/os-release` |
-| `state_dir` | `~/Library/Application Support/sparekit` | `$XDG_STATE_HOME/sparekit`, else `~/.local/state/sparekit` |
-| `plist` | `plutil` | not asked: no Xcode |
-| `local_snapshots` | `tmutil` | 0. btrfs and Timeshift snapshots hold space the same way: later |
-| `alert` | `osascript` | `zenity`, when there is a screen and it is installed; otherwise it refuses, and a person answers in the terminal |
-| `show` | `open` | `xdg-open` |
+| `processes` | `/proc/<pid>/stat`, `status`, `exe`, `cmdline`, read twice for `cpu` | `ps` |
+| `open_files` | `/proc/<pid>/cwd`, `exe`, `fd/*`, `maps` | `lsof` |
+| `sockets` | `/proc/net/tcp` and `tcp6` give each socket's inode; the process is the one with `socket:[inode]` among its `fd` links | `lsof -iTCP` |
+| `services` | `/proc/<pid>/cgroup` names a `.service` unit | `launchctl list` |
+| `memory(pid)` | `Rss` and `Swap` of `/proc/<pid>/smaps_rollup` (*seen*); `VmRSS` and `VmSwap` of `status` when it can't be read | `proc_pid_rusage` |
+| `memory_now` | `/proc/meminfo`: total `MemTotal`; free `MemFree`; cached `Cached + Buffers + SReclaimable − Shmem`; used the rest; compressed `Zswap`, 0 without it; swap `SwapTotal − SwapFree`. Pressure is left empty | `host_statistics64` |
+| `memory_of_all` | `memory(pid)` of every pid: what each takes in RAM and in swap; nothing per process for zswap | `ps` and `top` |
+| `disk_bytes` | `statvfs`: `f_bavail × f_frsize`, `f_blocks × f_frsize` | `statfs` |
+| `list_in_full` | none: one file at a time | `getattrlistbulk` |
+| `private_bytes` | the file's allocated bytes where files never share blocks (ext4, overlayfs, tmpfs); none on btrfs, XFS, ZFS and bcachefs, by `statfs`'s `f_type`, so what a removal frees stays unknown there until shared extents are asked about (`FIEMAP`, *check*) | APFS private size |
+| `computer` | `/etc/machine-id`, 32 hex digits (*seen*) | `gethostuuid` |
+| `os_version` | `VERSION_ID` of `/etc/os-release` | `sw_vers` |
+| `state_dir` | `$XDG_STATE_HOME/sparekit`, else `~/.local/state/sparekit` | `~/Library/Application Support/sparekit` |
+| `temp` | `/tmp` | |
+| `alert`, `has_alert` | `/usr/bin/zenity`: [below](#asking-a-person) | `osascript` |
+| `show`, `open` | `xdg-open` | `open` |
+| `copy` | `wl-copy` under Wayland, else `xclip`, then `xsel` | |
+| `plist` | none: no Xcode | `plutil` |
+| `local_snapshots` | 0. btrfs and Timeshift snapshots keep deleted files' space as Time Machine's do: not counted yet | `tmutil` |
+
+**No machine id, no removal.** A container has no `/etc/machine-id` unless it is given one,
+and then nothing may be removed on a scan's word: sparekit can't tell which computer the
+scan is of. The tests need a machine id to run.
 
 ## Places
 
-| Today | On Linux |
+`{app}`, `{caches}` and `{data}` are where `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and
+`XDG_DATA_HOME` say, when that is a whole path; else `~/.config`, `~/.cache` and
+`~/.local/share`.
+
+| What | On Linux |
 |---|---|
-| `~/.Trash` | `$XDG_DATA_HOME/Trash` (else `~/.local/share/Trash`): the folder goes into `files/`, and a `.trashinfo` file in `info/` says where it came from, so the file manager can restore it too. On another volume, `<top>/.Trash-<uid>`. A machine with no desktop has no trash: the resource is kept (`no_trash`), by the existing rule |
-| `~/Library/Caches/…` per package tool | npm `~/.npm`, pip `~/.cache/pip`, uv `~/.cache/uv`, Yarn `~/.cache/yarn`, pnpm `~/.local/share/pnpm/store`; Go, Gradle and Cargo under the home folder as today (*check* each, and each tool's own "where is your cache" command) |
-| Xcode's build data, simulators, CocoaPods | none: the providers are off, and the page doesn't mention them |
-| Homebrew's cache | `~/.cache/Homebrew` where Homebrew is installed |
-| Android SDK, `~/Library/Android/sdk` | `~/Android/Sdk`; emulators in `~/.android/avd` as today |
-| VMs: Colima, Lima, Docker, OrbStack, Podman | Podman's `~/.local/share/containers`, libvirt's images, Lima. Docker's own folder belongs to root: shown only when it can be read. Shown only, as today |
-| AI models | Ollama, Hugging Face and the rest keep the same folders under the home folder (*check*) |
-| Claude Code, Codex, Cursor | `~/.claude`, `~/.codex` as today; Cursor and other desktop programs under `~/.config` (*check* each) |
-| Claude's desktop app | none on Linux |
+| The trash | `$XDG_DATA_HOME/Trash/files`, else `~/.local/share/Trash/files`: [below](#the-trash) |
+| Package tools' caches | npm `~/.npm`, pip `~/.cache/pip`, uv `~/.cache/uv`, Yarn `~/.cache/yarn` (its Linux name), pnpm `~/.local/share/pnpm/store`; Go, Gradle and Cargo under the home folder as on macOS (*check* each against the tool's own "where is your cache") |
+| Homebrew's cache | `~/.cache/Homebrew`, where Homebrew is installed |
+| Android SDK | `~/Android/Sdk`; emulators in `~/.android/avd` |
+| Virtual machines (shown only) | libvirt's `~/.local/share/libvirt/images`; as on macOS, Colima's `~/.colima`, Lima's `~/.lima` and Podman's machines under `~/.local/share/containers`. Docker's own folder is root's: to be shown only when it can be read |
+| `rustup` | the user's own, `/usr/bin/rustup`, `/usr/local/bin/rustup` |
+| AI models | Ollama, Hugging Face and the rest in the same folders under the home folder (*check*) |
+| Where people keep their work | `~/Developer`, `~/Projects`, `~/projects`, `~/code`, `~/src` |
+| Xcode, simulators, iPhone backups, CocoaPods | none |
+
+**Holders' records.** Claude Code's are in `~/.claude` and Codex's in `~/.codex`, as on
+macOS; Cursor and other desktop programs keep theirs under `~/.config` (*check* each). The
+Claude app has no Linux version, so its holder reads nothing here: absent, not unread.
+
+## The trash
+
+The desktop's trash follows the freedesktop rule: a thing moved into `Trash/files` gets a
+note in `Trash/info/<name>.trashinfo` (its path, every byte but letters, digits and `/-_.~`
+written as `%XX`, and when), so the file manager can put it back too. The note goes when
+`restore` moves the thing back. Tried in the tests; not yet in a file manager.
+
+- **A resource on another disk than the trash is kept** (`other_disk`). The volume's own
+  `<top>/.Trash-<uid>` isn't used yet.
+- **A machine with no trash folder** (a server, or a new desktop before anything was thrown
+  away) uses sparekit's holding folder:
+  [systems.md](systems.md#a-machine-with-no-trash). Nothing is written beside it.
+
+## Asking a person
+
+Asked for by the owner on 2026-12-19. Where an agent's client can't ask (no elicitation),
+and for the page outside a terminal, Linux shows a dialog of `zenity`:
+
+- **Only `/usr/bin/zenity`, never by name**, and only when it is a file of root's that nobody
+  else can write: a program of that name earlier in `PATH` would answer for the person.
+- **Only with a screen** (`WAYLAND_DISPLAY`, or `DISPLAY` when X11 is allowed), and never over
+  SSH. With none, it refuses: a person answers in a terminal, or a policy does.
+- **The button that removes is not the default** (`--default-cancel`). Return and Escape
+  answer no, and so do ten minutes with no answer (`--timeout=600`), a dialog that couldn't
+  be shown, and any option a version of zenity doesn't know: only options every version has
+  are passed.
+- **The words go in as one argument each** and are shown as written (`--no-markup`). They
+  are read as UTF-8 whatever locale sparekit was started with (`LC_ALL=C.UTF-8` when it
+  isn't UTF-8): otherwise zenity refuses any word that isn't ASCII.
+
+**X11 and Wayland.** On X11 any program of the same user can press a button in another
+program's window, so an agent that set out to answer for the person could, as one that
+fakes a terminal can. On Wayland it can't. The owner chose on 2026-12-19 to ask on X11 all
+the same, with a way to turn it off: `"dialog_on_x11": false` in the settings shows the
+dialog under Wayland only, and then zenity is started with `GDK_BACKEND=wayland` whatever
+the environment says. With it off and only an X11 screen, nothing is asked and nothing goes.
+
+KDE's `kdialog` isn't used ([why](#what-macos-has-and-linux-doesnt-yet)). On KDE with no
+`zenity`, an agent's removal refuses and the person answers in a terminal.
 
 ## The machine no one sits at
 
-A Linux server or a small board is the case `run-policy` was built for. There:
+A Linux server or a small board is the case `run-policy` was built for
+([policy.md](policy.md)). There:
 
-- no dialog and no page: the CLI and the policy only;
-- no trash: what a policy removes waits in sparekit's holding folder for `hold_days`,
-  and is then deleted. Only what is on the home folder's disk can go there: a repo on
-  another disk is kept (`other_disk`);
+- no dialog and no page: the command line and the policy only;
+- no trash: what a policy removes waits in the holding folder for `hold_days`, and is then
+  deleted. Only what is on the holding folder's disk can go there: a repo on another disk is
+  kept (`other_disk`);
 - a slow disk: a first scan may take minutes. Measure before changing anything.
 
-## Tests
+## What was tried
 
-The suite builds its cases with `touch`, `cp` and `sleep`, which Linux has. Two tests use
-APFS clones and stay macOS only. What is new: `platform/linux.rs` reads `/proc` through a
-root it is given, so its tests run on a made-up `/proc` in a temp dir, on any system.
+**In a Debian 12 arm64 container** (Rust's official image), as a plain user: the core, the
+CLI and the MCP server compile and the whole suite passes; the tests that use APFS clones
+are macOS's only. A scan of two made-up repos and a pip cache gave, to the byte, what
+`du --block-size=1` says, and kept the repo a process stood in.
+
+**On a real machine** (a Raspberry Pi 5 file server, Debian 12 arm64, ext4, as root):
+
+- A scan read all 267 processes `ps` lists, every user's, and the memory and swap numbers
+  `free` gives, in a tenth of a second.
+- Made-up repos and a pip cache in a folder of their own: the sizes are `du`'s to the byte,
+  and the repo a process stood in was kept.
+- By a policy, of three old repos the build folder of the one nobody stood in went to the
+  holding folder, readable by its owner only; the one a process stood in stayed, and so did
+  the one a Docker container stood in through a mount. Git saw the repo as before;
+  `restore` put the folder back to the byte. Removed again and made to look 31 days old, it
+  was deleted by the next policy run, logged, and the disk got its 30 MB back.
+
+**On a desktop** (Ubuntu 26.04, GNOME on Wayland), at a terminal: a worktree was removed (its
+branch and commit stayed, and it can be restored); a process working in a repo kept that
+repo's build folder; a dev server left behind by a closed terminal was kept while younger
+than the rule and stopped once older: it ended, its port was free, and the build folder it
+had kept was offered. A new Ubuntu has no trash folder until something is thrown away, so
+sparekit held what it removed itself.
 
 ## What macOS has and Linux doesn't yet
 
-From the command line and through an agent, Linux is as macOS: the same commands, rules,
-reasons, log and restore. What is missing, in the order it is being built:
+From the command line and through an agent, Linux is as macOS. What is missing:
 
-1. **The app.** The same code as on macOS: a window on the page, a tray icon, the scans
-   on a timer. The release workflow builds it and packs it as `sparekit-app_*.deb`. Tried
-   on Ubuntu 26.04 (GNOME on Wayland), installed with `apt` from that package: the window
-   and the tray icon show, the button opens the dialog of 2, a build folder was removed and
-   a rule was changed, each after its dialog. Once, after the system updated itself and
-   before it was restarted, the window was black until `WEBKIT_DISABLE_DMABUF_RENDERER=1`
-   was set; after the restart it wasn't needed. No AppImage yet: it is built in a later
-   step.
-2. **Asking under KDE.** The dialog is `zenity`
-   ([design.md](design.md#asking-on-linux)). KDE's `kdialog` was tried (22.12, on a made-up
-   screen) and can't be used: in each of its forms (`--yesno`, `--warningyesno`,
-   `--warningcontinuecancel`, `--warningyesnocancel`) Return presses the button that does
-   it, and no option changes that. Turning the buttons round doesn't help: a `kdialog` that
-   fails to start also ends with 1, the code of its other button. On KDE with no `zenity`
-   installed, an agent's removal refuses and the person answers in a terminal.
-3. **A developer's machine.** On the Ubuntu desktop of 1, at a terminal: a worktree was
-   removed (its branch and commit stayed, and it can be restored), a process working in a
-   repo kept that repo's build folder, and a dev server left behind by a closed terminal
-   was found, kept while younger than the rule, and stopped once it was older: the
-   process ended, its port was free, and the build folder it had kept was offered. Not
-   seen yet: the desktop's trash in its file manager (a new Ubuntu has no trash folder until something
-   is thrown away, so sparekit held what it removed itself), where Claude Code, Codex and
-   Cursor keep their data on Linux, tools' versions and AI models.
-4. **A package manager's own list.** `install.sh` and a `.deb` are on each release; no
-   apt repository, Homebrew formula or update by itself yet.
+1. **The app, beyond a `.deb`.** The same code as on macOS: a window on the page, a tray
+   icon, scans on a timer, packed as `sparekit-app_*.deb`. Tried on the Ubuntu desktop above,
+   installed with `apt`: the window and the tray icon show, the button opens the dialog, a
+   build folder was removed and a rule changed, each after its dialog. Once, after the
+   system updated itself and before it was restarted, the window was black until
+   `WEBKIT_DISABLE_DMABUF_RENDERER=1` was set; after the restart it wasn't needed. No
+   AppImage yet.
+2. **Asking under KDE.** KDE's `kdialog` was tried (22.12, on a made-up screen) and can't be
+   used: in each of its forms (`--yesno`, `--warningyesno`, `--warningcontinuecancel`,
+   `--warningyesnocancel`) Return presses the button that does it, and no option changes
+   that. Turning the buttons round doesn't help: a `kdialog` that fails to start also ends
+   with 1, the code of its other button.
+3. **Not seen yet on a real machine**: the desktop's trash in its file manager; where Claude
+   Code, Codex and Cursor keep their data on Linux; tools' versions and AI models.
+4. **A package manager's own list.** `install.sh` in the repo, and the programs and a `.deb`
+   on each release; no apt repository, Homebrew formula or update by itself yet.
 
-## What it is built and tried on
+## Getting it
 
-The dialog, the app and the reason `kdialog` isn't used are checked on a screen in a
-container by [checks/linux](../checks/linux/README.md), from the packages a release
-carries. They are run by hand before a version.
+A version tag builds one statically linked file (musl) for each of x86_64 and arm64, a
+`.deb` of the CLI and the MCP server, and the app's `.deb`, and attaches them to the release
+(`.github/workflows/release.yml`). The arm64 file built in a container ran on the real
+machine, the MCP server too. *check* 32-bit ARM, if a board runs it: file sizes and times
+are 64-bit in the code, the system's own types are not.
 
-1. A Linux container on the developer's Mac, for every change: compile and the whole suite.
-2. A real machine, for what a container can't show: other users' processes, a real disk,
-   systemd, a desktop's trash.
+## Checks
 
-Both 64-bit ARM and x86-64 are built. *check* 32-bit ARM, if a board runs it: file sizes
-and times are 64-bit in the code, the system's own types are not.
+- **Every change**: compile and the whole suite in a Linux container on the developer's Mac.
+  CI does the same on every push ([systems.md](systems.md#checks)).
+- **What a container can't show**: other users' processes, a real disk, systemd, a
+  desktop's trash, on a real machine.
+- **Before a version, by hand**: [checks/linux](../checks/linux/README.md) installs a
+  release's packages on a screen in a container and presses keys as a person would. It
+  checks the dialog (Return and Escape keep, only the button removes; no screen, or
+  `"dialog_on_x11": false` on X11, asks nothing and removes nothing), the app, and that
+  `kdialog` still can't be used. If that last check fails, `kdialog` has changed and the
+  choice is to be made again.

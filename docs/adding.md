@@ -1,135 +1,216 @@
-# Adding a resource provider or a resource holder
+# Adding a kind, a provider, a check or a holder
 
-Step by step, with a whole example of each. What the parts are and how they fit is in
-[architecture.md](architecture.md); every field is in [providers.md](providers.md); the
-safety rules are in [design.md](design.md#safety-rules--every-module-keeps-them).
+*English · [עברית](he/adding.md)*
+
+Step by step, with a whole example of each. What each part is, is in [model.md](model.md);
+how they fit, in [architecture.md](architecture.md); every field, in
+[providers.md](providers.md); the safety rules, in
+[design.md](design.md#safety-rules--every-module-keeps-them).
 
 ## Which one you need
 
-| You want sparekit to… | Add a |
+| You want sparekit to… | Add |
 |---|---|
-| find something new that takes disk or memory: a cache, a model folder, a kind of VM | **resource provider** |
-| know that a program uses resources: a new coding agent, an IDE, a tool of yours | **resource holder** |
-| keep a folder while your own tool works in it, with no code in sparekit | **claim**: a file, see [providers.md](providers.md#a-claim) |
+| find a new family of resources from a source a provider already asks (a folder under `~/.gradle`, another of Xcode's folders) | **a kind** in that provider |
+| find resources that only a new source says exist (a tool's own list, a command no provider runs) | **a provider**, with its kinds |
+| check something on resources of more than one kind | **a general check** |
+| read the records of an agent, an app or a tool that says what it uses | **a holder** |
+| keep a folder while your own tool works in it, with no code in sparekit | **a claim**: a file, see [providers.md](providers.md#a-claim) |
 
-A **resource provider** finds resources and says what to check about each. A **resource
-holder** says who uses them. Neither decides: the core decides whether a resource may go,
-and only the core removes it.
+None of them decides or removes: the core does. Each of them can only make sparekit keep
+more, except moving a kind from `show` to removing, which needs the owner's word.
 
-## A resource provider
+## A kind in an existing provider
+
+The example: the Gradle daemon's folders, `~/.gradle/daemon/<version>`, one for each Gradle
+version that ran a daemon. They sit beside the Gradle distributions the caches provider
+already finds, so this is a new kind there, not a new provider.
+
+### 1. The declaration
+
+In the provider's `kinds` (`caches.rs`):
+
+```rust
+Kind {
+    id: "gradle-daemon",
+    name: "Gradle daemon folder",
+
+    // A new kind starts as show: listed, never offered.
+    action: Action::Show,
+
+    // General checks: chosen here, run by the core.
+    general: &[
+        Check::Recent { days: Rule::ToolDays, paths: &["."] },
+        Check::ProcessInside,
+    ],
+
+    // Its own check: is this version still asked for by a project's Gradle wrapper?
+    // The provider runs it, and answers it with facts it declares.
+    own: &["needed"],
+
+    loses: "gradle_daemon",          // the daemon's logs and registry for this version
+    comes_back: "cb_gradle_daemon",  // the next build with this version makes it again
+}
+```
+
+Not in it, because it always applies: the general holder (a file open in it, "always
+keep", a claim) and every holder whose records name the folder.
+
+### 2. The provider's code
+
+- **`discover`**: one resource for each folder under `daemon/`, keyed by its path, named
+  by its version, with a source for the folder it read.
+- **The own check**: whether a project's wrapper asks for that version. Each fact that
+  answers it goes in `answers` under `needed` (`version_used`, `version_unclear`), with its
+  English in `words`. "Couldn't tell" is a fact too: it holds, as unknown.
+- **`find`**: the same folder as it is now, for the look again; None when it is gone.
+
+The folder comes from `Config`, so the provider's tests point it at a temp dir.
+
+### 3. Words in ten languages
+
+In each `crates/sparekit-core/src/lang/*.json` (ar, de, en, es, fr, he, ja, pt, ru, zh):
+`kind_gradle-daemon` (one), `kinds_gradle-daemon` (the group), `f_` and the code of every
+fact it adds (`f_gradle_daemon`, `f_cb_gradle_daemon`, those of its own check), and `s_`
+for a new source. The tests in `contract.rs` name every one missing, in every language.
+
+### 4. Tests
+
+- In the provider, in a temp dir: what it finds, and what its own check holds.
+- In `tests/providers.rs`, the made-up machine every provider runs on together: put a
+  daemon folder there, and add `gradle-daemon` to the kinds that must be found.
+
+## A provider for a new source
+
+The example: conda's environments. Only conda's own list says where they are, and no
+provider reads it, so this is a new provider. Each environment is a folder; its action
+will be `trash`.
 
 ### 1. The file
 
-One file in `crates/sparekit-core/src/`, here `pip_cache.rs`, with the provider and what it
-finds. This one finds pip's download cache:
+`crates/sparekit-core/src/conda.rs`:
 
 ```rust
-//! pip's download cache: wheels and source archives pip fetched. pip downloads again what
-//! it needs, so nothing is lost; it takes the next install longer.
+//! Conda's environments: each a folder conda made, listed in `~/.conda/environments.txt`.
+//! It removes nothing and decides nothing.
 
 use crate::model::{Fact, Method, Resource, Source};
-use crate::provider::{trash, Found, Look, Provider};
+use crate::provider::{Action, Check, Found, Kind, Look, Provider, Rule};
 use crate::util::id_for;
+use std::path::Path;
 
-pub const KIND: &str = "pip-cache";
-
-/// For each question its kind asks, every fact that may answer it.
-pub const ANSWERS: &[(&str, &[&str])] = &[("recent", &["recent", "age_unknown"])];
-
-/// Its facts in English. `{name}` is the fact's value of that name.
-pub const WORDS: &[(&str, &str)] = &[("pip_downloads", "packages pip downloaded; it fetches them again when needed")];
+pub const KIND: &str = "conda-env";
 
 pub const PROVIDER: Provider = Provider {
-    id: "pip-cache",
-    // Starts as show: moving it to trash is a change of its own, with the owner's word.
-    kinds: &[crate::provider::show(KIND, "pip cache")],
-    words: WORDS,
-    answers: ANSWERS,
+    id: "conda",
+    kinds: &[Kind {
+        id: KIND,
+        name: "conda environment",
+        action: Action::Show, // the owner moves it to Trash
+        general: &[
+            Check::Recent { days: Rule::ToolDays, paths: &["conda-meta"] },
+            Check::ProcessInside,
+        ],
+        own: &["needed"],
+        loses: "conda_env",
+        comes_back: "cb_conda_env",
+    }],
+    // For each own check, every fact that may answer it.
+    answers: &[("needed", &["conda_base"])],
+    // Its facts in English. `{name}` is the fact's value of that name.
+    words: &[
+        ("conda_env", "the packages installed in this environment"),
+        ("cb_conda_env", "`conda env create` from its environment file, if you kept one (a download)"),
+        ("conda_base", "conda's base environment: conda itself runs from it"),
+    ],
     needs: &[],
     on: |cfg| cfg.caches,
     discover,
-    find: |_, old| one(old.path.as_deref()?),
+    find: |_, old| one(Path::new(&old.key)),
 };
 
 fn discover(look: &mut Look) -> Found {
-    // A real provider takes its folder from `Config`, so its tests point it at a temp dir.
-    let dir = crate::config::home().join("Library/Caches/pip");
-    let state = if dir.is_dir() { "read" } else { "not on this machine" };
-    look.sources.push(Source::new("pip-cache", KIND, "s_pipCache", &[], format!("pip's cache: {state}")));
-    one(&dir).map(|it| (it, Some(dir))).into_iter().collect()
+    let list = look.cfg.conda_list.clone();
+    let text = match std::fs::read_to_string(&list) {
+        Ok(t) => t,
+        Err(e) => {
+            // Not there: conda isn't used here. There and unreadable: said, and nothing found.
+            let state = if e.kind() == std::io::ErrorKind::NotFound { "not on this machine" } else { "couldn't be read" };
+            look.sources.push(Source::new("conda", KIND, "s_conda", &[], format!("conda's list: {state}")));
+            return vec![];
+        }
+    };
+    look.sources.push(Source::new("conda", KIND, "s_conda", &[], "conda's list: read".into()));
+    text.lines()
+        .filter_map(|l| one(Path::new(l.trim())))
+        .map(|it| { let dir = it.path.clone(); (it, dir) })
+        .collect()
 }
 
-/// The resource as it is now; None when it is gone.
-fn one(dir: &std::path::Path) -> Option<Resource> {
-    let m = std::fs::metadata(dir).ok()?;
+/// One environment as it is now; None when it is gone.
+fn one(dir: &Path) -> Option<Resource> {
+    let m = std::fs::metadata(dir.join("conda-meta")).ok()?;
     let key = dir.to_string_lossy().into_owned();
     Some(Resource {
-        id: id_for(std::path::Path::new(&format!("{KIND}:{key}"))),
+        id: id_for(Path::new(&format!("{KIND}:{key}"))),
         kind: KIND.into(),
-        name: "pip cache".into(),
+        name: dir.file_name()?.to_string_lossy().into_owned(),
         key,
         fingerprint: format!("{:?}", m.modified().ok()),
         path: Some(dir.to_path_buf()),
         method: Method::Trash,
-        facts: vec![Fact::new("pip_downloads", &[])],
+        // Its own check: a holding of type value when it is the base environment.
+        holdings: needed(dir).into_iter().collect(),
+        facts: vec![Fact::new("conda_env", &[]), Fact::new("cb_conda_env", &[])],
         ..Default::default()
     })
 }
+
+fn needed(dir: &Path) -> Option<Fact> {
+    dir.join("condabin").is_dir().then(|| Fact::new("conda_base", &[]))
+}
 ```
 
-What each part says:
-
-- **`kinds`**: every kind it may find, each with its **action**. `show` is shown and never
-  removed; `trash`, `vendor` and `stop` can be offered for removal or stopping. A kind
-  that can be removed lists the **questions** it asks (`recent`, `use`, `made_by`,
-  `needed`, `work`), beyond the four the core asks of everything.
-- **`answers`**: for each question, every fact that may answer it. A fact not listed here
-  stops a test build.
-- **`words`**: each fact in English. The page's ten languages are in `lang/*.json`.
-- **`discover`**: what it finds, each with the folder to measure, and a **source** for
-  every place it looked. **`find`**: one resource as it is now, for the look again just
-  before removal.
-- **`key`** names the resource for good (here its path), **`id`** is a hash of its kind
-  and key, and **`fingerprint`** is what must be unchanged when it is looked at again.
+What each part says is in [providers.md](providers.md#a-provider). `conda_list` is a new
+field of `Config`, so the tests point it at a temp dir.
 
 ### 2. Register it
 
-- `lib.rs`: `mod pip_cache;`
-- `provider.rs`: a line in `ALL`. Order matters only for one that `needs` another.
+- `lib.rs`: `mod conda;`
+- `provider.rs`: a line in `ALL`. Order matters only for a provider that `needs` another.
 
-### 3. The words in ten languages
+### 3. Words and tests
 
-In each `crates/sparekit-core/src/lang/*.json`: `kind_pip-cache` (one), `kinds_pip-cache`
-(the group), `f_pip_downloads` for the fact, and `s_pipCache` for the source. The test
-`contract.rs` names every one missing, in every language.
+As for a kind: `kind_conda-env`, `kinds_conda-env`, `f_conda_env`, `f_cb_conda_env`,
+`f_conda_base` and `s_conda` in the ten languages; its own tests in a temp dir; an
+environment and its list on the made-up machine in `tests/providers.rs`.
 
-### 4. Something for it to find in a test
+## A general check
 
-- Its own tests, in a temp dir: what it finds, and what keeps it.
-- A line in `tests/providers.rs`, the made-up machine every provider runs on together:
-  put something there for it to find, and add its kind to the list that must be found.
-  That test checks what every resource must carry, whoever found it.
+When a check is needed by more than one kind, it is written once, in the core. The example:
+a git repository of its own inside a folder (another project's work), which build folders
+and worktrees' build folders both check today in their own code (`nested_repo`).
 
-### 5. Run
+1. **The check**, in the core's `Check`, with its parameters: `Check::RepoInside`.
+2. **Its implementation**, once, in the core: it looks for a `.git` under the resource's
+   folder, and gives `nested_repo` when it finds one (a holding of type value) and a fact of
+   its own when it can't read the folder (unknown).
+3. **Its facts and their words**, the core's: English beside the check, `f_` and each code
+   in the ten languages, and `ev_q_` and the check's id if it is new.
+4. **Its tests**, once, in the core: found, not found, can't be read.
+5. **The kinds that need it** list it in `general`, and their providers drop their own
+   code for it and its facts from their `answers`. Each kind's checks then stay what they
+   were, or grow; a test of each provider shows it.
 
-```bash
-cargo test --workspace
-cargo clippy --workspace --all-targets
-```
+Adding a general check only adds holdings. Changing or removing one changes every kind that
+chose it, and needs the owner's word.
 
-and a real `sparekit scan`, never `remove`, on your machine.
-
-### 6. To remove, not only show
-
-Change `show(KIND, …)` to `trash(KIND, …, &["recent", …])`: one line, reviewed by the
-owner. That review is where whether it asks enough is decided; recent use above all.
-
-## A resource holder
+## A holder
 
 ### 1. The file
 
-One file in `crates/sparekit-core/src/holders/`. A holder sparekit knows only by the program
-it runs as is one line. In `holders/others.rs`:
+One file in `crates/sparekit-core/src/holders/`. A holder sparekit knows only by the
+programs it runs as is a few lines, in `holders/others.rs`:
 
 ```rust
 pub const MYAGENT: Holder = Holder {
@@ -141,57 +222,116 @@ pub const MYAGENT: Holder = Holder {
 };
 ```
 
-That is enough for sparekit to say "My Agent is working here" when the program runs in a
-folder, and to keep the folder while it does.
+That tells its processes apart. It holds nothing by itself: what holds is what the general
+holder and the kinds see.
 
-A holder that keeps a list of its conversations says where, and how to read it, in a file
-of its own (`holders/codex.rs` is a whole example):
+A holder whose program keeps records says where, and how to read them. The example: My
+Agent keeps one file for each conversation in `~/.myagent/threads/`, with the folder it
+works in.
 
-| Part | What it tells sparekit |
-|---|---|
-| `programs`, `packages`, `apps`, `is` | How to tell it among running programs |
-| `worktrees` | Where it makes worktrees, under the home folder |
-| `chats` | Its list of conversations, and the folder each open one works in |
-| `data` | What it keeps on disk, for the list of agents' data |
-| `registry` | Which worktrees its sessions hold |
-| `running` | Its sessions running now |
-| `scratch` | The folder its sessions make scratch folders in |
-| `idle` | Its sessions not archived, running or not |
+```rust
+pub const MYAGENT: Holder = Holder {
+    id: "myagent",
+    name: "My Agent",
+    programs: &["myagent"],
+    packages: &["@example/myagent"],
 
-Every part but `id` and `name` is optional.
+    // Where it keeps what it makes. Not a holding.
+    makes: Makes {
+        worktrees: Some(".myagent/worktrees"),
+        scratch: None,
+        data: &[("My Agent", ".myagent/threads", "chats")],
+    },
 
-**A holder says what it found, never what it means.** A list of conversations is
-`Absent` (none here), `Unreadable` (there and not read) or `Read`. The rules are the
-core's, the same for every holder: an open conversation keeps the folder it works in, and
-a list that couldn't be read keeps everything.
+    // Its records, and how to read them.
+    records: &[Records { place: ".myagent/threads", read: read_threads }],
+
+    child: None,
+    ..Holder::NONE
+};
+
+/// One conversation for each file: `{ "cwd": "/abs/path", "archived": false }`.
+/// States only: that an open conversation holds its folder is the general holder's rule.
+fn read_threads(dir: &Path) -> Read<Vec<State>> {
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        // No folder: it doesn't run on this machine.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Read::Absent,
+        // There and can't be opened: unknown on everything it could name.
+        Err(_) => return Read::Unreadable { place: dir.into(), how: "closed" },
+    };
+    let mut states = Vec::new();
+    for e in rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")) {
+        let v: Option<serde_json::Value> = std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        // One file that can't be read may name any folder: the records are unread.
+        let Some(cwd) = v.as_ref().and_then(|v| v["cwd"].as_str()) else {
+            return Read::Unreadable { place: e.path(), how: "broken" };
+        };
+        // An empty or unknown value doesn't say it is archived.
+        if v.as_ref().and_then(|v| v["archived"].as_bool()) == Some(true) {
+            continue;
+        }
+        states.push(State::Conversation { works_in: canon(Path::new(cwd)) });
+    }
+    Read::Read(states)
+}
+```
+
+The reader is given its folder, under the home folder, so its tests point it at a temp
+dir. What it doesn't do: decide, give a state its meaning, take a holding away, or choose
+resources ([model.md](model.md#7-an-example-a-holder-under-the-model)).
 
 ### 2. Register it
 
 A line in `holders::ALL` (`holders/mod.rs`). No text in any language names a holder: the
 texts take its `name`.
 
-### 3. Test
+### 3. Tests
 
-A holder with a list passes `a_list_that_is_not_there_is_absent_and_one_that_is_broken_is_unreadable`:
-add it there. Then `cargo test --workspace`, and a real `sparekit scan`.
+Every holder with records passes
+`a_list_that_is_not_there_is_absent_and_one_that_is_broken_is_unreadable`: add it there.
+Then its own tests, in a temp dir: an open conversation is reported, an archived one isn't.
+
+A new holder whose holdings would let something be stopped or removed that wasn't before
+needs the owner's word, as the general holder does.
+
+## Run
+
+```bash
+cargo test --workspace
+cargo clippy --workspace --all-targets
+```
+
+and a real `sparekit scan` on your machine: never `remove`.
+
+## From show to removing
+
+A new kind is listed and never offered. Moving it is one line in its declaration,
+`action: Action::Show` to `Action::Trash` (or `Vendor`, `Stop`), reviewed by the owner.
+That review is where its checks are judged enough: recent use above all, and what its own
+checks hold. Its tests show its resources held by each of them.
 
 ## Taking one out
 
-- **Without code**: `skip` in the settings leaves parts of the scan out (`devices`,
-  `caches`, `ai`, `processes`), and so do the `--no-…` flags of `scan`.
-- **In code**: delete its line from `provider::ALL` or `holders::ALL`. The file stands by
-  itself, and the tests say what still names it.
+- **One kind, by the user**: its id in `skip_kinds` in the settings, or its switch on the
+  page ([providers.md](providers.md#turning-a-kind-off-skip_kinds)).
+- **A whole part of the scan, by the user**: `skip` in the settings (`devices`, `caches`,
+  `ai`, `processes`), or `scan --no-devices`, `--no-caches`, `--no-ai`, `--no-processes`
+  for one run.
+- **In code**: delete its line from `provider::ALL`, `holders::ALL` or its provider's
+  `kinds`. The file stands by itself, and the tests say what still names it.
 
-Nothing is loaded while sparekit runs: a provider or a holder is compiled in. Code from
-outside, in a program that deletes files, is a risk sparekit doesn't take. The one way in
-with no code is a claim.
+Nothing is loaded while sparekit runs: every kind, provider, check and holder is compiled
+in. Code from outside, in a program that deletes files, is a risk sparekit doesn't take.
+The one way in with no code is a claim.
 
 ## Checklist
 
-| | Resource provider | Resource holder |
-|---|---|---|
-| A file | `src/<name>.rs` | `src/holders/<name>.rs`, or a line in `others.rs` |
-| Registered | `provider::ALL`, `mod` in `lib.rs` | `holders::ALL` |
-| Words | `kind_`, `kinds_`, `f_`, `s_` in ten languages | none |
-| Tests | its own, and a line in `tests/providers.rs` | the list test, when it has a list |
-| Removes anything? | starts as show; the owner moves it | never |
+| | Kind | Provider | General check | Holder |
+|---|---|---|---|---|
+| Where | a `Kind` in its provider's `kinds` | `src/<name>.rs` | the core's `Check` | `src/holders/<name>.rs`, or a line in `others.rs` |
+| Registered | in `kinds` | `provider::ALL`, `mod` in `lib.rs` | listed in each kind's `general` | `holders::ALL` |
+| Words | `kind_`, `kinds_`, `f_`, `s_` in ten languages | the same, for each kind | `f_`, `ev_q_` in ten languages | none |
+| Tests | its provider's, and `tests/providers.rs` | its own, and `tests/providers.rs` | once, in the core | the records test, and its own |
+| Removes anything? | never: the core does; it starts as `show` | never: the core does; its kinds start as `show` | never | never |
+| Owner's word | to leave `show` | to leave `show` | to change or remove one | when it would let more go |

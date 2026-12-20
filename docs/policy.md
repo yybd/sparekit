@@ -1,43 +1,63 @@
 # Removal by a policy approved beforehand
 
-**Built.** The owner decided on 2026-12-18 that it is to be built, and approved this design
-the same day: the four kinds below, the approval by a file owned by root, and a receipt in
-the log as the only report. It loosens safety rule 7 ("the user confirms, not the agent")
-for these kinds only, and only where a policy file is installed: without one, a person
-approves every removal. The code is `policy.rs`; the command is `sparekit run-policy`.
+*English · [עברית](he/policy.md)*
 
-## What it is for
+**A policy is a person's approval, given beforehand, for a machine no one sits at:** a
+build server, a CI runner, a Mac mini in a cupboard. It stands in for the approval a person
+would give at removal, and for nothing else. It decides nothing and removes nothing.
 
-A machine no one sits at: a build server, a CI runner, a Mac mini in a cupboard. It fills
-with build output, caches and agents' scratch folders, and no one is there to answer a
-dialog. Today sparekit can scan it and say what could go, and nothing more.
+It is the one exception to safety rule 7 in [design.md](design.md), approved by the owner
+on 2026-12-18: only for the kinds below, and only where a policy file is installed.
+Without one, a person approves every removal. The code is `policy.rs`; the command is
+`sparekit run-policy`. The words are those of [model.md](model.md).
 
 ## The rule
 
-**A policy can only narrow what a person would be offered. It never widens it.** A
-resource goes by a policy only when the scan alone would offer it to a person (every core
-question read and found nothing, every question of its kind answered), *and* the policy
-allows its kind, its place and its age, *and* it comes back by itself.
+**A policy only narrows what a person would be offered. It never widens it.**
 
-So the worst a policy written by the wrong hand can do is remove, without asking, what a
-person would have been offered anyway, and only of the kinds that come back.
+Everything the [core](model.md#4-the-core) does for a person's removal, it does for a
+policy's: it gathers every holding, treats what couldn't be read as one, lets a resource
+go only when it has none, looks again right before, carries out one method of the closed
+list, writes the log and measures what was freed. The policy only answers the one question
+a person would: "yes, remove this".
+
+So a resource goes by a policy only when all of these hold:
+
+- it is a `candidate`: no holding of any type, from its kind, the general holder or any
+  holder;
+- its kind is one the policy names, from the list below, and is not turned off in
+  `skip_kinds`;
+- it has a place on the disk under one of the policy's folders;
+- it is old enough, by its last use as the scan found it. A resource whose last use isn't
+  known is not old.
+
+The worst a policy written by the wrong hand can do is remove, without asking, what a
+person would have been offered anyway, and only of kinds that come back by themselves.
 
 ## What a policy may allow
 
-Only kinds whose removal loses nothing that doesn't come back by itself:
+Only kinds whose action loses nothing that doesn't come back by itself:
 
 | Kind | Comes back by |
 |---|---|
 | `build-dir`, `worktree-build` | the next build |
 | `cache` | the tool downloads it again |
 | `xcode-derived` | the next Xcode build |
-| `agent-temp` | goes to the Trash; `restore` brings it back until it is emptied |
+| `agent-temp` | its action is the Trash; `restore` brings it back until it is emptied |
 
-Never by a policy, whatever the file says: worktrees, models, devices and runtimes, tool
-versions, processes and sessions. Each of those either holds work that exists nowhere
-else, or costs a download, or ends something running. They stay for a person.
+Each is removed by its kind's own action and method, as for a person. A policy can't choose
+another.
 
-## The policy file
+**Never by a policy, whatever the file says:** worktrees, models, devices and runtimes, tool
+versions, processes and sessions. Each of those holds work that exists nowhere else, or
+costs a download, or ends something running. They stay for a person. The list is in the
+code; a file can't add to it.
+
+**A kind turned off is never acted on.** A policy that names a kind in `skip_kinds` removes
+nothing of it. Turning a kind on again takes a person's yes, as [model.md](model.md#turning-a-kind-off)
+says; a policy is not that yes.
+
+## The file
 
 `policy.json` in sparekit's state folder:
 
@@ -52,67 +72,88 @@ else, or costs a download, or ends something running. They stay for a person.
 }
 ```
 
-- `kinds`: from the table above only. Any other kind makes the file unreadable.
-- `roots`: removal only under these. Required; no default.
-- `older_than_days`: at least the user's own rule for that kind, never less.
-- `max_per_run_gb`: the run stops when the next removal would pass it.
-- `until`: required, at most a year ahead. After it, the policy does nothing until a
-  person renews it.
+- `v`: 1. No other version is read.
+- `kinds`: at least one, each from the table above.
+- `roots`: at least one, each a whole path. Removal only under these. There is no default.
+- `older_than_days`: how long since last use. The scan's own rules for recent use count
+  too, and the longer of the two wins: a policy can't make anything younger go.
+- `max_per_run_gb`: more than 0. A removal that would take the run past it, by the size the
+  scan found, is left, and the run goes on to the next.
+- `until`: a date, `YYYY-MM-DD`, at most a year ahead. After its last day the policy does
+  nothing until a person installs a new one.
 
-A file that can't be read in full removes nothing, and the run says why.
+A key sparekit doesn't know, or any value above that is wrong, makes the file not count. A
+file that doesn't count removes nothing, and the run says why.
 
 ## Who approved it
 
 An agent with the user's shell can write any file the user can. So the file counts only
-when its owner shows a person approved it:
+when its owner shows that a person approved it:
 
-- **Owned by root and writable by no one else** (`root:wheel`, mode `0644`), a plain file
-  with one name: a link, or a second name for another file, doesn't count. Writing it
-  takes `sudo`, which takes the administrator's password: that is the approval. sparekit
-  run as the user reads it and can't change it, and neither can an agent running as the
-  user.
-- A file with any other owner or mode is shown and does nothing.
-- Its hash is in every line of the log a policy run writes, so each removal says which
-  policy allowed it.
+- **Owned by root, and writable by no one else**: group and others can't write it (mode
+  `0644`). Writing it takes `sudo`, which takes the administrator's password: that is the
+  approval. sparekit, run as the user, reads it and can't change it; neither can an agent
+  running as the user.
+- **A plain file with one name.** A link, or a second name for the same file, doesn't count.
+- A file with any other owner or mode is named in the run's output and does nothing.
+- **A hash of its bytes names it.** Every log line a policy run writes carries
+  `via: policy:<hash>`, so each removal says which policy allowed it.
 
 ## Installing one
 
-Write the policy, then put it in place as root:
+Write the policy, then put it in place as root. On macOS:
 
 ```bash
 sudo install -o root -g wheel -m 644 policy.json "$HOME/Library/Application Support/sparekit/policy.json"
 ```
 
+On Linux the state folder is `$XDG_STATE_HOME/sparekit`, or `~/.local/state/sparekit`, and
+the group is `root`.
+
 `sparekit run-policy --dry-run` says whether it counts and what it would remove. To change
-it, install it again; to stop it, `sudo rm` it.
+it, install it again. To stop it, `sudo rm` it.
 
 ## How it runs
 
 `sparekit run-policy`, a command of the CLI only:
 
-1. Read the policy; if it doesn't count, say why and stop.
-2. Scan the policy's roots, as a scan for a person does.
-3. Keep what the scan offers and the policy allows; sort oldest first.
-4. Each one: look again right before (the same recheck as a person's removal), remove it
-   by its method, write the log line with `via: policy` and the policy's hash.
-5. Stop at the cap, and say what was left.
-6. Write a receipt: what went, what it freed as measured, what was kept and why.
+1. Read the policy. If it doesn't count, say why and stop. On a machine where sparekit only
+   looks, stop too.
+2. Scan the policy's folders, as a scan for a person does, with the rules for recent use
+   raised to the policy's age where it is longer.
+3. Keep what is a `candidate`, of the policy's kinds, under its folders and old enough. Sort
+   oldest first.
+4. For each, in turn, until the cap: the core removes it, as for a person. It looks again
+   through the provider (the same key, the same fingerprint, every holding gathered again),
+   takes the policy as the person's approval, carries out the method, and writes the log
+   line before and after. A resource that has a holding now is kept, and the reason is
+   given.
+5. On a machine with no trash, also delete what has waited `hold_days` in sparekit's own
+   folder for removed things, as any removal there does.
 
-`--dry-run` does 1 to 3 and says what would go. It runs from whatever the machine already
-uses to run things on time (launchd, cron, the CI's own schedule); sparekit adds no timer
-of its own.
+`--dry-run` does 1 to 3 and says what would go. It removes nothing.
+
+sparekit adds no timer of its own. Run it from whatever the machine already uses to run
+things on time: launchd, cron, the CI's own schedule.
 
 **No other way in.** The MCP server has no tool that runs it, the page has no button for
-it, and nothing a scan or a flag says can start it. An agent can read its receipts.
+it, and nothing a scan or a flag says can start it. An agent can read what it did.
 
 ## What stays the same
 
-Every safety rule but 7 holds as it is: ids from this scan only, the recheck right before,
-the owner's own tool, what is in use or dirty is kept, one removal at a time, the log line
-before the removal, and what can't be read keeps.
+Every safety rule but 7 holds as it is: ids from this scan only, the look again right
+before, the owner's own tool, what has a holding is kept, one removal at a time, the log
+line before the removal, and what couldn't be read holds.
 
-## Reported
+## What is reported
 
-Each run writes its receipt to the log like every removal: `sparekit receipt`, the page's
-history and the CLI's own output say what went, by which policy, and what it freed. No
-notification: on a machine no one sits at, whoever runs the command reads its output.
+The run's output, and with `--json` the same as data:
+
+- what went, or would go, and its size;
+- what was kept at the look again, and why;
+- how many were left because the cap was reached;
+- the free space gained, measured.
+
+Each removal is in the log like any other, with the policy's hash, so `sparekit receipt`
+and the page's history show it. There is no notification: on a machine no one sits at,
+whoever runs the command reads its output.

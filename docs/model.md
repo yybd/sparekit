@@ -340,8 +340,8 @@ this knowledge out of the providers don't exist in the code yet. Today a holder 
   includes "how much removing frees", which is a measurement. It is to be a file of its
   own, without the measurement.
 - **A session's holdings are written in the processes provider** (`procs.rs`) for Claude
-  Code alone, not read from its holder's file:
-  [proposal-process-holders.md](proposal-process-holders.md).
+  Code alone, not read from its holder's file. By the model it moves to Claude Code's
+  holder (section 7), with no change in which sessions are offered.
 - **The worktrees provider knows Claude by its own code**: `discover.rs` tells a Claude
   Code worktree by `.claude/worktrees` in its path, and the worktree kind declares
   `sessions` and `desktop`, which are Claude Code's and the Claude app's records. By the
