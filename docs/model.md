@@ -136,6 +136,30 @@ resource it:
 The core also holds the two closed lists, the actions and the methods that carry them out.
 A kind chooses from them; adding to either needs the owner's word.
 
+### Who checks each holding
+
+| Holding declared by | Checked by |
+|---|---|
+| a kind, by a check only that kind needs (`git status` on a worktree, who is connected to an emulator, a package in a build folder) | the provider, in its own code |
+| a kind, by a general check it chooses ("used in the last 7 days", "a process runs from it") | the core |
+| the general holder (a file open in it, "always keep", a claim) | the core |
+| a holder (a conversation open in a folder) | the holder reads its program's records; the core applies what it found to every resource it names |
+
+**Verifying catches an omission, not a mistake.** When a provider doesn't answer a
+question, the core sees it unread and the resource is kept. When a provider answers wrongly
+("no file open", having looked in the wrong folder), the core sees an answer that was read
+and found nothing. So a check that applies to every resource, or to many kinds, is written
+once and run by the core: one implementation, tested once. A provider checks only what its
+kind alone needs, because only it knows how.
+
+### General checks
+
+**A general check is a check the core runs, that a kind chooses with its parameters.** The
+kind declares, for example, "used in the last 7 days", and the core runs that check with one
+implementation for every kind that chose it. A check that more than one kind needs becomes
+a general check; a check only one kind needs stays in its provider. So the core knows
+checks, never kinds.
+
 ## 5. Rules that follow from the model
 
 - **Holdings only add.** No source can remove a holding found by another.
@@ -143,6 +167,8 @@ A kind chooses from them; adding to either needs the owner's word.
   general holder's holdings and every holder's, without saying so.
 - **What wasn't read holds.**
 - **Only the core decides, and only the core removes.**
+- **What applies to many is checked once, by the core.** A provider checks only what its
+  kind alone needs.
 - **A new holder whose holdings would let something be stopped or removed that wasn't
   before** needs the owner's word, as the general holder does.
 
@@ -159,6 +185,8 @@ A kind chooses from them; adding to either needs the owner's word.
   `sessions` and `desktop`, which are Claude Code's and the Claude app's records. By the
   model these come from the holder and apply to whatever it names, as `chat` already does:
   it is asked once for each holder that has a list of conversations.
+- **There are no general checks yet.** Checks several kinds share, such as recent use,
+  are written in each provider.
 - **The code says "blockers" and "facts"** where this model says holdings. The four types
   are the four answers (`outcome`).
 - **The memory bar's grouping by program is called `memory::Holder`**, and the page's
