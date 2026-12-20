@@ -19,13 +19,17 @@ pub const CHECKS: &[&str] = &["tree_changes", "tree_processes", "tree_sessions",
 
 pub const PROVIDER: Provider = Provider {
     id: "worktrees",
-    kinds: &[Kind { id: "worktree", name: "worktree", action: Action::Worktree, checks: CHECKS, loses: &[], comes_back: &[] }],
-    // Its facts are worded with the engine's, some by more than a template can say.
-    words: &[],
+    kinds: &[Kind { id: "worktree", name: "worktree", action: Action::Worktree, checks: CHECKS, loses: &[], comes_back: &[] }, crate::worktree_builds::KIND_DECL],
+    // A worktree's facts are worded with the engine's, some by more than a template can say;
+    // its build folders' here.
+    words: crate::worktree_builds::WORDS,
     needs: &[],
     on: |_| true,
     discover,
     find: |cfg, old| {
+        if old.kind == crate::worktree_builds::KIND {
+            return crate::worktree_builds::find(cfg, old);
+        }
         let f = crate::discover::find_one(old.dir()).ok()?;
         Some(classify(&Ctx::new(cfg), &f)).filter(|w| w.same(old))
     },
@@ -66,5 +70,8 @@ fn discover(look: &mut Look) -> Found {
     }
     worktrees.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.path.cmp(&b.path)));
     look.worktrees = worktrees.clone();
-    worktrees.into_iter().map(|w| (w, None)).collect()
+    let mut out: Found = worktrees.into_iter().map(|w| (w, None)).collect();
+    // The build folders inside the worktrees that stay: the same source.
+    out.extend(crate::worktree_builds::found(look));
+    out
 }

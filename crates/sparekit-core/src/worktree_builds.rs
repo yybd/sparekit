@@ -37,15 +37,16 @@ pub const WORDS: &[(&str, &str)] = &[
     ("wt_locked", "its worktree is locked in git"),
 ];
 
-/// The build folders inside the worktrees that stay. It reads what the engine concluded of
-/// each worktree, and nothing of how: who holds it, since when, and what wasn't read.
-pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
-    id: "worktree-builds",
-    kinds: &[crate::provider::Kind { id: KIND, name: "build folder of a worktree", action: crate::provider::Action::Trash, checks: &["proc_inside", "tree_session", "tree_build_recent", "work"], loses: &["build_output"], comes_back: &["cb_build"] }],
-    words: WORDS,
-    needs: &["worktrees"],
-    on: |cfg| cfg.caches,
-    discover: |look| {
+/// The kind, found by the worktrees provider: one source, git.
+pub const KIND_DECL: crate::provider::Kind = crate::provider::Kind { id: KIND, name: "build folder of a worktree", action: crate::provider::Action::Trash, checks: &["proc_inside", "tree_session", "tree_build_recent", "work"], loses: &["build_output"], comes_back: &["cb_build"] };
+
+/// The build folders inside the worktrees that stay, and the source they are listed under.
+/// It reads what the engine concluded of each worktree, and nothing of how: who holds it,
+/// since when, and what wasn't read.
+pub fn found(look: &mut crate::provider::Look) -> crate::provider::Found {
+    if !look.cfg.caches {
+        return vec![];
+    }
         let (mb, d) = (look.cfg.min_build_bytes / (1024 * 1024), look.cfg.worktree_build_days);
         look.sources.push(crate::model::Source::new(
             "worktree-builds",
@@ -54,10 +55,8 @@ pub const PROVIDER: crate::provider::Provider = crate::provider::Provider {
             &[("mb", mb.to_string()), ("d", d.to_string())],
             format!("Build folders of {mb} MB or more inside the worktrees that stay: offered once nobody has worked there, and the session holding it has been quiet, for {d} days"),
         ));
-        discover(look.cfg, &look.worktrees).into_iter().map(|(i, p)| (i, Some(p))).collect()
-    },
-    find,
-};
+    discover(look.cfg, &look.worktrees).into_iter().map(|(i, p)| (i, Some(p))).collect()
+}
 
 /// The build folders of every worktree the scan keeps. One that is removable whole takes its
 /// build folders with it, so they aren't listed again.

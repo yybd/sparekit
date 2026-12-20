@@ -159,7 +159,6 @@ pub const ALL: &[&Provider] = &[
     &crate::ai::PROVIDER,
     &crate::agent_temp::PROVIDER,
     &crate::items::DEVICES,
-    &crate::worktree_builds::PROVIDER,
     &crate::procs::PROVIDER,
 ];
 
