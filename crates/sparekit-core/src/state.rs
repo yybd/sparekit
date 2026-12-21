@@ -152,7 +152,9 @@ fn mine() -> OpenOptions {
     o
 }
 
-#[cfg(test)]
+// Unix only until stage 9 opens its step on Windows: the scenes are built with Unix file
+// modes and links.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;

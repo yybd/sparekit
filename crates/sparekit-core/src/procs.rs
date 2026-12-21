@@ -1600,6 +1600,7 @@ mod tests {
 
     /// The only process ever signalled here is one this test started.
     #[test]
+    #[cfg(unix)]
     fn asks_its_own_child_to_end() {
         let mut c = Command::new("sleep").arg("60").spawn().unwrap();
         let pid = c.id() as i32;

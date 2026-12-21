@@ -6,6 +6,11 @@
 //!
 //! A case whose test can't be written until the stage builds what it needs says so in its
 //! body, and fails.
+//!
+//! Unix only until stage 9.3 (the fifteen cases on the Windows layout) opens on Windows: its scenes are built with Unix file
+//! modes, links or `sh`, and remove what no method removes there yet.
+
+#![cfg(unix)]
 
 mod fixture;
 

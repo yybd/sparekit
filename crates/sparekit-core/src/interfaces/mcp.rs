@@ -206,6 +206,7 @@ mod tests {
 
     /// What is offered has to leave the file readable, and connect.
     #[test]
+    #[cfg(unix)]
     fn what_is_offered_connects() {
         let t = tempfile::tempdir().unwrap();
         let home = t.path();

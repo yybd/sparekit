@@ -1,6 +1,11 @@
 //! Simulators, emulators, runtimes, images and VMs. Every test builds a fake Android SDK,
 //! a fake AVD folder, a fake Trash and a fake `simctl` (a shell script that reads JSON
 //! from the temp dir and records what it was asked to delete). Nothing real is touched.
+//!
+//! Unix only until stage 9.5 (Android) opens on Windows: its scenes are built with Unix file
+//! modes, links or `sh`, and remove what no method removes there yet.
+
+#![cfg(unix)]
 
 use sparekit_core::{remove, scan, Config, Resource, ScanReport};
 use std::fs;

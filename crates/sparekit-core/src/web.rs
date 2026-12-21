@@ -613,6 +613,7 @@ mod tests {
         html[at..].split('"').next().unwrap().to_string()
     }
 
+    #[cfg(unix)]
     fn wait_for(p: &Page, state: &str) -> Value {
         for _ in 0..200 {
             let v: Value = serde_json::from_str(&http(p, "GET", "/api/state", &[], "").1).unwrap();
@@ -651,6 +652,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn the_page_asks_and_only_the_users_answer_removes() {
         let f = crate::ask::tests::fx();
         let answer = Arc::new(Mutex::new(false));

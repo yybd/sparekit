@@ -1,5 +1,10 @@
 //! Every test builds its own throwaway repo with worktrees in a temp dir, and points
 //! sparekit's state and host data at that temp dir too. No real repo is touched.
+//!
+//! Unix only until stage 9.5 (worktrees) opens on Windows: its scenes are built with Unix file
+//! modes, links or `sh`, and remove what no method removes there yet.
+
+#![cfg(unix)]
 
 use sparekit_core::{remove, removal_summary, scan, Config, ScanReport, State, Worktree};
 use std::fs;

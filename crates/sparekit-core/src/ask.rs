@@ -648,7 +648,8 @@ pub fn system_dialog(q: &Question) -> bool {
     crate::platform::alert(any_screen(), &q.title, &text, q.no, q.yes)
 }
 
-#[cfg(test)]
+// Unix only until stage 9.5 opens worktrees on Windows: every scene removes or restores one.
+#[cfg(all(test, unix))]
 pub(crate) mod tests {
     use super::*;
     use std::path::{Path, PathBuf};

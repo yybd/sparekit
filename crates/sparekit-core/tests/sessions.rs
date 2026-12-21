@@ -1,5 +1,10 @@
 //! Stopping a quiet agent session. Every session here is a `sleep` the test started under the
 //! name `claude`, with records written in a temp dir. No other process is ever signalled.
+//!
+//! Unix only until stage 9.6 (stopping a process) opens on Windows: its scenes are built with Unix file
+//! modes, links or `sh`, and remove what no method removes there yet.
+
+#![cfg(unix)]
 
 use sparekit_core::AgentSession;
 use sparekit_core::{scan, stop, stop_approved, Config};

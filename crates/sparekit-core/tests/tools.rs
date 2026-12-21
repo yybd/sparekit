@@ -1,5 +1,10 @@
 //! AI models, agents' data, old tool versions and Xcode archives. Everything is built in
 //! a temp dir, with a fake Trash and a fake rustup. Nothing real is touched.
+//!
+//! Unix only until stage 9.4 opens on Windows: its scenes are built with Unix file
+//! modes, links or `sh`, and remove what no method removes there yet.
+
+#![cfg(unix)]
 
 use sparekit_core::{remove, restore, scan, Config, Resource, ScanReport};
 use std::fs;

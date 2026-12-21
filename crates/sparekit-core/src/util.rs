@@ -277,6 +277,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_command_that_never_ends_is_given_up_on() {
         use std::process::Command;
         use std::time::{Duration, Instant};

@@ -3,6 +3,11 @@
 //! those records aren't read, and what they kept is judged without them. Each holder's cost
 //! is written here, so it is known before one is taken out. This is a file of its own:
 //! leaving a holder out holds for the whole program, and no other test may run beside it.
+//!
+//! Unix only until stage 9.3 opens on Windows: its scenes are built with Unix file
+//! modes, links or `sh`, and remove what no method removes there yet.
+
+#![cfg(unix)]
 
 mod fixture;
 use fixture::{git, Layout, Machine};

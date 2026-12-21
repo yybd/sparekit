@@ -7,6 +7,11 @@
 //! When a change means to change an answer, write the files again and commit them with it:
 //! `SPAREKIT_WRITE_ANSWERS=1 cargo test -p sparekit-core --test providers`. Their diff is
 //! what the change did.
+//!
+//! Unix only until stage 9.3 opens on Windows: its scenes are built with Unix file
+//! modes, links or `sh`, and remove what no method removes there yet.
+
+#![cfg(unix)]
 
 mod fixture;
 

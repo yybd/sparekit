@@ -1,5 +1,10 @@
 //! The cases from the review of 2026-12-16, kept as tests. Each builds its own throwaway
 //! repo and state folder in a temp dir. No real repo is touched.
+//!
+//! Unix only until stage 9.3 opens on Windows: its scenes are built with Unix file
+//! modes, links or `sh`, and remove what no method removes there yet.
+
+#![cfg(unix)]
 
 use sparekit_core::{remove, remove_approved, removed, restore, scan, Config, ScanReport};
 use std::fs;

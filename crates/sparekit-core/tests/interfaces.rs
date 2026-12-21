@@ -1,6 +1,11 @@
 //! The three interfaces and the four forms of the dialog say the same thing
 //! (docs/interface.md). Each test works on the made-up machine of `fixture`, in a temp dir;
 //! nothing is removed or stopped here: the dialogs are only built, never answered.
+//!
+//! Unix only until stage 9.3 opens on Windows: its scenes are built with Unix file
+//! modes, links or `sh`, and remove what no method removes there yet.
+
+#![cfg(unix)]
 
 mod fixture;
 

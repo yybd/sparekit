@@ -6,6 +6,8 @@
 //! - `macos`, `macos_files`: the rest, as macOS answers it. All of sparekit runs there.
 //! - `linux`, `procfs`: the rest, as Linux answers it. `procfs` reads a given folder shaped
 //!   like `/proc`, so its tests run on every system; `linux` points it at the real one.
+//! - `windows`, `winpath`: everything, as Windows answers it. `winpath` works on a path's
+//!   text, so its tests run on every system.
 //!
 //! A system with no file here doesn't build, and that is the list of what it needs. A tool
 //! that belongs to someone else (`git`, `xcrun simctl`, `rustup`) is not the system: it is
@@ -52,6 +54,14 @@ pub(crate) mod procfs;
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::*;
+
+// Worked on a path's text, so it is tried on every system, and used on Windows.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) mod winpath;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::*;
 
 /// Whether this system can carry out a method, or bring back what one did. A method it
 /// can't is said with the code of the words that say why, and what it would act on stays.
@@ -236,16 +246,53 @@ mod can_tests {
                 }
             }
         }
-        for m in [Method::None, Method::Trash, Method::RustupUninstall, Method::Terminate, Method::Worktree] {
+        // Windows opens one method at a time (docs/plan.md, stage 9): only `none` so far.
+        let open: &[Method] = if super::OS == "Windows" { &[Method::None] } else { &[Method::None, Method::Trash, Method::RustupUninstall, Method::Terminate, Method::Worktree] };
+        for &m in open {
             assert_eq!(can(m), Can::Yes, "{m:?}");
         }
-        for m in [Method::Trash, Method::Worktree] {
+        for m in [Method::Trash, Method::Worktree].into_iter().filter(|m| open.contains(m)) {
             assert_eq!(can_back(m), Can::Yes, "{m:?}");
         }
         for m in [Method::SimctlDelete, Method::SimctlRuntimeDelete, Method::RustupUninstall, Method::Terminate] {
             assert_eq!(can_back(m), Can::No("not_back"), "{m:?}");
         }
+        if super::OS == "Windows" {
+            assert!(super::can_change().is_err(), "only `scan` until who works in a folder is read");
+        }
         assert!(crate::items::fact_en(&crate::model::Fact::new("not_here", &[])).contains("this system"));
     }
 }
 
+#[cfg(test)]
+mod facts_tests {
+    use super::*;
+
+    /// The real system answers every fact it has: this test's own process is listed, alive,
+    /// holds memory and is the user's; the machine, its memory and its disk are read; a file
+    /// has an identity. What a system doesn't read yet says so (Windows's open files).
+    #[test]
+    fn this_system_answers_every_fact() {
+        let me = std::process::id() as i32;
+        let all = processes().unwrap();
+        assert!(all.iter().any(|p| p.pid == me && p.uid == uid()), "this test, as this user");
+        assert!(pid_alive(me) && !pid_alive(0));
+        assert!(memory(me).ram > 0);
+        assert!(memory_of_all().is_some_and(|v| v.iter().any(|s| s.pid == me && s.ram > 0)));
+        assert!(memory_now().is_some_and(|m| m.total_bytes > 0 && m.free_bytes <= m.total_bytes));
+        assert!(disk_bytes(&temp()).is_some_and(|(free, full)| full > 0 && free <= full));
+        assert!(computer().is_some());
+        assert!(os_version().is_some_and(|v| !v.is_empty()));
+        let _ = (sockets(), services());
+        let t = temp().join(format!("sparekit-facts-{me}"));
+        std::fs::write(&t, vec![1u8; 10_000]).unwrap();
+        assert!(!identity(&t).is_empty());
+        let m = meta(&std::fs::metadata(&t).unwrap());
+        assert!(m.bytes >= 10_000 && m.links >= 1 && m.modified.is_some());
+        std::fs::remove_file(&t).unwrap();
+        match open_files(true) {
+            Ok(open) => assert!(open.iter().any(|o| o.pid == me), "this test's own working folder"),
+            Err(why) => assert!(OS == "Windows" && LISTS_OPEN == "nothing yet", "{why}"),
+        }
+    }
+}

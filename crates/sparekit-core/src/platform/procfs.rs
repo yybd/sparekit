@@ -423,7 +423,8 @@ pub fn os_version(file: &Path) -> Option<String> {
     Some(value("ID=").map_or(v.clone(), |id| format!("{id} {v}")))
 }
 
-#[cfg(test)]
+// A made-up `/proc` is built with Unix links and modes: tried on macOS and Linux.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

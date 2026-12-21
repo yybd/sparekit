@@ -147,6 +147,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_link_is_not_followed_and_an_unreadable_folder_is_unknown() {
         use std::os::unix::fs::{symlink, PermissionsExt};
         let t = tempfile::tempdir().unwrap();

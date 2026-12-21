@@ -1,5 +1,10 @@
 //! Build output and caches. Every test builds its own repos, a fake Xcode folder, a fake
 //! Trash and fake package caches in a temp dir. Nothing real is touched.
+//!
+//! Unix only until stage 9.4 (kinds that come back by themselves) opens on Windows: its scenes are built with Unix file
+//! modes, links or `sh`, and remove what no method removes there yet.
+
+#![cfg(unix)]
 
 use sparekit_core::{remove, scan, Config, Resource, ScanReport};
 use std::fs;
