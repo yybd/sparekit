@@ -14,7 +14,18 @@ follows; when the page is empty it goes. The order the lines are closed in is
   at by the core. A worktree's checks are looked at by its own evidence set
   (`evidence::of`). Recent use is written once, but several kinds' "recent" checks keep
   codes of their own (a scratch folder's, a worktree build folder's, a process's).
-- **No test holds the documentation form**, and the modules' comments don't follow it yet.
+- **A check's declaration and who finds its holdings differ** (found writing their comments):
+  nothing finds `proc_tests` (`proc_use`); `tree_build_recent` declares `recent`, which its
+  provider never gives; `work` declares `wt_changes_stay` and `wt_session_stays` as values,
+  while they are notes that keep nothing (as the owner's word on build folders asks);
+  providers give `other_disk` and holdings of `open`, `keep`, `claims`, `here`, `off` and
+  `inside` outside the check. Each comment says what the code does.
+- **Paths no test runs**: an `open_unknown` a provider records, `other_disk`, `temp_unknown`,
+  `procs_in_repo`, `procs_unknown_repo`, `wt_in_use_unknown`, `procs_unknown`,
+  `release_files_unknown`, `tree_dirty_unknown`, `tree_procs_unknown`, `tree_no_head`,
+  `kind_off` itself; for providers, a source absent or unreadable for worktrees, AI and
+  scratch folders; a runtime whose simulator can't be read (`devices_unread`). Linux's
+  platform file runs on macOS only through the made-up `/proc`.
 - **A name that clashes with the model:** the type `Fact` for a holding, which notes share.
 - **Which device a Simulator.app window shows isn't read**: an open Simulator.app holds
   every booted simulator, the fallback stage 2 allows.

@@ -13,7 +13,18 @@
   נבדקות על ידי קבוצת הראיות שלו (`evidence::of`). שימוש אחרון כתוב פעם אחת, אבל לבדיקות
   "לאחרונה" של כמה סוגים נשארו קודים משלהן (של תיקיית scratch, של תיקיית build של worktree,
   של תהליך).
-- **אף מבחן לא שומר על צורת התיעוד**, וההערות של המודולים עוד לא הולכות לפיה.
+- **ההצהרה של בדיקה ומי שמוצא את ההחזקות שלה שונים** (נמצא בזמן כתיבת ההערות שלהן): אף אחד
+  לא מוצא את `proc_tests` (‏`proc_use`); `tree_build_recent` מצהירה על `recent`, שהספק שלה אף
+  פעם לא נותן; `work` מצהירה על `wt_changes_stay` ו-`wt_session_stays` כערך, כשהן הערות שלא
+  מחזיקות כלום (כמו שהמילה של הבעלים על תיקיות build מבקשת); ספקים נותנים את `other_disk`
+  והחזקות של `open`, `keep`, `claims`, `here`, `off` ו-`inside` מחוץ לבדיקה. כל הערה אומרת מה
+  הקוד עושה.
+- **נתיבים שאף מבחן לא מריץ**: `open_unknown` שספק רושם, `other_disk`, `temp_unknown`,
+  `procs_in_repo`, `procs_unknown_repo`, `wt_in_use_unknown`, `procs_unknown`,
+  `release_files_unknown`, `tree_dirty_unknown`, `tree_procs_unknown`, `tree_no_head`,
+  `kind_off` עצמו; לספקים, מקור חסר או בלתי קריא ל-worktrees, ל-AI ולתיקיות הטיוטה; runtime
+  שאי אפשר לקרוא סימולטור שלו (`devices_unread`). קובץ הפלטפורמה של Linux רץ ב-macOS רק דרך
+  ה-`/proc` המדומה.
 - **שם שמתנגש עם המודל:** הטיפוס `Fact` להחזקה, שגם הערות משתמשות בו.
 - **לא קוראים איזה מכשיר מוצג בחלון של Simulator.app**: Simulator.app פתוח מחזיק בכל
   סימולטור שרץ, מה ששלב 2 מתיר כברירת מחדל.

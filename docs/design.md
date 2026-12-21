@@ -152,266 +152,73 @@ the action allows its methods. Each kind chooses its checks, with their paramete
 ([model.md](model.md#2-kind)). A check only one kind needs may live with its provider; it
 is still a check, and the core asks it like any other ([model.md](model.md#4-check)). Every
 kind also gets, without saying so, the [checks that apply to every
-resource](#checks-that-apply-to-every-resource).
+resource](#checks-that-apply-to-every-resource). Each resource carries its reasons, costs
+and how it comes back as structured facts (`code` and values), so the CLI words them in
+English and the page in any language.
 
-Each section below is that provider's and its kinds' specification until they are written
-in the model's form; then what their declarations and comments say leaves this page
-([adding.md](adding.md#documenting-a-module)). The same holds for the holders' sections.
-
-In the tables below, "Found by" says which check: a check in the provider, a check the kind
-chooses, or a check on every resource.
-
-The two checks many kinds choose today:
-
-- **Recent use**: a set of paths, and a number of days from the settings. A date that can't
-  be told is an unknown holding.
-- **A process inside**: a process works in it or runs from it. Processes that can't be
-  listed are an unknown holding on every resource that chose this check.
-
-Each resource carries its reasons, costs and how it comes back as structured facts (`code`
-and values), so the CLI words them in English and the page in any language.
+**Each provider documents itself in its own file** ([adding.md](adding.md#documenting-a-module)):
+what it reads, what it finds when that is absent or can't be read, what it doesn't see, and
+its tests. Each kind's line says where it is found from and the owner's word on it; what it
+loses, how it comes back and what can't, in its declaration. The holdings are its checks',
+each documented in `checks.rs`. The modules view and `sparekit modules` list them all. What
+stays here belongs to no one provider.
 
 ### Worktrees
 
-One kind, `worktree`, action worktree.
-
-**Found from** `git worktree list --porcelain` of every repo under the scan roots, and the
-folders where holders say their programs make worktrees: `<repo>/.claude/worktrees/*`,
-`~/.cursor/worktrees`, `~/.codex/worktrees`, `~/.gemini/antigravity/worktrees`. The holder
-that says where also says whose the worktree is.
-
-**Facts shown, not holdings**: size (allocated blocks; hard-linked and cloned blocks are
-counted in every place that has them), what removing frees at least ("Measuring"), the
-branch, and whether it is merged (`git rev-list --count <default>..HEAD` is 0; squash merges
-are caught with `git cherry`).
-
-| Holding | Type | Found by |
-|---|---|---|
-| uncommitted changes (`git status --porcelain` is not empty) | value | a check in the provider |
-| ignored files that aren't build output, over `save_limit_mb` (100 MB) together | value | a check in the provider |
-| a finished package in one of its build folders (see `build-dir`) | value | a check in the provider |
-| git can't list its ignored files, or a build folder in it can't be read | unknown | a check in the provider |
-| locked (`git worktree list` says `locked`) | review | a check in the provider |
-| a process inside | use | a chosen check |
-| recent use, when no program's records cover it: touched within `recent_days` (7) | use | a chosen check |
-| an open conversation, a running session or a lease that names it | use | every resource: programs' records |
-
-"Touched" for recent use is the newest of the worktree's folder, its index, its HEAD and its
-HEAD reflog. A worktree a session holds counts its quiet days from git's reflog, not from the
-dates of its files.
-
-**Removed by** the method `worktree`, the core's transaction: copy out the ignored files git
-doesn't keep, write the intent to the log, `git worktree remove` without `--force`, then look
-at what happened ("Restore").
-
-**Comes back**: its checked-out files and the copied-out ignored files, not its build
-folders: `git worktree add <path> <branch>`, detached at its last commit if the branch is
-gone.
+`src/worktrees.rs`: the worktrees git lists under the scan roots, and those where holders say
+their programs make them. One kind, `worktree`, removed by the core's transaction
+([Removal](#removal)).
 
 ### Worktree builds: the build folders inside a worktree
 
-One kind, `worktree-build`, action trash. A worktree that has to stay often holds tens of
-gigabytes of `target` and `node_modules`. Those can go without it, and `restore` brings them
-back from the Trash. Every holding below is checked at the scan and again right before the
-removal:
-
-| Holding | Type | Found by |
-|---|---|---|
-| it isn't plainly build output: not a known build name, git doesn't ignore it, git tracks something in it, it is a symlink, or a git repo sits anywhere inside it | value | a check in the provider |
-| what that needs can't be read | unknown | a check in the provider |
-| a finished package, or a file a build doesn't make, in it | value | a check in the provider |
-| the worktree is locked in git | review | a check in the provider |
-| a process inside the worktree, or an agent session running in it | use | a chosen check, and every resource: programs' records |
-| recent use: someone worked there within `worktree_build_days` (7) | use | a chosen check |
-
-- **The one repo allowed inside** (approved by the owner on 2026-12-15) is a Swift package
-  its package manager downloaded: in a `checkouts` folder, with a remote, no changed or
-  untracked file, no stash, and no commit its remote and tags don't have, the reflog
-  included. If any of that can't be read, the folder is kept.
-- **Recent use** is the newest of: the worktree's folder, its HEAD, the last entry in its
-  HEAD reflog, every changed, untracked or ignored file that isn't build output, the build
-  folder's own upper levels, and the last activity of the session that holds it. If one of
-  them can't be told, the folder is kept. The date of the index isn't proof of work: an app
-  running `git status` rewrites it (on the test Mac, in 11 idle worktrees on the same day).
-  It still counts, as in recent use of a worktree, for a worktree no program's records cover.
-  No flag and no agent tool lowers the 7 days; only the user's own settings file does, and
-  the scan then says so.
-- **Not holdings here**: uncommitted changes and an open, quiet session (safety rule 4).
-  Neither is touched, and the session builds or installs again. Both are named on the
-  resource, so the person deciding sees them.
-- The build folders of a worktree that can go whole aren't listed, as they go with it. They
-  are left out only after the core has decided, so leaving a row out never drops a
-  holding: a build folder of a kind that is off keeps its worktree, which says why. The
-  totals count a listed folder once, as itself and not again in its worktree. Taking a
-  folder out leaves its parent's date as it was, so it doesn't pass for work on the worktree.
+`src/worktree_builds.rs`: the build folders of a worktree that stays, found by the worktrees
+provider. One kind, `worktree-build`, to the Trash.
 
 ### Caches
 
-Fourteen kinds, found from the scan roots, Xcode's folders, the tools' own folders and the
-repos that name versions.
-
-| Kind | Action | Kept when (holdings) | Comes back |
-|---|---|---|---|
-| `build-dir`: a build folder (`node_modules`, `target`, `.build`, `.venv`, `Pods`…) in a repo under the scan roots | trash | use: the repo was worked on within `build_stale_days` (30) (its index, HEAD, HEAD reflog or the folder's upper levels), or a process inside the repo or a file in the folder open. Value: git doesn't ignore the folder, git tracks a file in it, or it holds a git repo, a file no build makes, or a finished package | the next install or build |
-| `xcode-derived`: Xcode DerivedData, per project | trash | use: a process inside, or built or opened within `tool_days` (7) | the next Xcode build (a full build and re-index) |
-| `xcode-device-support`: per OS version | trash | use: copied within `tool_days` (7). Value: it is the newest of its platform | Xcode copies it again from the device |
-| `cache`: tools' caches (Homebrew, npm, pnpm, Yarn, CocoaPods, pip, uv, Go modules and builds, Gradle, Cargo, Maven, Bun, SwiftPM, JetBrains, Cypress, Puppeteer, Bazel, Hugging Face datasets, and the simulators Xcode keeps for previews and tests) | show | always: listed from the size floor up, each with its tool's own clean command when it has one | the next install or build |
-
-- **Only main checkouts are walked** (a folder with a `.git` directory), up to 4 folders
-  deep, never into a nested repo or worktree; worktrees are the worktrees provider's.
-- **Build folders of repos worked on lately are listed as kept**, with their size, so the
-  largest folders aren't hidden.
-- **Build folders under `min_build_mb` (20 MB) aren't listed.**
-- **A finished package** is a `.dmg`, `.pkg`, `.ipa`, `.aab`, `.apk`, `.xcarchive`, `.msi`,
-  `.msix`, `.deb`, `.rpm`, `.AppImage` or `.exe`, a signed `.app`, a `.dSYM`, or a `.zip`
-  with a version in its name, at any depth. A rebuild makes another one, not the signed copy
-  that shipped. The resource names up to three, and moving them out frees the folder. Debug
-  builds and Gradle's intermediate files don't count, nor does anything in a folder of
-  downloads (`node_modules`, `Pods`, Swift `checkouts`…). A folder that can't be read whole
-  is kept. The same holds for the build folders inside worktrees, and for a worktree that
-  would go whole: `git worktree remove` deletes its build folders for good. DerivedData
-  isn't checked: Xcode puts archives elsewhere.
-- **A file no build makes** is a `.env`, a signing key, or a name from `local_files`. A
-  worktree that goes whole has them copied out; a folder that goes alone to the Trash would
-  take them along, so moving them out is left to the person.
-- **Nothing is offered when removing it frees nothing**, or under 5% of its size and less
-  than the size floor: the rest is shared with files that stay. Nor when it is on another
-  disk than the Trash, where it couldn't be moved. Both are review holdings, found by checks
-  on every resource ([below](#checks-that-apply-to-every-resource)).
-- **Package caches are only shown**: each tool's own clean command knows what is in use, and
-  sparekit can't.
-
-DerivedData is named from `WorkspacePath` in its `info.plist`: "for X", "for X, which is no
-longer there", or "shared by every project".
-
-The versions of tools, and what is only shown. Each of the first eight also chooses recent
-use: installed or used within `tool_days` (7). "Newest" is a value holding: the newest
-version of each stays.
-
-| Kind | Action | Kept when (holdings) | Comes back |
-|---|---|---|---|
-| `android-ndk`: `<sdk>/ndk/<version>` | trash | a Gradle file of a repo under the scan roots names the version; a repo builds native code without naming one; newest | SDK Manager, or `sdkmanager "ndk;<version>"` |
-| `playwright-browser` | trash | an install listed in Playwright's own `.links` folder asks for that build in its `browsers.json`; there are no links, or one can't be read | `npx playwright install` |
-| `rust-toolchain` | vendor (`rustup toolchain uninstall`) | it is rustup's default, a folder override, or named by a repo's `rust-toolchain` file; no default is set | `rustup toolchain install` |
-| `gradle-dist`: `~/.gradle/wrapper/dists` | trash | a repo's `gradle-wrapper.properties` names it; newest | the wrapper downloads it |
-| `android-sdk-part`: `platforms` | trash | a repo's Gradle files name its API level; an Android project's level can't be read; newest | the next Android build that needs it, or `sdkmanager` |
-| `android-sdk-part`: `build-tools` | trash | a repo names the version or builds with its API level; an Android project names no version, so its Gradle plugin picks one; newest | the same |
-| `node-version`: nvm, fnm | trash | `.nvmrc`, `.node-version`, `.tool-versions`, `mise.toml` or Volta's pin in a repo matches it; the manager's default, or the default can't be read; a repo asks for an alias such as `lts/*`; npm packages are installed globally in it; newest | the manager's install command |
-| `claude-version`: Claude Code's versions | trash | the `claude` link points at it, or there is no link; a process has it open; newest | `claude install <version>` |
-| `python-version`: pyenv | show | always: a virtual environment anywhere may be built on it | – |
-| `ios-backup`: iPhone and iPad backups | show | always: it may be the only copy | nothing |
-| `xcode-archive` | show | always | nothing: its dSYMs are the only way to read a shipped build's crash reports |
-
-A recheck reads the repos again, so a project that started to need a version after the scan
-keeps it. Toolchains that are links to someone's own build aren't listed.
+`src/caches.rs`: build folders of repos under the scan roots, Xcode's folders, tools'
+versions and caches; fourteen kinds.
 
 ### Devices: simulators, emulators and VMs
 
-Five kinds. These are the largest resources that general cleaners only flag.
-
-| Kind | Found from | Kept when (holdings) | Removed with | Loses |
-|---|---|---|---|---|
-| `sim-device`: iOS simulator | `xcrun simctl list devices -j` | running, or used within `device_days` (7) | `xcrun simctl delete <udid>` | nothing of yours. One with apps, or pictures beyond the samples, is left for the user to decide: deleting it is final |
-| `sim-runtime`: simulator runtime | `xcrun simctl runtime list -j` | a simulator on it runs or has apps; used within `device_days`; simctl says it isn't deletable | `xcrun simctl runtime delete <id>` | nothing of yours: a download. Empty simulators on it stop working until it is back |
-| `android-avd`: Android emulator | `~/.android/avd/*.ini` and `*.avd`, when the folder has an emulator's `config.ini` (an `.ini` can point anywhere) | running (its `-avd` command line, or the pid in its lock file); used within `device_days` | moved to the Trash with its `.ini` | its apps, their data, snapshots |
-| `android-image`: Android system image | `<sdk>/system-images/*/*/*` with a package file | an emulator boots from it | moved to the Trash | nothing of yours: a download |
-| `vm` | the tool's disk folder (Colima, Lima, Docker Desktop, OrbStack, Podman); for Parallels and UTM each `*.pvm`, `*.macvm` or `*.utm` in their default folder | always: shown only | never | every image, container and volume; for Parallels and UTM the whole computer |
-
-- **Simulator sizes** are what simctl reports (`dataPathSize`); walking 100 GB of simulators
-  on every scan would make the page's rescans too slow. Everything else is allocated blocks.
-- **"Used"** is simctl's `lastBootedAt` or the newest of the simulator's `device.plist` and
-  data folder; for a runtime its `lastUsedAt`; for an emulator the newest file in its folder.
-- **Android goes to the Trash** because `sdkmanager` and `avdmanager` are often not
-  installed (Android Studio doesn't install the command-line tools by default), and the
-  Trash can be undone. The space comes back when the Trash is emptied, and the result says so.
-- **VMs are never removed.** Nothing outside a VM can tell which of its images, containers
-  and volumes, or files, matter. sparekit shows the size and the tool's own way to shrink it.
-  A Parallels or UTM machine kept outside the default folder isn't listed.
-- **The command that removes is built from the fresh look** of the recheck, never from the
-  saved scan.
+`src/items.rs`: simulators, their runtimes, Android emulators and images, and VMs; five
+kinds. VMs are only shown.
 
 ### AI models and agents' data
 
-| Kind | Action | Kept when (holdings) |
-|---|---|---|
-| `ai-model`: a model in the Hugging Face hub, LM Studio or Whisper's folder | trash | use: a file of it open (a check on every resource), or a file in it read or written within `model_idle_days` (30). A model in LM Studio's folder is only shown: nothing there tells a download from a model the user converted or trained |
-| `ai-data`: what holders say their programs keep (the conversations and data of Claude Code, the Claude app, Codex, Gemini, Cursor and AnythingLLM), and Ollama's models | show | always |
-
-- **Hugging Face's shared files.** Newer versions keep big files once, in `hub/blobs`, and
-  each model links to them. The files only this model links to go with it and count in its
-  size; files another model links to stay. A layout marked with another version is kept whole.
-- **Reads are recorded only roughly** by the system, so a recent one keeps a model, and an
-  old one proves nothing. That is why models go to the Trash.
-- **Ollama** shares files between models in its own format, so only `ollama rm` is safe there.
+`src/ai.rs`: models in the Hugging Face hub, LM Studio and Whisper's folders, and what
+holders say their programs keep; two kinds.
 
 ### Agents' scratch folders
 
-One kind, `agent-temp`, action trash. Claude Code gives every session a scratch folder in
-the folder its holder names (`claude-<uid>` under the system's temp folder), and nothing
-clears them until a reboot. Each session's folder is one resource.
+`src/agent_temp.rs`: the scratch folder Claude Code gives each session; one kind,
+`agent-temp`, to the Trash. What it holds may be the user's, so removing it is never shown
+as "nothing of yours".
 
-| Holding | Type | Found by |
-|---|---|---|
-| its session is running, or is open in the Claude app even with no process, when the folder's name is the session's id | use | every resource: programs' records |
-| a record of sessions can't be read | unknown | every resource: programs' records |
-| a process inside, or a file in it open | use | a chosen check; every resource: open files |
-| a change anywhere in it within `recent_days` (7); every file is looked at | use | a chosen check |
-| a file in it can't be read for its date | unknown | a chosen check |
+### Across providers
 
-Most of the space is in folders named by a number sparekit can't tie to a session. Those go
-by the last change alone, and the resource says so. What a scratch folder holds may be the
-user's (a draft, a download), so removing it is never shown as "nothing of yours". It comes
-back with `restore` until the Trash is emptied.
+- **A finished package** (`release_files.rs`) is a `.dmg`, `.pkg`, `.ipa`, `.aab`, `.apk`,
+  `.xcarchive`, `.msi`, `.msix`, `.deb`, `.rpm`, `.AppImage` or `.exe`, a signed `.app`, a
+  `.dSYM`, or a `.zip` with a version in its name, at any depth. A rebuild makes another
+  one, not the signed copy that shipped. Debug builds, Gradle's intermediate files and
+  folders of downloads (`node_modules`, `Pods`, Swift `checkouts`…) don't count. A folder
+  that can't be read whole is kept. It holds a build folder, a worktree's build folder, and
+  a worktree that would go whole: `git worktree remove` deletes its build folders for good.
+- **A file no build makes** (`local_files.rs`) is a `.env`, a signing key, or a name from
+  `local_files`. A worktree that goes whole has them copied out; a folder that goes alone to
+  the Trash would take them along, so moving them out is left to the person.
+- **A recheck reads the sources again**, and the command that removes is built from that
+  fresh look, never from the saved scan: a project that started to need a version after the
+  scan keeps it.
 
 ### Processes
 
-Six kinds, action stop: a resource is a running process with what it started, keyed by its
-pid and start time. Not a "memory cleaner": macOS manages memory well by itself. This only
-finds programs that nobody is using.
-
-| Kind | Found by |
-|---|---|
-| `proc-emulator`: Android emulator | a `qemu-system-*` process with `-avd` |
-| `proc-simulator`: iOS simulator | `xcrun simctl list devices booted` |
-| `proc-dev`, `proc-mcp`, `proc-shell`: dev server, MCP server, an agent's shell | a known program whose starter has ended (its parent is launchd), that isn't one of launchd's own services and doesn't come from an app or the system |
-| `proc-session`: an agent session | its holder's records, or its program's name, or the script when the program is `node` or `python` |
-
-A process can be stopped only when it has run for `min_process_hours` (24), and has none of
-these holdings:
-
-- **simulators**, each device apart: a process names its UDID (`simctl spawn`, `simctl io`,
-  `xcodebuild -destination id=…`), or addresses simulators with none, which holds every
-  booted one; Simulator.app shows its window (when window titles can't be read,
-  Simulator.app open holds every one); Xcode's debugger is attached to a process in it, or
-  Xcode builds or tests for it; its processor time moves. Its last use is the latest
-  change in its data folder, not its boot. Who booted it isn't asked: no source tells.
-  **Not yet so in the code:** which device a window shows isn't read, so Simulator.app
-  open holds every one;
-- **emulators**: what started it still runs; it has a window (one started by Android Studio
-  shows inside Studio's, so it counts as hidden only once Studio is gone); something other
-  than `adb` is connected to it; it uses 10% CPU or more;
-- **the others**: a terminal holds it, a process under it is an agent, it has an open
-  connection (except between its own parts), or it uses 2% CPU or more with everything
-  under it.
-
-A single look can fall between two bursts of work, so the scan also keeps the processor time
-used so far, and the recheck refuses when it moved more than an idle program's would (1
-second and 0.5% of the time that passed; 10% for an emulator).
-
-- **A server people also run for themselves and leave on** (`http.server`, `uvicorn`,
-  `flask`, `rails`, `puma`, `serve`, `npm start`, `npm run preview`) is a review holding:
-  shown and left to the user.
-- **Gradle's and Kotlin's daemons aren't listed**: they always outlive what started them,
-  and end by themselves.
-- **An unknown program is never listed**: an orphan can also be someone's own server,
-  started on purpose.
-- **An agent's shell left behind is recognized only for Claude Code**, from its shell
-  snapshots, which its holder reads. The others' look like any other `zsh -c`, so they
-  aren't offered.
-- **Stopping** sends SIGTERM to the process, waits, and then to what is left of the ones it
-  had started. One that ignores it is reported as still running. Simulators go with
-  `simctl shutdown`. `sparekit stop` and the MCP's `stop` ask the user the way `remove`
-  does, and the log gets the program's name only.
+`src/procs.rs`: six kinds, action stop. A resource is a running process with what it
+started, keyed by its pid and start time. Not a "memory cleaner": this only finds programs
+nobody is using, and stops one only after `min_process_hours` (24) with none of its checks'
+holdings. **Stopping** sends SIGTERM, then to what is left of what it started; simulators go
+with `simctl shutdown`. `sparekit stop` and the MCP's `stop` ask the user the way `remove`
+does, and the log gets the program's name only.
 
 #### Agent sessions and their memory
 
@@ -506,73 +313,34 @@ lets providers find those resources and say whose they are. The records below ar
 sparekit reads each only in the form it was written against, and any other form is records
 that couldn't be read.
 
+Each holder documents itself above its declaration in `holders/`
+([adding.md](adding.md#documenting-a-module)): its program and how its processes are told,
+its records and the versions it knows, what reads as unreadable, and its tests.
+
 ### Claude Code
 
-- **Its records**: `<config>/sessions/<pid>.json`, one for each running session: its pid
-  and start time, its status (`idle` or working) and since when, the folder it works in, and
-  `entrypoint` (`claude-desktop` when the Claude app opened it). Its conversations are in
-  `<config>/projects/` (`<id>.jsonl`): a session whose conversation is there can come back.
-  `<config>` is where `CLAUDE_CONFIG_DIR` says, or `~/.claude`.
-- **What it makes**: worktrees in `<repo>/.claude/worktrees`; a scratch folder for each
-  session in `claude-<uid>` under the system's temp folder; its data, `~/.claude/projects`.
-- **Telling its processes**: the program `claude`, or `node` running
-  `@anthropic-ai/claude-code`. A process under a session is its own (its `git`, run with
-  `protocol.ext.allow=never`; an MCP server that started with it) or asked for (a shell its
-  tool ran, known from its shell snapshots).
+`holders/claude.rs`, `CODE`: its running sessions and their state; its worktrees and each
+session's scratch folder.
 
 ### The Claude app
 
-Another program than Claude Code, so a holder of its own.
-
-- **Its registry** of the worktrees it made, `~/Library/Application Support/Claude/git-worktrees.json`,
-  read only at schema version 2. Each entry has `leasedBy: local_<session id>`. The
-  session's own file, `claude-code-sessions/*/*/local_<id>.json`, says `isArchived`.
-- **States it reads**: a worktree leased by a session, and a session open in the app. A
-  worktree leased by a session that isn't archived is held, however old it is. One whose
-  session is archived is judged by the other holdings, recent use among them. On the test
-  Mac, 17 of 23 leased worktrees had not been touched for more than 7 days: recent use alone
-  would have offered them.
-- Another schema version, or a file it can't parse, is reported in the scan and keeps every
-  worktree (safety rule 10).
-- **What it makes**: `vm_bundles` in its data folder.
+`holders/claude.rs`, `DESKTOP`: another program than Claude Code, so a holder of its own. Its
+registry of the worktrees its sessions lease, read only at the schema version it was
+written against; any other keeps every worktree (safety rule 10).
 
 ### Codex
 
-- **Its records**: the newest `state_<n>.sqlite` in `~/.codex`, whose `threads` table gives
-  each thread's `cwd`, `title`, `updated_at` and `archived`. Read only while those columns
-  exist.
-- It is read with the SQLite linked into sparekit, read-only. When that open fails it reads
-  the file as it stands (`immutable=1`) only if the write-ahead log beside it is empty: the
-  one open thread may be in the log and not yet in the file. Otherwise the list couldn't be
-  read, and keeps every worktree, like a file it can't read at all.
-- **What it makes**: worktrees in `~/.codex/worktrees`; its data, `~/.codex/sessions`.
+`holders/codex.rs`: its threads, read-only from its SQLite database.
 
 ### Antigravity
 
-- **Its records**: the app, its `agy` command and its editor each may keep a
-  `conversation_summaries.db` (`antigravity`, `antigravity-cli`, `antigravity-ide` under
-  `~/.gemini`), with much the same conversations. Each list that exists is read. A
-  conversation one list marks archived is archived only while no other list shows it later
-  than that: one taken up again from the command is open. A time that can't be read may be
-  later. Times are read with their zone.
-- Its editor has been seen keeping no list of its own; where none is there, its worktrees go
-  by recent use.
-- **What it makes**: worktrees in `~/.gemini/antigravity/worktrees`; its data, `~/.gemini`.
+`holders/antigravity.rs`: the conversation lists of its app, its `agy` command and its
+editor, each that exists.
 
 ### Cursor
 
-Called Grok Build since 2026-11-30.
-
-- **Its records**: `User/globalStorage/state.vscdb` in its data folder lists each chat in
-  `composerHeaders` (with `isArchived`), and the chat's own data names its worktree
-  (`gitWorktree.worktreePath`, or `reservedWorktree` once its changes were applied). A list
-  that can't be read keeps every worktree. A Cursor that keeps chats without that list has
-  chats sparekit can't place, which is a list that couldn't be read; one with no chat at
-  all says nothing.
-- The fields were read from the code of version 3.35.4 and its database, not yet from a chat
-  that ran in a worktree.
-- **What it makes**: worktrees in `~/.cursor/worktrees`. Its app works inside its own window,
-  so only `cursor-agent` is seen as a running session.
+`holders/cursor.rs`: called Grok Build since 2026-11-30; its chats and the worktree each
+works in.
 
 ### What sparekit knows of each
 

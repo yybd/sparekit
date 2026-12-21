@@ -390,10 +390,10 @@ folders, are in its code (`states`, `makes`): not repeated here.
 //! Tested by: the shared cases on this system, and its own tests, by name.
 ```
 
-**Until a module is written in this form, its section in [design.md](design.md) is its
-specification.** When it is, what its declaration and comment now say leaves that page,
-and a line naming the module stays: design.md keeps what belongs to no one module (the
-principle, the safety rules, the checks on every resource, the core, the ways in).
+**A module's comment and declaration are its specification**; [design.md](design.md) keeps
+a line naming it, and what belongs to no one module (the principle, the safety rules, the
+checks on every resource, the core, the ways in). A new module is written in this form
+from its first commit.
 
 **A test holds the form**, as one holds the words in ten languages: a module whose comment
 lacks a heading, or names a test that doesn't exist, fails it.

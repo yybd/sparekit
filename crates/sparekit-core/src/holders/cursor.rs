@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 ///   and a program under `/cursor-agent/versions/` (the `node` its command brings).
 /// Records: its chats, in `User/globalStorage/state.vscdb`, the `composerHeaders` table (name,
 ///   folder, isArchived, isWorktree, times) with each chat's `composerData` in `cursorDiskKV`
-///   for the worktree it works in or keeps. An untitled chat's folder is not counted. Where they
-///   are on each system is the platform's, not written here.
+///   for the worktree it works in or keeps. An untitled chat's folder is not counted. The fields
+///   were read from version 3.35.4's code and database, not yet from a chat that ran in a
+///   worktree. Where they are on each system is the platform's, not written here.
 /// Not read: chats kept the older way, in `cursorDiskKV` with no `composerHeaders` (version); a
 ///   database the query fails on, or an open chat in a worktree that names none (broken). No
 ///   database is absent; one with no chats at all is read, empty.

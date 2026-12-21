@@ -7,7 +7,7 @@ builds, its steps, and the tests that end it. A stage is done only when its test
 its lines have left [gaps.md](gaps.md); when the last stage is done, gaps.md and this page
 have nothing left to say and go.
 
-**Status:** stages 0 to 7 are built (20.12.2026). The stages after them wait.
+**Status:** stages 0 to 8 are built (21.12.2026). The stages after them wait.
 
 ## What specifies what
 
@@ -726,12 +726,38 @@ a screen reader;
 
 **Tests that end it:**
 
-- [ ] `every_module_is_documented_in_its_form`;
-- [ ] `every_test_a_module_names_exists`;
-- [ ] removing a heading from one module, by hand, fails the first; renaming a test fails
+- [x] `every_module_is_documented_in_its_form`;
+- [x] `every_test_a_module_names_exists`;
+- [x] removing a heading from one module, by hand, fails the first; renaming a test fails
       the second;
-- [ ] the link check over `docs/` and `docs/he/` is clean;
+- [x] the link check over `docs/` and `docs/he/` is clean;
 - [ ] the end-of-stage list.
+
+*Where stage 8 stands:* every named test passes; step 4 is not done as written. *Built as:*
+the 79 modules (6 providers, 31 checks, 10 holders, 2 platforms, 30 kinds) have their
+comments in the form, each ending with the tests that hold it; kinds sit one to a line.
+`contract.rs` finds every module from the code's own lists, so a module added without its
+comment fails, and so does a `Tested by` naming a test its file lacks (`fn` right after
+`#[test]`); only a sort's own headings count, so prose around them is free.
+`every_link_in_the_docs_resolves` is the link check, as a test: every relative link and
+anchor in `docs/` and `docs/he/`, anchors made as GitHub makes them. By hand: a heading
+taken out of Codex's holder failed the first test, a test renamed in `tests/evidence.rs`
+the second, each naming the module's file and line. design.md went from 821 lines to 589:
+each provider and holder keeps one line naming its file; what belongs to none stays (the
+quiet session of the Claude app, finished packages, files no build makes, the recheck, the
+holders' table, who works in a folder). The facts design.md had that no comment said (the
+Cursor version its fields come from, the evidence for the Claude app's leases) went into
+the comments first. Found on the way, and fixed apart: a simulator whose apps folder
+couldn't be read was taken for an empty one and offered for `simctl delete`, which can't
+be undone; it is now couldn't check (`device_unread`). Also found, and put in gaps.md: a
+check's declared holdings and who finds them differ in several checks, and a list of paths
+no test runs. Step 4 asked gaps.md to keep only what Windows and the goal lack; the code's
+and the interfaces' other gaps are real and still open, so they stay. The fixture's
+answers didn't move; a scan of a real Mac against stage 7, 541 resources, none differs (a
+first run differed in one simulator that shut down between the two scans). A dry run of
+one resource per method gave the scan's answer. The suite passes on macOS and on Linux in a
+container as an ordinary user, but for the known `memory` test; clippy gives no warning.
+Not done: CI, which runs at the next push.
 
 ---
 
