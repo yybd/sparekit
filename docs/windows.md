@@ -47,6 +47,13 @@ are Linux's, in `platform/winopen.rs`, whose tests run on every system: another 
 process is left alone; one whose user isn't told, in the user's session, counts as the
 user's; one of the user's, still running, that couldn't be read whole (an elevated one, when
 sparekit isn't) leaves every folder unknown; one that ended a moment after holds nothing.
+**Except a process Windows protects** (the owner's word, 21.12.2026): a protected process
+(PPL), which only a program signed by Microsoft or an antivirus maker can be, can't be read
+by anyone, administrators included; Defender's `DefenderSessionHelper.exe` runs as the user
+on every machine (*seen* on GitHub's runner), and every folder would be unknown. Read in
+part, it leaves the folders alone, as the system's own programs do on Linux, and what of it
+can be read still is. Whether it is protected is asked of Windows
+(`ProcessProtectionInformation`), never told by a name.
 The process list, the handle list, a working folder and a process's handles each failing
 alone are tested. The reading is given up on after a minute. Not read: a file a process
 mapped and then closed. The second way, asking Windows about the folder right before a

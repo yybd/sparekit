@@ -195,6 +195,8 @@ then three hard parts of its own: who works inside a folder, paths, and the Recy
   `windows-sys`, which `platform/windows.rs` calls the system through (approved
   21.12.2026, stage 9.1).
 - **Asking on an X11 screen** (2026-12-19): [linux.md](linux.md#asking-a-person).
+- **A process Windows protects** (2026-12-21): read in part, it leaves the folders alone
+  ([windows.md](windows.md#who-works-inside-a-folder)).
 - **Stopping a process on Windows**: proposed off ([windows.md](windows.md#stopping-a-process)).
 
 ## Checks
