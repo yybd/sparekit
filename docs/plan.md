@@ -7,7 +7,7 @@ builds, its steps, and the tests that end it. A stage is done only when its test
 its lines have left [gaps.md](gaps.md); when the last stage is done, gaps.md and this page
 have nothing left to say and go.
 
-**Status:** stages 0 to 8 are built (21.12.2026). Stage 9: steps 9.1 and 9.2 are built (9.2 waits for its hand check); the steps after them wait.
+**Status:** stages 0 to 8 are built (21.12.2026). Stage 9: steps 9.1 to 9.3 are built (9.2 and 9.3 wait for their hand checks); the steps after them wait.
 
 ## What specifies what
 
@@ -794,8 +794,14 @@ steps. 9.2 is built: who works inside a folder is read from each process's memor
 system's list of handles and its modules ([windows.md](windows.md#who-works-inside-a-folder)),
 by rules in `platform/winopen.rs` whose tests, each way failing alone among them, run on
 every system; `this_system_answers_every_fact` reads the real one on Windows's runner.
-*Not yet:* 9.2's hand check, a scan on a real Windows machine read against the system's own
-tools (Resource Monitor, `handle.exe`); until then `can_change` stays closed.
+9.3 is built: the Recycle Bin, by a rename with the note Explorer reads
+([windows.md](windows.md#the-recycle-bin)); the fifteen cases pass on Windows on the Linux
+and the Windows layouts, those that need a later step or a Unix scene saying which (CI,
+21.12.2026: 125 library tests, the cases and the providers' tests). A program's name is now
+read the same from either system's path. *Not yet:* the hand checks, a scan on a real
+Windows machine read against the system's own tools (Resource Monitor, `handle.exe`) and a
+build folder gone to the bin and back there; `tests/safety.rs`, `tests/interfaces.rs` and
+`tests/holders_out.rs` on Windows. Until the hand checks `can_change` stays closed.
 
 ## After the plan
 

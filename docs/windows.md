@@ -139,13 +139,28 @@ Cursor's under `%USERPROFILE%` as on macOS (*check*). The Claude app keeps its d
 ## The Recycle Bin
 
 On Windows the platform carries out moving to the Trash with the Recycle Bin
-([model.md](model.md#7-core)). A resource goes to the bin through `IFileOperation` with
-`FOFX_RECYCLEONDELETE`.
+([model.md](model.md#7-core)). Proposed first: through `IFileOperation` with
+`FOFX_RECYCLEONDELETE`, which must be told to fail, or it deletes for good what is too big
+for the bin, or everything when the bin is off.
 
-- **It must be told to fail.** Otherwise it deletes for good what is too big for the bin, or
-  everything when the bin is off.
-- **Putting back needs the item's identity in the bin**, so the log keeps that, not only a
-  path.
+**Built (stage 9.3): a rename, as on the other systems.** Each user's bin is a folder,
+`C:\$Recycle.Bin\<SID>`. A thing is renamed into it under a name as Windows gives it (`$R`
+and six letters or digits, with its extension), and the note Explorer reads is written
+beside it (`$I`, version 2: where it was, in its one form, and when it went), so Explorer
+lists it and can put it back. It comes back by the same rename, and the note goes. The log
+keeps the `$R` path: that is the thing's identity in the bin. A rename never deletes for
+good, whether the bin is full or off; a thing on another drive fails, and nothing moves.
+Windows makes the folder at the first thing put in the bin; until then there is none, and
+what sparekit removes waits in its own folder (it doesn't make the bin: Windows gives it its
+own permissions). A folder's size in the note is 0, which only the bin's size column shows.
+The names and the note are worked in `platform/winbin.rs`, whose tests run on every system.
+
+The fifteen cases run on Windows, on the Linux and the Windows layouts of the made-up
+machine (`tests/fixture`); the Windows layout answers as the Linux one on every system. A
+case that stops a process (9.6), removes a worktree (9.5), or builds its scene with a Unix
+mode or `/proc` stays Unix only and says so; so do `tests/safety.rs`, `tests/interfaces.rs`
+and `tests/holders_out.rs` for now. *Not yet:* a build folder gone to the bin and back on a
+real machine, by hand.
 
 ## The app
 
