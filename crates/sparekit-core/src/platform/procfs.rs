@@ -127,10 +127,25 @@ pub fn open_files(root: &Path, only_cwd: bool, uid: u32) -> Result<Vec<Open>, St
     let mut ours: Option<Vec<Mount>> = None;
     // Asked after a read failed: one that has ended since, or is ending (a zombie keeps its
     // status and loses its files), holds nothing open.
-    let own = |dir: &Path| {
+    let running_own = |dir: &Path| {
         let pid = dir.file_name().and_then(|n| n.to_str()).and_then(|n| n.parse().ok()).unwrap_or(0);
         let running = stat(root, pid).is_some_and(|(_, f)| !matches!(f.first().map(String::as_str), Some("Z" | "X" | "x")));
         running && text(dir.join("status")).and_then(|s| field(&s, "Uid:")).is_some_and(|u| u == u64::from(uid))
+    };
+    // A process that is exiting has let go of its folder and files and still shows as
+    // running for a moment, until it is a zombie: looked at again a little later, one
+    // that ended holds nothing, and one still there and still unreadable holds as before.
+    let own = |dir: &Path, unreadable: &dyn Fn() -> bool| {
+        if !running_own(dir) {
+            return false;
+        }
+        for _ in 0..5 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            if !running_own(dir) || !unreadable() {
+                return false;
+            }
+        }
+        true
     };
     let in_part = |pid: i32, _dir: &Path| {
         let command = stat(root, pid).map(|s| s.0).unwrap_or_default();
@@ -145,8 +160,12 @@ pub fn open_files(root: &Path, only_cwd: bool, uid: u32) -> Result<Vec<Open>, St
             }
             // Another user's isn't ours to read; one of ours that ended between the two
             // reads has no files open.
-            Err(_) if own(&dir) && !system_own(root, pid) => return Err(in_part(pid, &dir)),
-            Err(_) if own(&dir) => None,
+            Err(_) if own(&dir, &|| fs::read_link(dir.join("cwd")).is_err()) => {
+                if !system_own(root, pid) {
+                    return Err(in_part(pid, &dir));
+                }
+                None
+            }
             Err(_) => continue,
         };
         let command = stat(root, pid).map(|s| s.0).unwrap_or_default();
@@ -192,7 +211,7 @@ pub fn open_files(root: &Path, only_cwd: bool, uid: u32) -> Result<Vec<Open>, St
                     }
                 }
             }
-            Err(_) if own(&dir) && !system_own(root, pid) => return Err(in_part(pid, &dir)),
+            Err(_) if !system_own(root, pid) && own(&dir, &|| fs::read_dir(dir.join("fd")).is_err()) => return Err(in_part(pid, &dir)),
             Err(_) => {}
         }
         for l in text(dir.join("maps")).unwrap_or_default().lines() {
@@ -596,6 +615,26 @@ mod tests {
         w("62/status", "Name:\tsudo\nUid:\t1000\t0\t0\t0\n");
         w("62/cmdline", "sudo\0-n\0/tmp/job\0");
         assert!(open_files(r, true, 1000).unwrap_err().contains("pid 62"));
+    }
+
+    /// A process that is exiting has let go of its folder before it shows as ended: when it
+    /// ends a moment after the failed read, it holds nothing; one still there still holds.
+    #[test]
+    fn a_process_that_ends_right_after_a_failed_read_holds_nothing() {
+        let t = proc();
+        let r = t.path().to_path_buf();
+        fs::create_dir_all(r.join("70")).unwrap();
+        fs::write(r.join("70/stat"), "70 (git) R 10 70 70 0 -1 0 0 0 0 0 1 1 0 0 20 0 1 0 100 1 1\n").unwrap();
+        fs::write(r.join("70/status"), "Name:\tgit\nUid:\t1000\t1000\t1000\t1000\n").unwrap();
+        let ending = r.clone();
+        let end = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            fs::write(ending.join("70/stat"), "70 (git) Z 10 70 70 0 -1 0 0 0 0 0 1 1 0 0 20 0 1 0 100 1 1\n").unwrap();
+        });
+        assert!(open_files(&r, true, 1000).is_ok(), "it ended: nothing of it to hold");
+        end.join().unwrap();
+        fs::write(r.join("70/stat"), "70 (git) R 10 70 70 0 -1 0 0 0 0 0 1 1 0 0 20 0 1 0 100 1 1\n").unwrap();
+        assert!(open_files(&r, true, 1000).unwrap_err().contains("pid 70"), "still there, still unreadable");
     }
 
     #[test]

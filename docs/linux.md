@@ -54,6 +54,10 @@ choose. It is read from `/proc` directly: `lsof` is not installed by default (*s
   `(sd-pam)` such a one started, leaves the folders alone, and what of it can be read
   still is. Its program is read from its command line, which a process can change; a
   setuid program of the user's (`sudo`) is not the system's, and still keeps every folder.
+- **A process that is exiting** has let go of its folder and files while it still shows as
+  running. One that can't be read is looked at again for a tenth of a second: if it ends
+  in that time it holds nothing, and if it is still there and still unreadable it holds as
+  above.
 
 ## Processes
 
