@@ -7,7 +7,7 @@ builds, its steps, and the tests that end it. A stage is done only when its test
 its lines have left [gaps.md](gaps.md); when the last stage is done, gaps.md and this page
 have nothing left to say and go.
 
-**Status:** stages 0 to 8 are built (21.12.2026). Stage 9: step 9.1 is built; the steps after it wait.
+**Status:** stages 0 to 8 are built (21.12.2026). Stage 9: steps 9.1 and 9.2 are built (9.2 waits for its hand check); the steps after them wait.
 
 ## What specifies what
 
@@ -790,7 +790,12 @@ look until 9.2, so nothing is offered, and `can_change` closes the system.
 job; test files and tests whose scenes need Unix modes, links or `sh`, or a method Windows
 doesn't carry out yet, are Unix only, each naming the step that brings it back. CI passes
 on Windows (21.12.2026): 117 library tests run there, the integration files wait for their
-steps. *Not yet:* 9.2, who works inside a folder, which needs the owner's word to open.
+steps. 9.2 is built: who works inside a folder is read from each process's memory, the
+system's list of handles and its modules ([windows.md](windows.md#who-works-inside-a-folder)),
+by rules in `platform/winopen.rs` whose tests, each way failing alone among them, run on
+every system; `this_system_answers_every_fact` reads the real one on Windows's runner.
+*Not yet:* 9.2's hand check, a scan on a real Windows machine read against the system's own
+tools (Resource Monitor, `handle.exe`); until then `can_change` stays closed.
 
 ## After the plan
 

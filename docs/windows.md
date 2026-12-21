@@ -6,13 +6,12 @@ What is the same on every system, and the order a system is opened in, are in
 [systems.md](systems.md). This page is how Windows is to answer; *seen* was looked at on a
 Windows 11 ARM64 virtual machine.
 
-**Built (stage 9.1):** `platform/windows.rs` answers every question below through Windows's
-own calls (`windows-sys`), and a path's one form is `platform/winpath.rs`. Who works inside
-a folder is not read yet: `open_files` says it couldn't look, so every resource with a place
-on the disk has an unknown holding and nothing is offered. `can_change` closes the system
-and only `scan` ships ([systems.md](systems.md#opening-a-system-step-by-step)); every method
-but `none` is review. The file's own comment says what each answer reads and what stays
-unknown.
+**Built (stages 9.1 and 9.2):** `platform/windows.rs` answers every question below through
+Windows's own calls (`windows-sys`); a path's one form is `platform/winpath.rs`, and who
+works inside a folder is read as [below](#who-works-inside-a-folder). `can_change` closes the
+system and only `scan` ships ([systems.md](systems.md#opening-a-system-step-by-step)) until
+a scan is checked by hand on a real machine; every method but `none` is review. The file's
+own comment says what each answer reads and what stays unknown.
 
 ## Who works inside a folder
 
@@ -36,6 +35,22 @@ asks every check again right before removal. A process that can't be read is rep
 not read. When the way used at that moment can't run, the check couldn't look, whether or
 not the other can: every resource with a place on the disk has an unknown holding, and
 nothing is removed. A scan-only test covers each way failing alone.
+
+**Built (stage 9.2): the first.** Each process of the user's is read three ways: its working
+folder from its own memory (its PEB's `CurrentDirectory`, the 32-bit copy for a WOW64
+process), the files its handles name (the system's list of handles, `NtQuerySystemInformation`;
+each file handle is copied and asked its path, only when it is a file on a disk, since asking
+a pipe can hang), and its program and the modules it loaded (a native addon in
+`node_modules` has no handle open). Whose a process is comes from its SID
+(`WTSEnumerateProcessesEx`), so an elevated process of the user's is the user's. The rules
+are Linux's, in `platform/winopen.rs`, whose tests run on every system: another user's
+process is left alone; one whose user isn't told, in the user's session, counts as the
+user's; one of the user's, still running, that couldn't be read whole (an elevated one, when
+sparekit isn't) leaves every folder unknown; one that ended a moment after holds nothing.
+The process list, the handle list, a working folder and a process's handles each failing
+alone are tested. The reading is given up on after a minute. Not read: a file a process
+mapped and then closed. The second way, asking Windows about the folder right before a
+removal, waits for 9.3, when there are removals.
 
 ## Stopping a process
 
