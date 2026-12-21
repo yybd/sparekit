@@ -6,7 +6,11 @@
 //! handles (from the system's list of handles), and its program and the modules it loaded.
 //! The rules are Linux's (`procfs::open_files`): another user's process isn't ours to read;
 //! one of ours, still running, that couldn't be read whole leaves every folder unknown, since
-//! a file it holds could be anywhere (what wasn't looked at holds).
+//! a file it holds could be anywhere (what wasn't looked at holds). Not one Windows
+//! protects (a protected process, which only a program signed by Microsoft or an antivirus
+//! maker can be, and which no other program can read: Defender's own, on every machine):
+//! by the owner's word of 21.12.2026 it leaves the folders alone, as the system's own
+//! programs do on Linux, and what of it can be read still is.
 
 use super::Open;
 
@@ -27,6 +31,8 @@ pub struct Seen {
     /// Still there after a part of it couldn't be read: looked at again a moment later. One
     /// that ended has let go of its folder and files.
     pub running: bool,
+    /// Windows protects it: only a signed system or antivirus program can be.
+    pub protected: bool,
     pub cwd: Result<String, ()>,
     /// (how it holds it, path): `txt` its program, `mem` a module, a handle's number.
     pub files: Result<Vec<(String, String)>, ()>,
@@ -48,19 +54,22 @@ pub fn assemble(list: Result<Vec<Seen>, String>, handles: Result<(), String>, on
         if s.whose == Whose::Others {
             continue;
         }
-        let cwd = match &s.cwd {
-            Ok(c) => c,
-            Err(()) if s.running => return Err(in_part(s, "its working folder")),
-            Err(()) => continue,
-        };
-        read += 1;
-        out.push(Open { pid: s.pid, command: s.name.clone(), cwd: one(cwd), fd: "cwd".into() });
+        let held = s.running && !s.protected;
+        match &s.cwd {
+            Ok(c) => {
+                read += 1;
+                out.push(Open { pid: s.pid, command: s.name.clone(), cwd: one(c), fd: "cwd".into() });
+            }
+            Err(()) if held => return Err(in_part(s, "its working folder")),
+            Err(()) if !s.running => continue,
+            Err(()) => {}
+        }
         if only_cwd {
             continue;
         }
         match &s.files {
             Ok(files) => out.extend(files.iter().map(|(fd, p)| Open { pid: s.pid, command: s.name.clone(), cwd: one(p), fd: fd.clone() })),
-            Err(()) if s.running => return Err(in_part(s, "its open files")),
+            Err(()) if held => return Err(in_part(s, "its open files")),
             Err(()) => {}
         }
     }
@@ -80,6 +89,7 @@ mod tests {
             whose,
             name: format!("p{pid}.exe"),
             running: true,
+            protected: false,
             cwd: cwd.map(String::from),
             files: files.map(|f| f.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()),
         }
@@ -152,5 +162,22 @@ mod tests {
         let mut m = machine();
         m.push(Seen { running: false, ..seen(40, Whose::Mine, Err(()), Err(())) });
         assert!(assemble(Ok(m), Ok(()), false).is_ok());
+    }
+
+    /// A process Windows protects (Defender's) can't be read by anyone: it leaves the
+    /// folders alone, what of it was read still counts, and one that isn't protected still
+    /// keeps every folder (the owner's word, 21.12.2026).
+    #[test]
+    fn a_protected_process_read_in_part_leaves_the_folders_alone() {
+        let mut m = machine();
+        m.push(Seen { protected: true, ..seen(50, Whose::Mine, Err(()), Ok(&[("0x10", r"C:\Users\me\repo\scan.lock")])) });
+        let all = assemble(Ok(m), Ok(()), false).expect("a protected process leaves the folders alone");
+        assert!(all.iter().any(|o| o.pid == 50 && o.cwd == std::path::Path::new(r"C:\Users\me\repo\scan.lock")), "what was read still is");
+        let mut m = machine();
+        m.push(Seen { protected: true, ..seen(50, Whose::Mine, Err(()), Err(())) });
+        assert!(assemble(Ok(m), Ok(()), false).is_ok());
+        let mut m = machine();
+        m.push(seen(50, Whose::Mine, Err(()), Err(())));
+        assert!(assemble(Ok(m), Ok(()), false).unwrap_err().contains("pid 50"), "not protected: as before");
     }
 }

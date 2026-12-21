@@ -9,7 +9,8 @@
 //!   its SID (`WTSEnumerateProcessesEx`, elevated ones included); who works inside a folder,
 //!   read three ways, by the rules in `winopen`: a process's working folder from its own
 //!   memory, the files its handles name (the system's list of handles), and its program and
-//!   modules; TCP sockets
+//!   modules (a process Windows protects, read in part, leaves the folders alone: the owner's
+//!   word, 21.12.2026); TCP sockets
 //!   (`GetExtendedTcpTable`), the service manager's processes, each process's memory and
 //!   the machine's, this computer (`MachineGuid`) and the system's version, the disk, a
 //!   file's identity (volume serial and file index). Unknown: a file a process mapped and
@@ -26,7 +27,8 @@
 //! Tested by: src/platform/winpath.rs every_spelling_of_a_path_comes_to_one_form,
 //!   inside_is_by_folder_whatever_the_case_and_spelling;
 //!   src/platform/winopen.rs each_way_of_reading_a_process_is_listed_in_one_form,
-//!   each_way_failing_alone_is_couldnt_look, whose_a_process_is_and_one_that_ended;
+//!   each_way_failing_alone_is_couldnt_look, whose_a_process_is_and_one_that_ended,
+//!   a_protected_process_read_in_part_leaves_the_folders_alone;
 //!   src/platform/mod.rs every_method_has_an_answer_on_every_system,
 //!   this_system_answers_every_fact
 
@@ -610,6 +612,19 @@ fn handle_files(h: HANDLE, handles: &[HandleEntry], file_type: u16) -> Option<Ve
     Some(out)
 }
 
+/// Windows protects the process: a protected process (PPL), which only a program signed by
+/// Microsoft or an antivirus maker can be. Asked of Windows itself, never told by a name.
+fn protected(pid: i32) -> bool {
+    use windows_sys::Wdk::System::Threading::NtQueryInformationProcess;
+    // ProcessProtectionInformation: one byte, PS_PROTECTION; 0 is not protected.
+    const PROTECTION: i32 = 61;
+    let Some(h) = open_process(pid) else { return false };
+    let mut level = 0u8;
+    // SAFETY: the handle is open; one byte is written.
+    let st = unsafe { NtQueryInformationProcess(h.0, PROTECTION, (&mut level as *mut u8).cast(), 1, std::ptr::null_mut()) };
+    st >= 0 && level != 0
+}
+
 /// What can be read of every process, and whether the handle list could be read.
 fn read_open(only_cwd: bool) -> (Result<Vec<super::winopen::Seen>, String>, Result<(), String>) {
     use super::winopen::{Seen, Whose};
@@ -689,7 +704,8 @@ fn read_open(only_cwd: bool) -> (Result<Vec<super::winopen::Seen>, String>, Resu
             std::thread::sleep(std::time::Duration::from_millis(20));
             pid_alive(pid)
         });
-        out.push(Seen { pid, whose, name: file, running, cwd, files });
+        let protected = (cwd.is_err() || files.is_err()) && protected(pid);
+        out.push(Seen { pid, whose, name: file, running, protected, cwd, files });
     }
     (Ok(out), handles_read)
 }
