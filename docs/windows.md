@@ -3,14 +3,16 @@
 *English · [עברית](he/windows.md)*
 
 What is the same on every system, and the order a system is opened in, are in
-[systems.md](systems.md). This page is how Windows is to answer. **Nothing here is built**;
-*seen* was looked at on a Windows 11 ARM64 virtual machine.
+[systems.md](systems.md). This page is how Windows is to answer; *seen* was looked at on a
+Windows 11 ARM64 virtual machine.
 
-`cargo check -p sparekit-core --target aarch64-pc-windows-msvc` fails on the platform answers
-macOS has and Windows doesn't, and only those. The first answers to write are who works
-inside a folder and a path's one form: until both pass their tests on Windows,
-`can_change` closes the system and only `scan` ships
-([systems.md](systems.md#opening-a-system-step-by-step)).
+**Built (stage 9.1):** `platform/windows.rs` answers every question below through Windows's
+own calls (`windows-sys`), and a path's one form is `platform/winpath.rs`. Who works inside
+a folder is not read yet: `open_files` says it couldn't look, so every resource with a place
+on the disk has an unknown holding and nothing is offered. `can_change` closes the system
+and only `scan` ships ([systems.md](systems.md#opening-a-system-step-by-step)); every method
+but `none` is review. The file's own comment says what each answer reads and what stays
+unknown.
 
 ## Who works inside a folder
 
@@ -135,8 +137,9 @@ On Windows the platform carries out moving to the Trash with the Recycle Bin
 ## Seen on the test machine
 
 - No C++ build tools: Rust's Windows target needs Visual Studio's Build Tools to link.
-  Checking that the code compiles works from a Mac with the target added; running the tests
-  doesn't.
+  Checking and building the tests works from a Mac with the target added and `cargo-xwin`
+  (the bundled SQLite needs a Windows C compiler); running them doesn't: they run on
+  GitHub's Windows runner.
 - `winget` is there; `sqlite3` and Git are not.
 
 ## Order

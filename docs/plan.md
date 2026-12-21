@@ -7,7 +7,7 @@ builds, its steps, and the tests that end it. A stage is done only when its test
 its lines have left [gaps.md](gaps.md); when the last stage is done, gaps.md and this page
 have nothing left to say and go.
 
-**Status:** stages 0 to 8 are built (21.12.2026). The stages after them wait.
+**Status:** stages 0 to 8 are built (21.12.2026). Stage 9: step 9.1 is built; the steps after it wait.
 
 ## What specifies what
 
@@ -781,6 +781,15 @@ step ends on a real machine and needs the owner's word to open the next.
 | 9.7 | The app and its installer | a signed installer; the dialog checked by hand |
 
 **Tests that end it:** the end-of-stage list on Windows too, and CI on three systems.
+
+*Where stage 9 stands:* 9.1 is built. *Built as:* `platform/windows.rs` answers every fact
+through `windows-sys`; `platform/winpath.rs` gives a path's one form and `inside`, by folder
+and whatever the case, its tests running on every system. `open_files` says it couldn't
+look until 9.2, so nothing is offered, and `can_change` closes the system.
+`this_system_answers_every_fact` asks the real system, on every system. CI has a Windows
+job; test files and tests whose scenes need Unix modes, links or `sh`, or a method Windows
+doesn't carry out yet, are Unix only, each naming the step that brings it back. *Not yet:*
+the suite passing on GitHub's Windows runner.
 
 ## After the plan
 

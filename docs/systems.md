@@ -3,7 +3,8 @@
 *English · [עברית](he/systems.md)*
 
 All of sparekit runs on macOS. Linux scans, removes and stops every kind, and brings back
-what its method lets come back, from the command line, through an agent and in the app. Windows has nothing built. This page is
+what its method lets come back, from the command line, through an agent and in the app.
+Windows answers every question and only scans (stage 9.1). This page is
 what is the same on every system, what differs, and the order a system is opened in.
 [linux.md](linux.md) and [windows.md](windows.md) hold each system's detail.
 
@@ -40,10 +41,11 @@ test fails when one does. Its files, its tokens for places and what "none" means
 answer are in [providers.md](providers.md#the-platform).
 
 A new system is one file in `platform/`, a few lines in `mod.rs`, and an answer to each
-question. The compiler lists what it hasn't answered:
+question. The compiler lists what it hasn't answered. For Windows, from a Mac or Linux,
+`cargo-xwin` brings the C compiler the bundled SQLite needs:
 
 ```bash
-cargo check -p sparekit-core --target aarch64-pc-windows-msvc
+cargo xwin check -p sparekit-core --target aarch64-pc-windows-msvc
 ```
 
 ## What each check needs from a system
@@ -189,16 +191,19 @@ then three hard parts of its own: who works inside a folder, paths, and the Recy
 - **Linux opens every kind** (2026-12-19): `ONLY_KINDS` is empty there.
 - **A machine with no trash** (2026-12-19): sparekit's own trash, above.
 - **Dependencies.** The core has four (`serde`, `serde_json`, `libc`, `rusqlite`);
-  `rusqlite` was approved and added. One more is proposed for Windows only: `windows-sys`.
+  `rusqlite` was approved and added. `libc` is Unix's only; for Windows only,
+  `windows-sys`, which `platform/windows.rs` calls the system through (stage 9.1).
 - **Asking on an X11 screen** (2026-12-19): [linux.md](linux.md#asking-a-person).
 - **Stopping a process on Windows**: proposed off ([windows.md](windows.md#stopping-a-process)).
 
 ## Checks
 
-- **CI** (`.github/workflows/ci.yml`) runs the whole suite on Linux x86_64, Linux arm64 and
-  macOS on every push, and builds the app on Linux. The repo is public, so GitHub's
-  runners cost nothing; every workflow still has `concurrency` and a time limit. Windows is
-  added when its answers start.
+- **CI** (`.github/workflows/ci.yml`) runs the whole suite on Linux x86_64, Linux arm64,
+  macOS and Windows on every push, and builds the app on Linux. The repo is public, so
+  GitHub's runners cost nothing; every workflow still has `concurrency` and a time limit.
+  On Windows a test whose scene is built with Unix modes, links or `sh`, or that removes
+  what no method removes there yet, is Unix only, its file saying which step of stage 9
+  brings it back.
 - **The platform's own tests** run on every system where they can: `procfs.rs` reads a
   folder it is given, so its tests run on a made-up `/proc` anywhere.
 - **What only a desktop shows** (the dialog, the app) is checked by hand before a version,
