@@ -422,6 +422,8 @@ mod tests {
     }
 
     #[test]
+    // Unix only: its paths are written the Unix way.
+    #[cfg(unix)]
     fn a_change_is_applied_and_named() {
         let cfg = with(r#"{"recent_days": 2, "build_stale_days": 60, "save_limit_mb": 500, "keep": ["~/work/atlas"], "skip": ["ai"]}"#);
         assert_eq!((cfg.recent_days, cfg.build_stale_days, cfg.save_limit_bytes), (2, 60, 500 * MB));
@@ -497,6 +499,8 @@ mod tests {
     }
 
     #[test]
+    // Unix only: its paths are written the Unix way.
+    #[cfg(unix)]
     fn a_change_from_the_page_keeps_the_rest_of_the_file_and_is_logged() {
         let t = tempfile::tempdir().unwrap();
         std::fs::write(path(t.path()), r#"{"recent_days": 10, "keep": ["/work/atlas"]}"#).unwrap();

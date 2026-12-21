@@ -212,7 +212,7 @@ mod tests {
         }
         assert!(files.len() > 30);
         for f in files {
-            let name = f.strip_prefix(&src).unwrap().to_string_lossy().into_owned();
+            let name = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
             let text = std::fs::read_to_string(&f).unwrap();
             // What a file's own tests do to set a scene is not the engine asking the system.
             let code = text.split("#[cfg(test)]").next().unwrap().split("#[cfg(all(test").next().unwrap();

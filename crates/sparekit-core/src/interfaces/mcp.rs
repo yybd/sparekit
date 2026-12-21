@@ -192,7 +192,9 @@ mod tests {
         assert_eq!(state(), [("Claude Code", Some(false)), ("Codex", Some(false)), ("Cursor (Grok Build)", Some(false))]);
 
         let path = server.display();
-        put(".claude.json", format!(r#"{{"projects":{{"/w":{{}}}},"mcpServers":{{"other":{{"url":"http://x"}},"sparekit":{{"command":"{path}"}}}}}}"#));
+        // Written as JSON writes it: a Windows path's `\` escaped.
+        let json_path = serde_json::Value::from(path.to_string()).to_string();
+        put(".claude.json", format!(r#"{{"projects":{{"/w":{{}}}},"mcpServers":{{"other":{{"url":"http://x"}},"sparekit":{{"command":{json_path}}}}}}}"#));
         put(".codex/config.toml", format!("model = \"m\"\n[mcp_servers.cleaner]\ncommand = \"{path}\"\n[mcp_servers.cleaner.env]\nA = \"b\"\n"));
         put(".cursor/mcp.json", r#"{"mcpServers":{"other":{"command":"npx"}}}"#.into());
         assert_eq!(state(), [("Claude Code", Some(true)), ("Codex", Some(true)), ("Cursor (Grok Build)", Some(false))]);

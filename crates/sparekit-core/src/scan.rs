@@ -492,7 +492,8 @@ fn reach_inside(
     }
 }
 
-#[cfg(test)]
+// Unix only: the item's method is open on Unix and not yet on Windows (stage 9.3).
+#[cfg(all(test, unix))]
 mod reach_tests {
     use super::*;
     use crate::model::{Fact, Method};

@@ -1044,6 +1044,8 @@ mod tests {
     }
 
     #[test]
+    // Unix only: the item's method is open on Unix and not yet on Windows (stage 9.3).
+    #[cfg(unix)]
     fn here_finds_a_kind_not_tried_on_this_system() {
         let mut c = cfg();
         let f = Facts { cfg: &c, open: &Ok(vec![]), claims: None };
@@ -1054,6 +1056,8 @@ mod tests {
     }
 
     #[test]
+    // Unix only: its paths are written the Unix way.
+    #[cfg(unix)]
     fn claims_finds_a_claim_and_a_claim_file_it_couldnt_read() {
         let t = tempfile::tempdir().unwrap();
         let c = Config::isolated(t.path().join("state"));

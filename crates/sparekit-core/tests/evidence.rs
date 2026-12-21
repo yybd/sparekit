@@ -1,6 +1,11 @@
 //! Several agents on one worktree, records that disagree, and records read badly: the cases
 //! of the review of 2026-12-18. Each one scans only, and builds its own repos and its own
 //! made-up agent records in a temp dir. Nothing real is touched.
+//!
+//! Unix only until stage 9.5 opens worktrees on Windows: git refuses the `\\?\` paths
+//! its scenes give it there.
+
+#![cfg(unix)]
 
 use sparekit_core::{scan, Config, Resource, ScanReport};
 use std::fs;

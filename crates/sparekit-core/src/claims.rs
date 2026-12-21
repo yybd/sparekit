@@ -114,6 +114,8 @@ mod tests {
     }
 
     #[test]
+    // Unix only: its paths are written the Unix way.
+    #[cfg(unix)]
     fn a_claim_keeps_what_it_names_what_is_inside_it_and_what_holds_it() {
         let t = tempfile::tempdir().unwrap();
         let c = cfg(&t);
@@ -130,6 +132,8 @@ mod tests {
     }
 
     #[test]
+    // Unix only: its paths are written the Unix way.
+    #[cfg(unix)]
     fn a_claim_whose_time_has_passed_is_ignored() {
         let t = tempfile::tempdir().unwrap();
         let c = cfg(&t);

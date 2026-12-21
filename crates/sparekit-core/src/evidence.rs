@@ -329,6 +329,8 @@ mod tests {
 
     /// A question its provider declared and didn't look into holds: the resource is unknown.
     #[test]
+    // Unix only: the item's method is open on Unix and not yet on Windows (stage 9.3).
+    #[cfg(unix)]
     fn a_check_that_was_not_answered_is_unknown() {
         let cfg = crate::config::Config::isolated("/nonexistent".into()).holding_in("/nonexistent/held");
         let mut it = trash_item("build-dir", Some("/nowhere/target"));
@@ -342,6 +344,8 @@ mod tests {
 
     /// A check the settings turn off wasn't looked at either.
     #[test]
+    // Unix only: the item's method is open on Unix and not yet on Windows (stage 9.3).
+    #[cfg(unix)]
     fn a_check_turned_off_is_unknown() {
         let mut cfg = crate::config::Config::isolated("/nonexistent".into()).holding_in("/nonexistent/held");
         cfg.check_processes = false;
@@ -354,6 +358,8 @@ mod tests {
     }
 
     #[test]
+    // Unix only: the item's method is open on Unix and not yet on Windows (stage 9.3).
+    #[cfg(unix)]
     fn an_item_answers_every_question_its_kind_declares() {
         let cfg = crate::config::Config::isolated("/nonexistent".into()).holding_in("/nonexistent/held");
         let mut it = trash_item("build-dir", Some("/nowhere/target"));
@@ -372,6 +378,8 @@ mod tests {
     }
 
     #[test]
+    // Unix only: the item's method is open on Unix and not yet on Windows (stage 9.3).
+    #[cfg(unix)]
     fn an_item_whose_question_was_not_read_stays() {
         let cfg = crate::config::Config::isolated("/nonexistent".into()).holding_in("/nonexistent/held");
         // The list of open files couldn't be read.

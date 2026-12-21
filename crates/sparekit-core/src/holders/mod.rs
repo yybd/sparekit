@@ -366,7 +366,8 @@ mod tests {
             ("codex", _) => &["state_5.sqlite"],
             ("antigravity", _) => &["antigravity/conversation_summaries.db"],
             ("cursor", _) => &["User/globalStorage/state.vscdb"],
-            ("claude", "sessions") => &["1.json"],
+            // A name that is no pid: broken whatever runs (pid 1 is init on Unix, nothing on Windows).
+            ("claude", "sessions") => &["broken.json"],
             ("claude-desktop", "leases") => &["git-worktrees.json"],
             ("claude-desktop", "open") => &["claude-code-sessions/a/b/local_x.json"],
             other => panic!("{other:?} reads records: name the file it reads in `broken_files`"),

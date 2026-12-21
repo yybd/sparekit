@@ -1333,6 +1333,8 @@ mod tests {
     }
 
     /// A booted device with data last changed `hours` ago.
+    // Unix only: simulators are macOS's, and the scene dates a folder through a handle Windows won't open.
+    #[cfg(unix)]
     fn device(dir: &std::path::Path, udid: &str, hours: u64, now: u64) -> Value {
         let data = dir.join(udid);
         std::fs::create_dir_all(&data).unwrap();
@@ -1343,12 +1345,15 @@ mod tests {
         json!({"udid": udid, "name": udid, "state": "Booted", "lastBootedAt": "2026-01-01T00:00:00Z", "dataPath": data})
     }
 
+    #[cfg(unix)]
     fn sims(list: Vec<Value>, procs: &[P], now: u64) -> Vec<Vec<String>> {
         let v = json!({"devices": {"rt": list}});
         simulators(&v, procs, now, 24, 99_999).into_iter().map(|(r, _)| codes(&r).into_iter().map(String::from).collect()).collect()
     }
 
     #[test]
+    // Unix only: simulators are macOS's, and the scene dates a folder through a handle Windows won't open.
+    #[cfg(unix)]
     fn simulators_by_boot_time() {
         let d = tempfile::tempdir().unwrap();
         let now = parse_iso("2026-01-03T00:00:00Z").unwrap();
@@ -1366,6 +1371,8 @@ mod tests {
     }
 
     #[test]
+    // Unix only: simulators are macOS's, and the scene dates a folder through a handle Windows won't open.
+    #[cfg(unix)]
     fn a_simulator_a_process_names_is_kept() {
         let d = tempfile::tempdir().unwrap();
         let now = parse_iso("2026-01-03T00:00:00Z").unwrap();
@@ -1380,6 +1387,8 @@ mod tests {
     }
 
     #[test]
+    // Unix only: simulators are macOS's, and the scene dates a folder through a handle Windows won't open.
+    #[cfg(unix)]
     fn a_simulator_a_process_without_a_udid_keeps_every_booted_one() {
         let d = tempfile::tempdir().unwrap();
         let now = parse_iso("2026-01-03T00:00:00Z").unwrap();
@@ -1394,6 +1403,8 @@ mod tests {
     }
 
     #[test]
+    // Unix only: simulators are macOS's, and the scene dates a folder through a handle Windows won't open.
+    #[cfg(unix)]
     fn a_simulator_with_its_window_open_is_kept_and_window_titles_unread_keep_every_one() {
         let d = tempfile::tempdir().unwrap();
         let now = parse_iso("2026-01-03T00:00:00Z").unwrap();
@@ -1403,6 +1414,8 @@ mod tests {
     }
 
     #[test]
+    // Unix only: simulators are macOS's, and the scene dates a folder through a handle Windows won't open.
+    #[cfg(unix)]
     fn a_simulator_xcode_debugs_is_kept() {
         let d = tempfile::tempdir().unwrap();
         let now = parse_iso("2026-01-03T00:00:00Z").unwrap();
@@ -1417,6 +1430,8 @@ mod tests {
     }
 
     #[test]
+    // Unix only: simulators are macOS's, and the scene dates a folder through a handle Windows won't open.
+    #[cfg(unix)]
     fn a_simulator_used_lately_is_kept_whatever_its_boot() {
         let d = tempfile::tempdir().unwrap();
         let now = parse_iso("2026-01-10T00:00:00Z").unwrap();
@@ -1438,6 +1453,8 @@ mod tests {
 
     /// Booted again since the scan: another instance, another resource.
     #[test]
+    // Unix only: simulators are macOS's, and the scene dates a folder through a handle Windows won't open.
+    #[cfg(unix)]
     fn a_simulator_replaced_since_the_scan_is_not_stopped() {
         let d = tempfile::tempdir().unwrap();
         let now = parse_iso("2026-01-10T00:00:00Z").unwrap();
@@ -1450,6 +1467,8 @@ mod tests {
     }
 
     #[test]
+    // Unix only: simulators are macOS's, and the scene dates a folder through a handle Windows won't open.
+    #[cfg(unix)]
     fn a_simulator_no_sign_holds_is_offered() {
         let d = tempfile::tempdir().unwrap();
         let now = parse_iso("2026-01-10T00:00:00Z").unwrap();
@@ -1462,11 +1481,14 @@ mod tests {
     }
 
     /// What the system said about a process, as `known` gets it.
+    #[cfg(unix)]
     fn told(pid: i32, name: &str, command: &str) -> crate::platform::Process {
         crate::platform::Process { pid, ppid: 1, uid: 501, ended: false, contained: false, start: "Sun Dec 13 10:00:00 2026".into(), elapsed: 9, cpu: 0.4, cpu_secs: 1.5, tty: false, name: name.into(), command: command.into() }
     }
 
     #[test]
+    // Unix only: a Unix command line; Windows quotes a program with a space in its path.
+    #[cfg(unix)]
     fn a_programs_path_is_cut_off_whole_from_its_arguments() {
         // A path counts whole only when such a file exists: this one does.
         let t = tempfile::tempdir().unwrap();
@@ -1481,6 +1503,8 @@ mod tests {
 
     /// A process may put its command line in its name (safety rule 9): none of it is shown.
     #[test]
+    // Unix only: a Unix command line; Windows quotes a program with a space in its path.
+    #[cfg(unix)]
     fn a_name_that_holds_arguments_shows_only_the_program() {
         let named = "mcp --header Authorization: Bearer s3cret/abcdef";
         let x = known(told(7, named, named));
