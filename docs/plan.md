@@ -788,8 +788,9 @@ and whatever the case, its tests running on every system. `open_files` says it c
 look until 9.2, so nothing is offered, and `can_change` closes the system.
 `this_system_answers_every_fact` asks the real system, on every system. CI has a Windows
 job; test files and tests whose scenes need Unix modes, links or `sh`, or a method Windows
-doesn't carry out yet, are Unix only, each naming the step that brings it back. *Not yet:*
-the suite passing on GitHub's Windows runner.
+doesn't carry out yet, are Unix only, each naming the step that brings it back. CI passes
+on Windows (21.12.2026): 117 library tests run there, the integration files wait for their
+steps. *Not yet:* 9.2, who works inside a folder, which needs the owner's word to open.
 
 ## After the plan
 
