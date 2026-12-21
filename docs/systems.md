@@ -192,7 +192,8 @@ then three hard parts of its own: who works inside a folder, paths, and the Recy
 - **A machine with no trash** (2026-12-19): sparekit's own trash, above.
 - **Dependencies.** The core has four (`serde`, `serde_json`, `libc`, `rusqlite`);
   `rusqlite` was approved and added. `libc` is Unix's only; for Windows only,
-  `windows-sys`, which `platform/windows.rs` calls the system through (stage 9.1).
+  `windows-sys`, which `platform/windows.rs` calls the system through (approved
+  21.12.2026, stage 9.1).
 - **Asking on an X11 screen** (2026-12-19): [linux.md](linux.md#asking-a-person).
 - **Stopping a process on Windows**: proposed off ([windows.md](windows.md#stopping-a-process)).
 

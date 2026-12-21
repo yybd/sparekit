@@ -178,7 +178,7 @@ Linux קודם. היא חולקת את `platform/unix.rs` עם macOS (המספר
 - **מכונה בלי פח** (19.12.2026): הפח של sparekit עצמו, למעלה.
 - **תלויות.** לליבה יש ארבע (`serde`, `serde_json`, `libc`, `rusqlite`);
   `rusqlite` אושרה ונוספה. `libc` רק של Unix; ל-Windows בלבד, `windows-sys`, שדרכה
-  `platform/windows.rs` קורא למערכת (שלב 9.1).
+  `platform/windows.rs` קורא למערכת (אושרה 21.12.2026, שלב 9.1).
 - **לשאול על מסך X11** (19.12.2026): [linux.md](linux.md#לשאול-אדם).
 - **עצירת תהליך ב-Windows**: ההצעה היא שתהיה כבויה ([windows.md](windows.md#עצירת-תהליך)).
 
