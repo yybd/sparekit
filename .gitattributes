@@ -1,0 +1,3 @@
+# The sources, the docs and their tests are read as text with `\n` line endings, on every
+# system: git on Windows would check them out with `\r\n` otherwise.
+* text=auto eol=lf

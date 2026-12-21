@@ -141,6 +141,10 @@ On Windows the platform carries out moving to the Trash with the Recycle Bin
   (the bundled SQLite needs a Windows C compiler); running them doesn't: they run on
   GitHub's Windows runner.
 - `winget` is there; `sqlite3` and Git are not.
+- On GitHub's Windows runner (*seen*): git checks files out with CRLF line endings unless
+  told not to (`.gitattributes` keeps this repo's in LF); `git worktree add` refuses a
+  `\\?\C:\…` path ("could not create leading directories"), so a path given to git is
+  given in its one form; and pid 1 is no process.
 
 ## Order
 

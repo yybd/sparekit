@@ -133,6 +133,10 @@ Cursor מתחת ל-`%USERPROFILE%` כמו ב-macOS (*לבדוק*). אפליקצ�
   (ה-SQLite המצורף צריך מהדר C של Windows); להריץ אותן אי אפשר: הן רצות על ה-runner של
   Windows ב-GitHub.
 - `winget` קיים; `sqlite3` ו-Git לא.
+- על ה-runner של Windows ב-GitHub (*נראה*): git מוציא קבצים עם סופי שורות CRLF אלא אם אומרים
+  לו אחרת (`.gitattributes` שומר את אלה של ה-repo הזה ב-LF); `git worktree add` מסרב לנתיב
+  `\\?\C:\…` ("could not create leading directories"), ולכן נתיב שנותנים ל-git ניתן בצורה האחת
+  שלו; ו-pid 1 אינו תהליך.
 
 ## הסדר
 
