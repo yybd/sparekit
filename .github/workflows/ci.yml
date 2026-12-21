@@ -65,6 +65,12 @@ jobs:
           done
       # The core, the CLI and the MCP server: the workspace's default members.
       - run: cargo test --no-fail-fast
+        if: runner.os != 'Linux'
+      # On Linux, in a process namespace of their own, as this user: the runner's own
+      # processes (a `sudo` of its job service among them) aren't the tests' machine, and
+      # one of this user's that can't be read rightly leaves every folder unknown.
+      - run: sudo unshare --pid --fork --mount-proc -- sudo -u "$USER" env "PATH=$PATH" "HOME=$HOME" CARGO_TERM_COLOR=always cargo test --no-fail-fast
+        if: runner.os == 'Linux'
       # Shown, and not a reason to fail: a newer clippy asks for more than an older one.
       - run: cargo clippy --all-targets
 
