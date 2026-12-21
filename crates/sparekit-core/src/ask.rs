@@ -656,6 +656,13 @@ pub(crate) mod tests {
 
     fn git(dir: &Path, args: &[&str]) {
         let out = Command::new("git")
+            // No maintenance left running in the folder after a commit (git 2.47 starts it in
+            // the background): it is a git working there, and a scan rightly sees it.
+            .env("GIT_CONFIG_COUNT", "2")
+            .env("GIT_CONFIG_KEY_0", "maintenance.auto")
+            .env("GIT_CONFIG_VALUE_0", "false")
+            .env("GIT_CONFIG_KEY_1", "gc.auto")
+            .env("GIT_CONFIG_VALUE_1", "0")
             .arg("-C")
             .arg(dir)
             .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"])
