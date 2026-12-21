@@ -250,7 +250,9 @@ mod tests {
     #[test]
     fn this_machine_names_its_holders() {
         let h = shares().unwrap();
-        assert!(h.processes > 20 && !h.ram.is_empty());
+        // A container, or the process namespace CI runs the Linux tests in, has only a
+        // handful: at least this test is there.
+        assert!(h.processes >= 1 && !h.ram.is_empty(), "{} processes", h.processes);
     }
 
     #[test]
