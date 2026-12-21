@@ -119,7 +119,8 @@ const SYSTEM: &[&str] = &["/usr/lib/", "/usr/lib64/", "/lib/", "/lib64/", "/dev/
 /// the caller must then treat every folder as possibly in use.
 /// Err also when a process of `uid`'s, still running, could be read only in part: its folder
 /// and not its open files, or neither. A file it holds open could be in any folder, so
-/// nothing can be said of any (what wasn't looked at holds).
+/// nothing can be said of any (what wasn't looked at holds). Not when that process is one of
+/// the system's own (`system_own`): what of it can be read still is.
 pub fn open_files(root: &Path, only_cwd: bool, uid: u32) -> Result<Vec<Open>, String> {
     let (mut out, mut read) = (vec![], 0);
     let mine = fs::read_link(root.join("self/ns/mnt")).ok();
@@ -137,15 +138,17 @@ pub fn open_files(root: &Path, only_cwd: bool, uid: u32) -> Result<Vec<Open>, St
     };
     for pid in pids(root)? {
         let dir = root.join(pid.to_string());
-        let Ok(cwd) = fs::read_link(dir.join("cwd")) else {
+        let cwd = match fs::read_link(dir.join("cwd")) {
+            Ok(cwd) => {
+                read += 1;
+                Some(cwd)
+            }
             // Another user's isn't ours to read; one of ours that ended between the two
             // reads has no files open.
-            if own(&dir) {
-                return Err(in_part(pid, &dir));
-            }
-            continue;
+            Err(_) if own(&dir) && !system_own(root, pid) => return Err(in_part(pid, &dir)),
+            Err(_) if own(&dir) => None,
+            Err(_) => continue,
         };
-        read += 1;
         let command = stat(root, pid).map(|s| s.0).unwrap_or_default();
         // A process in a container names files as the container sees them. Where the file
         // is one of this machine's, mounted into it, its path here is what counts.
@@ -172,7 +175,9 @@ pub fn open_files(root: &Path, only_cwd: bool, uid: u32) -> Result<Vec<Open>, St
                 out.push(Open { pid, command: command.clone(), cwd: path, fd: fd.to_string() });
             }
         };
-        add(cwd, "cwd");
+        if let Some(cwd) = cwd {
+            add(cwd, "cwd");
+        }
         if only_cwd {
             continue;
         }
@@ -187,7 +192,7 @@ pub fn open_files(root: &Path, only_cwd: bool, uid: u32) -> Result<Vec<Open>, St
                     }
                 }
             }
-            Err(_) if own(&dir) => return Err(in_part(pid, &dir)),
+            Err(_) if own(&dir) && !system_own(root, pid) => return Err(in_part(pid, &dir)),
             Err(_) => {}
         }
         for l in text(dir.join("maps")).unwrap_or_default().lines() {
@@ -201,6 +206,29 @@ pub fn open_files(root: &Path, only_cwd: bool, uid: u32) -> Result<Vec<Open>, St
         return Err(format!("no process's working folder could be read under {}", root.display()));
     }
     Ok(out)
+}
+
+/// Where the system's own programs are, that run under the user's id and that the system
+/// keeps the user from reading whole: the user's service manager (`systemd --user`, which
+/// holds a capability the user hasn't) and the like. Narrower than the platform's
+/// `SYSTEM_PROGRAMS`: no app folder.
+const SYSTEM_OWN: &[&str] = &["/usr/lib/systemd/", "/lib/systemd/", "/usr/libexec/", "/usr/sbin/", "/sbin/"];
+
+/// A process that is one of the system's own: its program is in `SYSTEM_OWN`, or it is the
+/// PAM helper `(sd-pam)` that the user's service manager starts. Its program is read from its
+/// command line, all there is of a process that can't be read; a process can change its
+/// own, so this is only asked of one the system already keeps from the user (the owner's
+/// word, 21.12.2026: on every systemd desktop these two can't be read, and every folder
+/// would be unknown).
+fn system_own(root: &Path, pid: i32) -> bool {
+    let argv0 = |pid: i32| text(root.join(pid.to_string()).join("cmdline")).and_then(|c| c.split('\0').next().map(str::to_string)).unwrap_or_default();
+    let is_system = |p: &str| SYSTEM_OWN.iter().any(|d| p.starts_with(d));
+    if is_system(&argv0(pid)) {
+        return true;
+    }
+    let Some((name, f)) = stat(root, pid) else { return false };
+    let parent = f.get(1).and_then(|p| p.parse().ok()).unwrap_or(0);
+    name == "(sd-pam)" && is_system(&argv0(parent))
 }
 
 /// One line of a `mountinfo`: a part of a file system (`root`, a path inside the one on
@@ -527,6 +555,47 @@ mod tests {
         fs::remove_file(t.path().join("20/cwd")).unwrap();
         assert!(open_files(t.path(), true, 1000).unwrap_err().contains("pid 20"));
         assert!(open_files(t.path(), true, 4242).is_ok(), "another user's processes aren't ours to read");
+    }
+
+    /// The user's service manager and its PAM helper can't be read whole on a systemd
+    /// desktop: they leave every folder as it was, what of them can be read is still read,
+    /// and anything else of ours read in part still keeps every folder.
+    #[test]
+    fn the_systems_own_programs_read_in_part_leave_the_folders_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = proc();
+        let r = t.path();
+        let w = |p: &str, s: &str| {
+            fs::create_dir_all(r.join(p).parent().unwrap()).unwrap();
+            fs::write(r.join(p), s).unwrap();
+        };
+        let stat = |pid: i32, name: &str, ppid: i32| format!("{pid} ({name}) S {ppid} {pid} {pid} 0 -1 0 0 0 0 0 1 1 0 0 20 0 1 0 100 1 1\n");
+        // systemd --user: no folder to read, its open files can be.
+        w("60/stat", &stat(60, "systemd", 1));
+        w("60/status", "Name:\tsystemd\nUid:\t1000\t1000\t1000\t1000\n");
+        w("60/cmdline", "/usr/lib/systemd/systemd\0--user\0");
+        fs::create_dir(r.join("60/fd")).unwrap();
+        symlink("/home/me/.config/held.db", r.join("60/fd/7")).unwrap();
+        // (sd-pam), started by it: neither can be read.
+        w("61/stat", &stat(61, "(sd-pam)", 60));
+        w("61/status", "Name:\t(sd-pam)\nUid:\t1000\t1000\t1000\t1000\n");
+        w("61/cmdline", "(sd-pam)\0");
+        fs::create_dir(r.join("61/fd")).unwrap();
+        fs::set_permissions(r.join("61/fd"), fs::Permissions::from_mode(0o000)).unwrap();
+        let read = open_files(r, false, 1000);
+        fs::set_permissions(r.join("61/fd"), fs::Permissions::from_mode(0o755)).unwrap();
+        let read = read.expect("the system's own leave the folders alone");
+        assert!(read.iter().any(|o| o.pid == 60 && o.cwd == Path::new("/home/me/.config/held.db")), "what can be read still is");
+        assert!(!read.iter().any(|o| o.pid == 60 && o.fd == "cwd"));
+        // A `(sd-pam)` started by anything else is no system's, nor a setuid program of ours.
+        w("61/stat", &stat(61, "(sd-pam)", 10));
+        fs::remove_dir(r.join("61/fd")).unwrap();
+        assert!(open_files(r, true, 1000).unwrap_err().contains("pid 61"));
+        fs::remove_dir_all(r.join("61")).unwrap();
+        w("62/stat", &stat(62, "sudo", 10));
+        w("62/status", "Name:\tsudo\nUid:\t1000\t0\t0\t0\n");
+        w("62/cmdline", "sudo\0-n\0/tmp/job\0");
+        assert!(open_files(r, true, 1000).unwrap_err().contains("pid 62"));
     }
 
     #[test]

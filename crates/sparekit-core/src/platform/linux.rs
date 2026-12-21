@@ -19,7 +19,8 @@
 //!   a_place_is_where_the_user_set_it_or_the_usual_one,
 //!   a_thing_in_the_desktops_trash_has_its_note_and_loses_it_when_it_comes_back;
 //!   src/platform/procfs.rs processes_are_read_whole_whatever_they_call_themselves,
-//!   open_files_name_the_folder_a_process_works_in, sockets_services_and_memory;
+//!   open_files_name_the_folder_a_process_works_in, sockets_services_and_memory,
+//!   the_systems_own_programs_read_in_part_leave_the_folders_alone;
 //!   src/platform/mod.rs every_method_has_an_answer_on_every_system;
 //!   tests/cases.rs a_kind_with_no_source_here_is_not_shown,
 //!   a_method_the_system_cant_carry_out_is_review_and_shown, restore_refuses_where_the_system_cant_bring_back;

@@ -188,9 +188,12 @@ giving `review`; a stop's one log line.
    read, the `fd` folder or `maps` not). The check "a file open in it" answers "couldn't
    look" for every resource with a place on the disk while there is one, and the scan
    names the process. *Built as:* the read fails, naming the process; one of another
-   user's, or one that is ending, is not read in part. *To measure on a real Linux machine
-   (not done yet: only in a container):* how often it happens. If it keeps everything on ordinary machines, the owner decides whether the
-   holding may be narrowed to the folders such a process could reach.
+   user's, or one that is ending, is not read in part. *Measured* on GitHub's Linux runners
+   (21.12.2026): `systemd --user` and its `(sd-pam)`, on every systemd desktop, can't be read
+   whole, and kept everything. The owner's word: the system's own programs read in part
+   leave the folders alone ([linux.md](linux.md)); a setuid program of the user's still
+   keeps every folder. CI runs the Linux tests in a process namespace of their own, so the
+   runner's job service isn't the tests' machine.
 3. **macOS the same** (`platform/macos.rs`): an `lsof` that ends early, or reports a
    process it couldn't read, is a partial answer too.
 4. **Policy** (`policy.rs`): a resource of unknown size is left, not counted as nothing;

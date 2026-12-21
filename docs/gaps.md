@@ -61,7 +61,7 @@ today. Each is a test in `crates/sparekit-core/tests/cases.rs`, ignored until it
 | The first action reached what the person needed | no: there is no goal yet ([design.md](design.md)) |
 | A file is open in a resource | yes on macOS and Linux |
 | Something needed can't be read on this system | yes: a folder in a build folder that can't be read is unknown (`build_unread_unknown`) |
-| A process's working folder is read but its open files can't be | yes: on Linux one of the user's processes read in part, and on macOS an `lsof` that couldn't read a process, leave the "open in it" check unknown for every resource |
+| A process's working folder is read but its open files can't be | yes: on Linux one of the user's processes read in part (but the system's own, by the owner's word of 21.12.2026), and on macOS an `lsof` that couldn't read a process, leave the "open in it" check unknown for every resource |
 | A worktree holds a build folder of a kind that is off | yes: the worktree is kept, and names the folder and its kind |
 | The system can't carry out the kind's method | yes: a review holding, shown, on both layouts |
 | A process under a session whose role can't be told | yes: only a process told by name is its own, and any other keeps the session |

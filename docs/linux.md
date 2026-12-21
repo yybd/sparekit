@@ -44,10 +44,16 @@ choose. It is read from `/proc` directly: `lsof` is not installed by default (*s
   one in another machine's VM.
 - **If not one process's working folder can be read**, `open_files` fails, and every
   resource with a place on the disk has an unknown holding.
-- **A process whose working folder can be read but whose open files can't** (its `fd`
-  folder) is a partial answer: by the model, an unknown holding on every resource it could
-  be using. **Not so in the code yet:** `open_files` skips that `fd` folder without a word,
-  and the process is listed with its working folder only.
+- **A process of the user's read in part** (its working folder, its `fd` folder, or
+  neither) is a partial answer: every resource with a place on the disk has an unknown
+  holding, and the scan names the process. **Except the system's own** (the owner's word,
+  21.12.2026): the user's service manager, `systemd --user`, holds a capability the user
+  hasn't, and its PAM helper `(sd-pam)` is kept from the user, so on every systemd desktop
+  neither can be read whole and every folder would be unknown. A process whose program is
+  in `/usr/lib/systemd/`, `/lib/systemd/`, `/usr/libexec/`, `/usr/sbin/` or `/sbin/`, or the
+  `(sd-pam)` such a one started, leaves the folders alone, and what of it can be read
+  still is. Its program is read from its command line, which a process can change; a
+  setuid program of the user's (`sudo`) is not the system's, and still keeps every folder.
 
 ## Processes
 
