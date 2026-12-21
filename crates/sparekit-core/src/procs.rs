@@ -118,11 +118,11 @@ const OWN_SERVERS: &[&str] = &["http.server", "flask", "uvicorn", "rails", "puma
 const DEV_SCRIPTS: &[&str] = &["dev", "start", "serve", "watch", "preview", "storybook"];
 
 fn base(s: &str) -> &str {
-    s.rsplit('/').next().unwrap_or(s)
+    crate::util::program_name(s)
 }
 
 fn program(p: &P) -> &str {
-    if p.exe.starts_with('/') { base(&p.exe) } else { p.exe.split_whitespace().next().unwrap_or("") }
+    if crate::util::is_path(&p.exe) { base(&p.exe) } else { p.exe.split_whitespace().next().unwrap_or("") }
 }
 
 /// A word that is safe to show: a path or a name, not something that may be a secret.

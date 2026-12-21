@@ -108,10 +108,26 @@ pub fn run_within(cmd: &mut std::process::Command, limit: std::time::Duration) -
 /// a file exists (paths hold spaces); otherwise only the first word does.
 pub fn program_path(comm: &str) -> &str {
     let comm = comm.trim();
-    if comm.starts_with('/') && Path::new(comm).exists() {
+    if is_path(comm) && Path::new(comm).exists() {
         return comm;
     }
     comm.split_whitespace().next().unwrap_or("")
+}
+
+/// A whole path, not a name: from the root, on any system (`/…`, `C:\…`, `\\server\…`).
+pub fn is_path(s: &str) -> bool {
+    let b = s.as_bytes();
+    s.starts_with('/') || s.starts_with(r"\\") || (b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/'))
+}
+
+/// A program's name from its path, whichever separator the system writes, without the
+/// `.exe` Windows ends programs with: `C:\…\claude.exe` and `/usr/bin/claude` are `claude`.
+pub fn program_name(path: &str) -> &str {
+    let base = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    match base.len().checked_sub(4) {
+        Some(i) if base.is_char_boundary(i) && base[i..].eq_ignore_ascii_case(".exe") => &base[..i],
+        _ => base,
+    }
 }
 
 /// Newest modification time among `paths` that exist (unix seconds).
@@ -264,6 +280,20 @@ pub fn newest_under(p: &Path) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    /// A program is known by its name whichever system wrote its path; Windows's agents are
+    /// the same agents.
+    #[test]
+    fn a_program_is_named_the_same_on_every_system() {
+        use super::{is_path, program_name};
+        for (path, name) in [("/usr/local/bin/claude", "claude"), (r"C:\Users\me\.local\bin\claude.exe", "claude"), ("CLAUDE.EXE", "CLAUDE"), ("node", "node"), (r"\\srv\share\x.exe", "x"), ("a.exe.bak", "a.exe.bak")] {
+            assert_eq!(program_name(path), name);
+        }
+        assert!(is_path("/bin/sh") && is_path(r"C:\Windows\cmd.exe") && is_path("c:/x") && is_path(r"\\srv\s"));
+        assert!(!is_path("claude") && !is_path("C:") && !is_path("C:x"));
+        assert_eq!(crate::holders::of_program(r"C:\Users\me\.local\bin\claude.exe").map(|h| h.id), Some("claude"));
+        assert_eq!(crate::holders::of_script(r"C:\Users\me\AppData\Roaming\npm\node_modules\@anthropic-ai\claude-code\cli.js").map(|h| h.id), crate::holders::of_script("/u/node_modules/@anthropic-ai/claude-code/cli.js").map(|h| h.id));
+    }
+
     #[test]
     fn a_path_is_inside_a_folder_by_its_folders_not_its_letters() {
         use super::{inside, passes};

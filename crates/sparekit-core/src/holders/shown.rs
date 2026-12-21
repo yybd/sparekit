@@ -72,7 +72,7 @@ pub fn cli_agent(comm: &str) -> Option<&'static str> {
 /// An agent that is a script: the process is `node` or `python`, and the agent's name is in
 /// the first thing it was given to run.
 fn script_agent<'a>(exe: &str, mut args: impl Iterator<Item = &'a str>) -> Option<&'static str> {
-    let run = exe.rsplit('/').next().unwrap_or(exe);
+    let run = crate::util::program_name(exe);
     if !matches!(run, "node" | "bun" | "deno") && !run.to_lowercase().starts_with("python") {
         return None;
     }
@@ -86,7 +86,7 @@ pub fn agent(exe: &str, args: &[String]) -> Option<&'static str> {
 
 /// Command-line agents by program name, then the app a program is inside.
 fn name(comm: &str) -> Option<String> {
-    let base = comm.rsplit('/').next().unwrap_or(comm);
+    let base = crate::util::program_name(comm);
     if let Some(a) = cli_agent(comm) {
         return Some(a.into());
     }

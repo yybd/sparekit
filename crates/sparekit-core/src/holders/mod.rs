@@ -216,12 +216,14 @@ pub fn name(id: &str) -> &str {
 
 /// The agent a program is, by its name or its whole path.
 pub fn of_program(path: &str) -> Option<&'static Holder> {
-    let base = path.rsplit('/').next().unwrap_or(path);
-    every().find(|a| a.programs.contains(&base) || a.is.is_some_and(|f| f(path)))
+    let base = crate::util::program_name(path);
+    let path = path.replace('\\', "/");
+    every().find(|a| a.programs.contains(&base) || a.is.is_some_and(|f| f(&path)))
 }
 
 /// The agent a script is, when the process itself is `node` or `python`.
 pub fn of_script(script: &str) -> Option<&'static Holder> {
+    let script = &script.replace('\\', "/");
     of_program(script).or_else(|| every().find(|a| a.packages.iter().any(|p| script.contains(&format!("/node_modules/{p}/")))))
 }
 
