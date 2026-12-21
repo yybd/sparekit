@@ -1,15 +1,19 @@
 //! Windows, through its own calls (`windows-sys`); a path's one form is worked in `winpath`,
 //! which has its tests. docs/windows.md says how each answer was chosen.
 //!
-//! System: Windows. Step 1 of the order in docs/systems.md: `scan` only. `can_change`
-//!   closes the system until who works inside a folder is read here (stage 9.2).
+//! System: Windows. Step 2 of the order in docs/systems.md: who works inside a folder is
+//!   read; `can_change` closes the system, and only `scan` ships, until a scan has been
+//!   checked by hand on a real machine against the system's own tools.
 //! Facts it gives: processes with their command lines, owners and processor time
-//!   (`CreateToolhelp32Snapshot`, `NtQueryInformationProcess`), TCP sockets
+//!   (`CreateToolhelp32Snapshot`, `NtQueryInformationProcess`), each process's user from
+//!   its SID (`WTSEnumerateProcessesEx`, elevated ones included); who works inside a folder,
+//!   read three ways, by the rules in `winopen`: a process's working folder from its own
+//!   memory, the files its handles name (the system's list of handles), and its program and
+//!   modules; TCP sockets
 //!   (`GetExtendedTcpTable`), the service manager's processes, each process's memory and
 //!   the machine's, this computer (`MachineGuid`) and the system's version, the disk, a
-//!   file's identity (volume serial and file index). Unknown: the files and folders
-//!   processes have open, so every resource with a place on the disk is unknown and kept; a
-//!   file's links, volume and number from its metadata alone (one link, volume 0); its
+//!   file's identity (volume serial and file index). Unknown: a file a process mapped and
+//!   then closed (no handle, no module); a file's links, volume and number from its metadata alone (one link, volume 0); its
 //!   allocated bytes there (its size, to whole 4 KB clusters); who owns a file, so no policy
 //!   file is the administrators'; the bytes a file shares on ReFS. Not there: property
 //!   lists, local snapshots (Volume Shadow Copies, counted as none), reading a folder in one
@@ -21,6 +25,8 @@
 //!   did comes back but `none`.
 //! Tested by: src/platform/winpath.rs every_spelling_of_a_path_comes_to_one_form,
 //!   inside_is_by_folder_whatever_the_case_and_spelling;
+//!   src/platform/winopen.rs each_way_of_reading_a_process_is_listed_in_one_form,
+//!   each_way_failing_alone_is_couldnt_look, whose_a_process_is_and_one_that_ended;
 //!   src/platform/mod.rs every_method_has_an_answer_on_every_system,
 //!   this_system_answers_every_fact
 
@@ -35,7 +41,7 @@ use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DEN
 
 /// Only `scan` until who works inside a folder is read here (docs/systems.md, step 2).
 pub fn can_change() -> Result<(), String> {
-    Err("sparekit only looks on Windows for now: it doesn't yet read which programs have files open in a folder".into())
+    Err("sparekit only looks on Windows for now: what it reads of who works in a folder hasn't been checked by hand on a real machine yet".into())
 }
 
 /// Only `none` for now: the Recycle Bin, a worktree's removal and the tools' own ways each
@@ -57,7 +63,7 @@ pub fn can_back(m: crate::model::Method) -> super::Can {
 }
 
 /// Nothing lists the files processes have open here yet (stage 9.2).
-pub const LISTS_OPEN: &str = "nothing yet";
+pub const LISTS_OPEN: &str = "the processes' own memory and the system's list of handles";
 pub const OS: &str = "Windows";
 pub const LISTS_SERVICES: &str = "the service manager";
 
@@ -192,8 +198,6 @@ pub fn pid_alive(pid: i32) -> bool {
 
 /// The SID of a token's user, as text.
 fn sid_of(token: HANDLE) -> Option<String> {
-    use windows_sys::Win32::Foundation::LocalFree;
-    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
     use windows_sys::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_USER};
     let mut buf = vec![0u8; 256];
     let mut len = 0u32;
@@ -203,9 +207,19 @@ fn sid_of(token: HANDLE) -> Option<String> {
     }
     // SAFETY: on success the buffer begins with a TOKEN_USER.
     let user = unsafe { std::ptr::read_unaligned(buf.as_ptr().cast::<TOKEN_USER>()) };
+    sid_text(user.User.Sid)
+}
+
+/// A SID as text (`S-1-5-21-…`).
+fn sid_text(sid: windows_sys::Win32::Security::PSID) -> Option<String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    if sid.is_null() {
+        return None;
+    }
     let mut text: windows_sys::core::PWSTR = std::ptr::null_mut();
-    // SAFETY: the SID points into the buffer; the text is freed below.
-    if unsafe { ConvertSidToStringSidW(user.User.Sid, &mut text) } == 0 || text.is_null() {
+    // SAFETY: the SID is the system's; the text is freed below.
+    if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 || text.is_null() {
         return None;
     }
     // SAFETY: the system gave a NUL-ended wide string.
@@ -216,6 +230,38 @@ fn sid_of(token: HANDLE) -> Option<String> {
     // SAFETY: freed once, as the call says.
     unsafe { LocalFree(text.cast()) };
     Some(s)
+}
+
+/// Every process's session and user, as the system tells them without opening the process:
+/// the user is None where it isn't told.
+fn users() -> HashMap<i32, (u32, Option<String>)> {
+    use windows_sys::Win32::System::RemoteDesktop::{WTSEnumerateProcessesExW, WTSFreeMemoryExW, WTSTypeProcessInfoLevel1, WTS_CURRENT_SERVER_HANDLE, WTS_PROCESS_INFO_EXW};
+    // Every session.
+    const WTS_ANY_SESSION: u32 = 0xFFFF_FFFE;
+    let (mut level, mut list, mut n) = (1u32, std::ptr::null_mut::<u16>(), 0u32);
+    // SAFETY: the system writes a list it owns and says how long it is; freed below.
+    if unsafe { WTSEnumerateProcessesExW(WTS_CURRENT_SERVER_HANDLE, &mut level, WTS_ANY_SESSION, (&mut list as *mut *mut u16).cast(), &mut n) } == 0 || list.is_null() {
+        return HashMap::new();
+    }
+    // SAFETY: level 1 is a list of `n` WTS_PROCESS_INFO_EXW.
+    let all = unsafe { std::slice::from_raw_parts(list.cast::<WTS_PROCESS_INFO_EXW>(), n as usize) };
+    let out = all.iter().map(|p| (p.ProcessId as i32, (p.SessionId, sid_text(p.pUserSid)))).collect();
+    // SAFETY: the list given above, freed once.
+    unsafe { WTSFreeMemoryExW(WTSTypeProcessInfoLevel1, list.cast(), n) };
+    out
+}
+
+/// This user's SID, as text.
+fn my_sid() -> Option<String> {
+    use windows_sys::Win32::Security::TOKEN_QUERY;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: this process's own token, closed when `t` goes.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return None;
+    }
+    let t = Owned(token);
+    sid_of(t.0)
 }
 
 fn uid_of_process(h: HANDLE) -> u32 {
@@ -364,6 +410,7 @@ pub fn processes() -> Result<Vec<Process>, String> {
     };
     let gap = at.elapsed().as_secs_f64();
     let now = crate::util::now_secs();
+    let users = users();
     let out = list
         .into_iter()
         .map(|(pid, ppid, file)| {
@@ -382,7 +429,10 @@ pub fn processes() -> Result<Vec<Process>, String> {
             Process {
                 pid,
                 ppid,
-                uid: h.as_ref().map(|h| uid_of_process(h.0)).unwrap_or(NOBODY),
+                uid: match users.get(&pid) {
+                    Some((_, Some(sid))) => fnv(sid.as_bytes()),
+                    _ => h.as_ref().map(|h| uid_of_process(h.0)).unwrap_or(NOBODY),
+                },
                 ended: false,
                 contained: false,
                 start: made.map(|m| m.to_string()).unwrap_or_default(),
@@ -399,9 +449,249 @@ pub fn processes() -> Result<Vec<Process>, String> {
     Ok(out)
 }
 
-/// Not read here yet (stage 9.2): every resource with a place on the disk is unknown.
-pub fn open_files(_only_cwd: bool) -> Result<Vec<Open>, String> {
-    Err("Windows doesn't list which programs have files open in a folder, and sparekit doesn't read it another way yet".into())
+/// Who works inside a folder: every process's working folder, program, modules and open
+/// files, read as `winopen` says (docs/windows.md). The reading runs on a thread of its own:
+/// one that hangs on a file (a network share that doesn't answer) is given up on, and the
+/// answer is that nothing could be looked at.
+pub fn open_files(only_cwd: bool) -> Result<Vec<Open>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read_open(only_cwd));
+    });
+    let (list, handles) = rx.recv_timeout(std::time::Duration::from_secs(60)).map_err(|_| "reading the open files took more than a minute".to_string())?;
+    super::winopen::assemble(list, handles, only_cwd)
+}
+
+/// One entry of the system's list of handles (SYSTEM_HANDLE_TABLE_ENTRY_INFO_EX).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct HandleEntry {
+    object: usize,
+    pid: usize,
+    handle: usize,
+    access: u32,
+    backtrace: u16,
+    type_index: u16,
+    attributes: u32,
+    reserved: u32,
+}
+
+/// Every handle of every process, from the system.
+fn system_handles() -> Result<Vec<HandleEntry>, String> {
+    use windows_sys::Wdk::System::SystemInformation::NtQuerySystemInformation;
+    // SystemExtendedHandleInformation
+    const EXTENDED_HANDLES: i32 = 64;
+    const TOO_SMALL: i32 = 0xC000_0004_u32 as i32;
+    let mut size = 4 << 20;
+    loop {
+        let mut buf = vec![0usize; size / std::mem::size_of::<usize>()];
+        let mut ret = 0u32;
+        // SAFETY: the buffer is as long as said, and aligned for the list.
+        let st = unsafe { NtQuerySystemInformation(EXTENDED_HANDLES, buf.as_mut_ptr().cast(), size as u32, &mut ret) };
+        if st == TOO_SMALL && size < 1 << 30 {
+            size = (ret as usize + (1 << 20)).max(size * 2);
+            continue;
+        }
+        if st < 0 {
+            return Err(format!("the system's list of handles couldn't be read (status {st:#x})"));
+        }
+        let n = buf[0];
+        let room = (buf.len() - 2) * std::mem::size_of::<usize>() / std::mem::size_of::<HandleEntry>();
+        // SAFETY: after a count and a reserved word, `n` entries, inside the buffer.
+        let entries = unsafe { std::slice::from_raw_parts(buf.as_ptr().add(2).cast::<HandleEntry>(), n.min(room)) };
+        return Ok(entries.to_vec());
+    }
+}
+
+/// The type number Windows gives files on this machine: that of a file this process opens.
+fn file_type_index(all: &[HandleEntry], me: usize, handle: usize) -> Option<u16> {
+    all.iter().find(|e| e.pid == me && e.handle == handle).map(|e| e.type_index)
+}
+
+/// Read `n` bytes of another process's memory at `at`.
+fn peek(h: HANDLE, at: u64, n: usize) -> Option<Vec<u8>> {
+    use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+    let mut buf = vec![0u8; n];
+    let mut got = 0usize;
+    // SAFETY: reads into a buffer as long as asked; the address is the other process's.
+    (unsafe { ReadProcessMemory(h, at as usize as *const _, buf.as_mut_ptr().cast(), n, &mut got) } != 0 && got == n).then_some(buf)
+}
+
+/// A process's working folder, from its own memory: its PEB, its process parameters, their
+/// `CurrentDirectory`. A 32-bit process (WOW64) has its own 32-bit copy, read instead.
+fn working_folder(h: HANDLE) -> Option<String> {
+    use windows_sys::Wdk::System::Threading::NtQueryInformationProcess;
+    let u16s = |b: Vec<u8>| String::from_utf16_lossy(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>());
+    let mut wow = 0usize;
+    // SAFETY: ProcessWow64Information writes one pointer-sized number.
+    if unsafe { NtQueryInformationProcess(h, 26, (&mut wow as *mut usize).cast(), std::mem::size_of::<usize>() as u32, std::ptr::null_mut()) } < 0 {
+        return None;
+    }
+    if wow != 0 {
+        // PEB32: ProcessParameters at 0x10; there, CurrentDirectory's UNICODE_STRING32 at 0x24.
+        let params = u32::from_le_bytes(peek(h, wow as u64 + 0x10, 4)?.try_into().ok()?);
+        let s = peek(h, u64::from(params) + 0x24, 8)?;
+        let (len, at) = (u16::from_le_bytes([s[0], s[1]]) as usize, u32::from_le_bytes(s[4..8].try_into().ok()?));
+        return (len > 0).then(|| peek(h, u64::from(at), len)).flatten().map(u16s);
+    }
+    // PROCESS_BASIC_INFORMATION: six pointer-sized fields, the PEB's address the second.
+    let mut pbi = [0usize; 6];
+    // SAFETY: ProcessBasicInformation writes the six fields.
+    if unsafe { NtQueryInformationProcess(h, 0, pbi.as_mut_ptr().cast(), std::mem::size_of_val(&pbi) as u32, std::ptr::null_mut()) } < 0 {
+        return None;
+    }
+    // PEB: ProcessParameters at 0x20; there, CurrentDirectory's UNICODE_STRING at 0x38.
+    let params = u64::from_le_bytes(peek(h, pbi[1] as u64 + 0x20, 8)?.try_into().ok()?);
+    let s = peek(h, params + 0x38, 16)?;
+    let (len, at) = (u16::from_le_bytes([s[0], s[1]]) as usize, u64::from_le_bytes(s[8..16].try_into().ok()?));
+    (len > 0).then(|| peek(h, at, len)).flatten().map(u16s)
+}
+
+/// The modules a process loaded, by their files: a native addon in `node_modules` is one.
+fn modules(h: HANDLE) -> Option<Vec<String>> {
+    use windows_sys::Win32::Foundation::HMODULE;
+    use windows_sys::Win32::System::ProcessStatus::{K32EnumProcessModulesEx, K32GetModuleFileNameExW, LIST_MODULES_ALL};
+    let mut mods: Vec<HMODULE> = vec![std::ptr::null_mut(); 1024];
+    loop {
+        let mut need = 0u32;
+        let size = (mods.len() * std::mem::size_of::<HMODULE>()) as u32;
+        // SAFETY: the array is as long as said.
+        if unsafe { K32EnumProcessModulesEx(h, mods.as_mut_ptr(), size, &mut need, LIST_MODULES_ALL) } == 0 {
+            return None;
+        }
+        if need <= size {
+            mods.truncate(need as usize / std::mem::size_of::<HMODULE>());
+            break;
+        }
+        mods = vec![std::ptr::null_mut(); need as usize / std::mem::size_of::<HMODULE>() + 64];
+    }
+    let mut buf = vec![0u16; 32_768];
+    Some(
+        mods.iter()
+            .filter_map(|&m| {
+                // SAFETY: the buffer is as long as said; a module that went away gives 0.
+                let n = unsafe { K32GetModuleFileNameExW(h, m, buf.as_mut_ptr(), buf.len() as u32) };
+                (n > 0).then(|| String::from_utf16_lossy(&buf[..n as usize]))
+            })
+            .collect(),
+    )
+}
+
+/// The files a process's handles name: each file handle is copied into this process and
+/// asked its path. Only files on a disk are asked: a pipe's name can make the asking hang.
+/// None when a handle couldn't be copied for another reason than its having been closed.
+fn handle_files(h: HANDLE, handles: &[HandleEntry], file_type: u16) -> Option<Vec<(String, String)>> {
+    use windows_sys::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS, ERROR_INVALID_HANDLE, ERROR_NOT_SUPPORTED};
+    use windows_sys::Win32::Storage::FileSystem::{GetFileType, GetFinalPathNameByHandleW, FILE_TYPE_DISK};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let mut out = vec![];
+    let mut buf = vec![0u16; 32_768];
+    for e in handles.iter().filter(|e| e.type_index == file_type) {
+        let mut dup: HANDLE = std::ptr::null_mut();
+        // SAFETY: copies a handle of the other process into this one; closed when `d` goes.
+        if unsafe { DuplicateHandle(h, e.handle as HANDLE, GetCurrentProcess(), &mut dup, 0, 0, DUPLICATE_SAME_ACCESS) } == 0 {
+            // SAFETY: reads this thread's last error.
+            match unsafe { GetLastError() } {
+                ERROR_INVALID_HANDLE | ERROR_NOT_SUPPORTED => continue,
+                _ => return None,
+            }
+        }
+        let d = Owned(dup);
+        // SAFETY: the copy is open.
+        if unsafe { GetFileType(d.0) } != FILE_TYPE_DISK {
+            continue;
+        }
+        // SAFETY: the buffer is as long as said; 0 is the path with its drive letter.
+        let n = unsafe { GetFinalPathNameByHandleW(d.0, buf.as_mut_ptr(), buf.len() as u32, 0) } as usize;
+        if n > 0 && n < buf.len() {
+            out.push((format!("{:#x}", e.handle), String::from_utf16_lossy(&buf[..n])));
+        }
+    }
+    Some(out)
+}
+
+/// What can be read of every process, and whether the handle list could be read.
+fn read_open(only_cwd: bool) -> (Result<Vec<super::winopen::Seen>, String>, Result<(), String>) {
+    use super::winopen::{Seen, Whose};
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcessId, OpenProcess, PROCESS_DUP_HANDLE, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
+    let list = match snapshot() {
+        Ok(l) => l,
+        Err(e) => return (Err(e), Ok(())),
+    };
+    let users = users();
+    let Some(me_sid) = my_sid() else { return (Err("this user couldn't be told".into()), Ok(())) };
+    // SAFETY: plain numbers.
+    let me = unsafe { GetCurrentProcessId() };
+    let mut my_session = 0u32;
+    // SAFETY: writes one number.
+    unsafe { ProcessIdToSessionId(me, &mut my_session) };
+    // The handle list, and the type number of files, from a file this process holds open
+    // while the list is made.
+    let (mut by_pid, mut handles_read): (HashMap<usize, Vec<HandleEntry>>, Result<(), String>) = (HashMap::new(), Ok(()));
+    let mut file_type = 0u16;
+    if !only_cwd {
+        let probe = std::env::current_exe().and_then(std::fs::File::open);
+        match (probe, system_handles()) {
+            (Ok(f), Ok(all)) => match file_type_index(&all, me as usize, f.as_raw_handle() as usize) {
+                Some(t) => {
+                    file_type = t;
+                    for e in all.into_iter().filter(|e| e.type_index == t) {
+                        by_pid.entry(e.pid).or_default().push(e);
+                    }
+                }
+                None => handles_read = Err("files couldn't be told apart in it".into()),
+            },
+            (Err(e), _) => handles_read = Err(e.to_string()),
+            (_, Err(e)) => handles_read = Err(e),
+        }
+    }
+    let mut out = vec![];
+    for (pid, _, file) in list {
+        // The idle process and the kernel's own: no folder, no user's files.
+        if pid <= 4 {
+            continue;
+        }
+        let whose = match users.get(&pid) {
+            Some((_, Some(sid))) if *sid == me_sid => Whose::Mine,
+            Some((_, Some(_))) => Whose::Others,
+            Some((s, None)) if *s == my_session => Whose::Unknown,
+            Some((_, None)) => Whose::Others,
+            // Started after the list was made: whose it is is asked of it.
+            None => match open_process(pid).map(|h| uid_of_process(h.0)) {
+                Some(u) if u == fnv(me_sid.as_bytes()) => Whose::Mine,
+                Some(NOBODY) | None => Whose::Unknown,
+                Some(_) => Whose::Others,
+            },
+        };
+        if whose == Whose::Others {
+            continue;
+        }
+        // SAFETY: asks for a handle to read the process; null when it can't be had.
+        let raw = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE, 0, pid as u32) };
+        let h = (!raw.is_null()).then_some(Owned(raw));
+        let cwd = h.as_ref().and_then(|h| working_folder(h.0)).ok_or(());
+        let files = if only_cwd {
+            Ok(vec![])
+        } else {
+            h.as_ref()
+                .and_then(|h| {
+                    let mut f: Vec<(String, String)> = program_path(h.0).map(|p| ("txt".to_string(), p)).into_iter().collect();
+                    f.extend(modules(h.0)?.into_iter().map(|m| ("mem".to_string(), m)));
+                    f.extend(handle_files(h.0, by_pid.get(&(pid as usize)).map(Vec::as_slice).unwrap_or(&[]), file_type)?);
+                    Some(f)
+                })
+                .ok_or(())
+        };
+        // A part that couldn't be read: still there a moment later, or ended (and holding nothing).
+        let running = (cwd.is_ok() && files.is_ok()) || (0..5).all(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            pid_alive(pid)
+        });
+        out.push(Seen { pid, whose, name: file, running, cwd, files });
+    }
+    (Ok(out), handles_read)
 }
 
 /// Every TCP socket, IPv4 and IPv6, with the process that holds it.

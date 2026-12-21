@@ -6,8 +6,9 @@
 //! - `macos`, `macos_files`: the rest, as macOS answers it. All of sparekit runs there.
 //! - `linux`, `procfs`: the rest, as Linux answers it. `procfs` reads a given folder shaped
 //!   like `/proc`, so its tests run on every system; `linux` points it at the real one.
-//! - `windows`, `winpath`: everything, as Windows answers it. `winpath` works on a path's
-//!   text, so its tests run on every system.
+//! - `windows`, `winpath`, `winopen`: everything, as Windows answers it. `winpath` works on a
+//!   path's text and `winopen` on what was read of each process, so their tests run on every
+//!   system.
 //!
 //! A system with no file here doesn't build, and that is the list of what it needs. A tool
 //! that belongs to someone else (`git`, `xcrun simctl`, `rustup`) is not the system: it is
@@ -58,6 +59,8 @@ pub use linux::*;
 // Worked on a path's text, so it is tried on every system, and used on Windows.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) mod winpath;
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) mod winopen;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -290,9 +293,13 @@ mod facts_tests {
         let m = meta(&std::fs::metadata(&t).unwrap());
         assert!(m.bytes >= 10_000 && m.links >= 1 && m.modified.is_some());
         std::fs::remove_file(&t).unwrap();
-        match open_files(true) {
-            Ok(open) => assert!(open.iter().any(|o| o.pid == me), "this test's own working folder"),
-            Err(why) => assert!(OS == "Windows" && LISTS_OPEN == "nothing yet", "{why}"),
-        }
+        let cwd = crate::util::canon(&std::env::current_dir().unwrap());
+        let mine = |open: &[Open], fd: &str| open.iter().any(|o| o.pid == me && o.fd == fd);
+        let open = open_files(true).unwrap_or_else(|e| panic!("{LISTS_OPEN}: {e}"));
+        assert!(mine(&open, "cwd"), "this test's own working folder");
+        assert!(open.iter().any(|o| o.pid == me && crate::util::inside(&o.cwd, &cwd) && crate::util::inside(&cwd, &o.cwd)), "{cwd:?} in its one form");
+        // Its program too, read with the open files.
+        let all = open_files(false).unwrap_or_else(|e| panic!("{LISTS_OPEN}: {e}"));
+        assert!(mine(&all, "cwd") && mine(&all, "txt"), "its folder and its program");
     }
 }
