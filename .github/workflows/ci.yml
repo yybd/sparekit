@@ -1,5 +1,5 @@
-# The whole suite, on every system sparekit removes things on. A change made on one
-# system must not break the other without anyone seeing it.
+# The whole suite, on every system sparekit runs on. A change made on one
+# system must not break another without anyone seeing it.
 name: ci
 
 on:
@@ -34,6 +34,9 @@ jobs:
           # actions-budget ok — the repo is public, so its minutes cost nothing, and macOS
           # is the system most of sparekit's removals are on.
           - { name: macOS, os: macos-latest }
+          # actions-budget ok — public repo; Windows is opened step by step (docs/plan.md,
+          # stage 9), and each step ends with the suite passing here.
+          - { name: Windows, os: windows-latest }
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
