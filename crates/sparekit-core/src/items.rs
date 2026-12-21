@@ -1065,11 +1065,11 @@ pub fn trash_plan(cfg: &Config, it: &Resource) -> Result<Vec<(PathBuf, PathBuf)>
     let path = it.path.as_ref().ok_or("no path")?;
     for p in std::iter::once(path).chain(it.extra_paths.iter().filter(|x| x.exists())) {
         let name = p.file_name().ok_or("nothing to move")?.to_string_lossy().into_owned();
-        let mut dst = trash.join(&name);
         let mut n = 1;
+        let mut dst = trash.join(crate::platform::in_trash(&trash, &name, n));
         while fs::symlink_metadata(&dst).is_ok() || plan.iter().any(|(_, to)| *to == dst) {
             n += 1;
-            dst = trash.join(format!("{name} {n}"));
+            dst = trash.join(crate::platform::in_trash(&trash, &name, n));
         }
         plan.push((p.clone(), dst));
     }

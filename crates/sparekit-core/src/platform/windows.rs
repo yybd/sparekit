@@ -1,9 +1,11 @@
 //! Windows, through its own calls (`windows-sys`); a path's one form is worked in `winpath`,
-//! which has its tests. docs/windows.md says how each answer was chosen.
+//! who works in a folder in `winopen`, the Recycle Bin's names and notes in `winbin`, each
+//! with its tests. docs/windows.md says how each answer was chosen.
 //!
-//! System: Windows. Step 2 of the order in docs/systems.md: who works inside a folder is
-//!   read; `can_change` closes the system, and only `scan` ships, until a scan has been
-//!   checked by hand on a real machine against the system's own tools.
+//! System: Windows. Steps 2 and 4 of the order in docs/systems.md: who works inside a folder
+//!   is read, and the Recycle Bin is carried out; `can_change` closes the system, and only
+//!   `scan` ships, until a scan has been checked by hand on a real machine against the
+//!   system's own tools, and a build folder has gone to the bin and come back there.
 //! Facts it gives: processes with their command lines, owners and processor time
 //!   (`CreateToolhelp32Snapshot`, `NtQueryInformationProcess`), each process's user from
 //!   its SID (`WTSEnumerateProcessesEx`, elevated ones included); who works inside a folder,
@@ -18,14 +20,21 @@
 //!   allocated bytes there (its size, to whole 4 KB clusters); who owns a file, so no policy
 //!   file is the administrators'; the bytes a file shares on ReFS. Not there: property
 //!   lists, local snapshots (Volume Shadow Copies, counted as none), reading a folder in one
-//!   call, a trash (the Recycle Bin is stage 9.3), a way to ask a process to end, a dialog
+//!   call, a way to ask a process to end, a dialog
 //!   (until the app's step). Programs keep their records in `{app}` `%APPDATA%`, what they
 //!   can make again in `{caches}` and `{data}` `%LOCALAPPDATA%`; sparekit's own files in
-//!   `%LOCALAPPDATA%\sparekit`; the temp folder is the user's.
-//! Methods it carries out: only `none`; every other is review (`not_here`), and nothing it
-//!   did comes back but `none`.
+//!   `%LOCALAPPDATA%\sparekit`; the temp folder is the user's. The trash is this user's
+//!   Recycle Bin on the system's drive (`C:\$Recycle.Bin\<SID>`), once Windows has made it.
+//! Methods it carries out: `none`, and `trash`: renamed into the Recycle Bin on the same
+//!   drive under a name as Windows gives it, with the note Explorer reads beside it, and back
+//!   by the same rename (a rename never deletes, whether the bin is full or off; a thing on
+//!   another drive fails, and nothing moves). Every other is review (`not_here`), and nothing
+//!   else it did comes back.
 //! Tested by: src/platform/winpath.rs every_spelling_of_a_path_comes_to_one_form,
 //!   inside_is_by_folder_whatever_the_case_and_spelling;
+//!   src/platform/winbin.rs a_thing_in_the_bin_is_named_as_windows_names_it,
+//!   the_note_says_where_a_thing_was_and_when_it_went;
+//!   src/platform/windows.rs a_folder_goes_into_the_bin_with_its_note_and_comes_back;
 //!   src/platform/winopen.rs each_way_of_reading_a_process_is_listed_in_one_form,
 //!   each_way_failing_alone_is_couldnt_look, whose_a_process_is_and_one_that_ended,
 //!   a_protected_process_read_in_part_leaves_the_folders_alone;
@@ -43,7 +52,7 @@ use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DEN
 
 /// Only `scan` until who works inside a folder is read here (docs/systems.md, step 2).
 pub fn can_change() -> Result<(), String> {
-    Err("sparekit only looks on Windows for now: what it reads of who works in a folder hasn't been checked by hand on a real machine yet".into())
+    Err("sparekit only looks on Windows for now: who works in a folder and the Recycle Bin haven't been checked by hand on a real machine yet".into())
 }
 
 /// Only `none` for now: the Recycle Bin, a worktree's removal and the tools' own ways each
@@ -51,20 +60,20 @@ pub fn can_change() -> Result<(), String> {
 pub fn can(m: crate::model::Method) -> super::Can {
     use crate::model::Method::*;
     match m {
-        None => super::Can::Yes,
-        Trash | RustupUninstall | Terminate | Worktree | SimctlDelete | SimctlRuntimeDelete | SimctlShutdown => super::Can::No("not_here"),
+        None | Trash => super::Can::Yes,
+        RustupUninstall | Terminate | Worktree | SimctlDelete | SimctlRuntimeDelete | SimctlShutdown => super::Can::No("not_here"),
     }
 }
 
 pub fn can_back(m: crate::model::Method) -> super::Can {
     use crate::model::Method::*;
     match m {
-        None => super::Can::Yes,
-        Trash | Worktree | SimctlDelete | SimctlRuntimeDelete | RustupUninstall | Terminate | SimctlShutdown => super::Can::No("not_back"),
+        None | Trash => super::Can::Yes,
+        Worktree | SimctlDelete | SimctlRuntimeDelete | RustupUninstall | Terminate | SimctlShutdown => super::Can::No("not_back"),
     }
 }
 
-/// Nothing lists the files processes have open here yet (stage 9.2).
+/// What lists the files and folders processes have open: named where a scan says what it read.
 pub const LISTS_OPEN: &str = "the processes' own memory and the system's list of handles";
 pub const OS: &str = "Windows";
 pub const LISTS_SERVICES: &str = "the service manager";
@@ -980,7 +989,7 @@ pub fn place(home: &Path, p: &str) -> PathBuf {
 /// `can(Trash)` says no, so nothing goes to sparekit's own either.
 pub fn places(home: &Path) -> Places {
     Places {
-        trash: None,
+        trash: recycle_bin(),
         android_sdk: local_app_data(home).join(r"Android\Sdk"),
         xcode: None,
         ios_backups: None,
@@ -992,13 +1001,83 @@ pub fn places(home: &Path) -> Places {
     }
 }
 
-/// Nothing to write beside a thing in the trash: there is no trash here yet.
-pub fn trashed(_from: &Path, _to: &Path) {}
-pub fn untrashed(_to: &Path) {}
+/// This user's Recycle Bin on the system's drive, `C:\$Recycle.Bin\<SID>`. Windows makes it
+/// at the first thing put in the bin: until then there is none, and what sparekit removes
+/// waits in its own folder. It isn't made here: Windows gives it its own permissions.
+fn recycle_bin() -> Option<PathBuf> {
+    let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    Some(PathBuf::from(format!(r"{drive}\$Recycle.Bin\{}", my_sid()?)))
+}
+
+/// The name a thing takes in the trash: in the Recycle Bin `$R` and six, as Windows names
+/// it (`winbin`); in sparekit's own folder its own name, and a number after it when taken.
+pub fn in_trash(dir: &Path, name: &str, n: u32) -> String {
+    if super::winbin::is_bin(&dir.to_string_lossy()) {
+        let seed = fnv(format!("{name}|{n}|{}|{:?}", std::process::id(), std::time::SystemTime::now()).as_bytes());
+        return super::winbin::name_in_bin(name, u64::from(seed) << 32 | u64::from(fnv(name.as_bytes()) ^ n));
+    }
+    if n <= 1 {
+        name.to_string()
+    } else {
+        format!("{name} {n}")
+    }
+}
+
+/// A note Windows keeps among the things in the bin.
+pub fn trash_note(name: &str) -> bool {
+    super::winbin::is_note(name)
+}
+
+/// The note beside a thing moved into the Recycle Bin, as Windows writes it: with it Explorer
+/// lists the thing and can put it back. A file's size is told; a folder's is 0, which only
+/// the bin's size column shows.
+pub fn trashed(from: &Path, to: &Path) {
+    let Some(note) = super::winbin::note_of(&to.to_string_lossy()) else { return };
+    let size = std::fs::symlink_metadata(to).ok().filter(|m| m.is_file()).map_or(0, |m| m.len());
+    let _ = std::fs::write(note, super::winbin::note(&from.to_string_lossy(), size, crate::util::now_secs()));
+}
+
+/// The note goes when the thing is moved back.
+pub fn untrashed(to: &Path) {
+    if let Some(note) = super::winbin::note_of(&to.to_string_lossy()) {
+        let _ = std::fs::remove_file(note);
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder goes into a made-up Recycle Bin under a name as Windows gives it, with the
+    /// note Explorer reads beside it, and comes back with the note gone. The real bin is
+    /// this user's, on the system's drive.
+    #[test]
+    fn a_folder_goes_into_the_bin_with_its_note_and_comes_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sid = my_sid().expect("this user's SID");
+        let real = places(tmp.path()).trash.expect("the bin's place");
+        assert!(super::super::winbin::is_bin(&real.to_string_lossy()) && real.ends_with(&sid), "{real:?}");
+        let bin = tmp.path().join("$Recycle.Bin").join(&sid);
+        std::fs::create_dir_all(&bin).unwrap();
+        let from = tmp.path().join("repo").join("node_modules");
+        std::fs::create_dir_all(from.join("x")).unwrap();
+        std::fs::write(from.join("x").join("a.js"), "1").unwrap();
+        let name = in_trash(&bin, "node_modules", 1);
+        assert!(name.starts_with("$R") && name.len() == 8, "{name}");
+        assert_ne!(in_trash(&bin, "node_modules", 2), name);
+        assert_eq!(in_trash(tmp.path(), "node_modules", 2), "node_modules 2", "sparekit's own folder");
+        let to = bin.join(&name);
+        std::fs::rename(&from, &to).unwrap();
+        trashed(&from, &to);
+        let note = bin.join(format!("$I{}", &name[2..]));
+        let b = std::fs::read(&note).expect("the note beside it");
+        let path: String = String::from_utf16_lossy(&b[28..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>());
+        assert_eq!(path.trim_end_matches('\0'), super::super::winpath::one_form(&from.to_string_lossy()));
+        assert!(trash_note(&format!("$I{}", &name[2..])) && !trash_note(&name));
+        std::fs::rename(&to, &from).unwrap();
+        untrashed(&to);
+        assert!(!note.exists() && from.join("x").join("a.js").exists());
+    }
 
     /// The parts that need no made-up machine: the user, the computer, a path's identity.
     #[test]

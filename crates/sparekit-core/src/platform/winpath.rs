@@ -45,7 +45,7 @@ pub fn one_form(s: &str) -> String {
 
 /// The folders of a path, the server of `\\server\share` marked apart from a folder of the
 /// same name.
-fn parts(s: &str) -> Vec<String> {
+pub fn parts(s: &str) -> Vec<String> {
     let f = one_form(s);
     let mut v: Vec<String> = Vec::new();
     if f.starts_with(r"\\") {

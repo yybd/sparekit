@@ -74,6 +74,20 @@ pub const SYSTEM_PROGRAMS: &[&str] = &["/usr/lib/", "/usr/lib64/", "/usr/libexec
 /// Where apps are installed: an app standing in its own folder isn't working on a project.
 pub const APP_FOLDERS: &[&str] = &["/opt", "/snap", "/usr/share", "/usr/lib"];
 
+/// The name a thing takes in the trash: its own, and a number after it when that is taken.
+pub fn in_trash(_dir: &Path, name: &str, n: u32) -> String {
+    if n <= 1 {
+        name.to_string()
+    } else {
+        format!("{name} {n}")
+    }
+}
+
+/// A file the system keeps among the things in the trash, not a thing put there.
+pub fn trash_note(name: &str) -> bool {
+    name == ".DS_Store"
+}
+
 /// The desktop's trash keeps a note beside each thing in it, saying where it was and
 /// when: without it the file manager shows the thing with no way back. Written only
 /// for a move into a trash's `files` folder; sparekit's own holding folder has none.

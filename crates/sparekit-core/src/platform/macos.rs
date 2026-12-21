@@ -370,6 +370,20 @@ pub const SYSTEM_PROGRAMS: &[&str] = &["/Applications/", "/System/", "/usr/libex
 /// Where apps are installed: an app standing in its own folder isn't working on a project.
 pub const APP_FOLDERS: &[&str] = &["/Applications"];
 
+/// The name a thing takes in the trash: its own, and a number after it when that is taken.
+pub fn in_trash(_dir: &Path, name: &str, n: u32) -> String {
+    if n <= 1 {
+        name.to_string()
+    } else {
+        format!("{name} {n}")
+    }
+}
+
+/// A file the system keeps among the things in the trash, not a thing put there.
+pub fn trash_note(name: &str) -> bool {
+    name == ".DS_Store"
+}
+
 /// The system's trash keeps no record beside what is moved into it.
 pub fn trashed(_from: &Path, _to: &Path) {}
 pub fn untrashed(_to: &Path) {}

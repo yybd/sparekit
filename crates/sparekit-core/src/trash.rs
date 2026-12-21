@@ -37,7 +37,7 @@ fn items(dir: &Path) -> std::io::Result<Vec<Key>> {
     };
     Ok(all
         .flatten()
-        .filter(|e| e.file_name() != ".DS_Store")
+        .filter(|e| !crate::platform::trash_note(&e.file_name().to_string_lossy()))
         .filter_map(|e| e.metadata().ok().map(|m| crate::platform::meta(&m)).map(|m| (e.path(), m.ino, m.changed)))
         .collect())
 }

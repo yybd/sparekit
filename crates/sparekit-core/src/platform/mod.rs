@@ -7,8 +7,8 @@
 //! - `linux`, `procfs`: the rest, as Linux answers it. `procfs` reads a given folder shaped
 //!   like `/proc`, so its tests run on every system; `linux` points it at the real one.
 //! - `windows`, `winpath`, `winopen`: everything, as Windows answers it. `winpath` works on a
-//!   path's text and `winopen` on what was read of each process, so their tests run on every
-//!   system.
+//!   path's text, `winopen` on what was read of each process and `winbin` on the Recycle
+//!   Bin's names and notes, so their tests run on every system.
 //!
 //! A system with no file here doesn't build, and that is the list of what it needs. A tool
 //! that belongs to someone else (`git`, `xcrun simctl`, `rustup`) is not the system: it is
@@ -29,7 +29,7 @@
 //! | A link; a file only its owner reads; a path from bytes | `symlink`, `private`, `only_mine`, `path_of` |
 //! | A path's one form; is a path inside a folder | `one_form`, `inside` |
 //! | Where sparekit keeps its files | `state_dir` |
-//! | Where this system keeps things: a path with `{app}`, `{caches}` or `{data}`; and the places only it has | `place`, `places`, `temp`, `trashed`, `untrashed` |
+//! | Where this system keeps things: a path with `{app}`, `{caches}` or `{data}`; and the places only it has | `place`, `places`, `temp`, `in_trash`, `trash_note`, `trashed`, `untrashed` |
 //! | Can this system carry out a method here, and bring back what it did | `can`, `can_back` |
 //! | May sparekit remove, stop and bring back here, or only look | `can_change`, `OS`, `LISTS_OPEN`, `LISTS_SERVICES`, `ONLY_KINDS`, `SYSTEM_PROGRAMS`, `APP_FOLDERS` |
 //! | Ask the person; show a folder, open a link, give a text to paste | `has_alert`, `alert`, `show`, `open`, `copy` |
@@ -61,6 +61,8 @@ pub use linux::*;
 pub(crate) mod winpath;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) mod winopen;
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) mod winbin;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -249,8 +251,8 @@ mod can_tests {
                 }
             }
         }
-        // Windows opens one method at a time (docs/plan.md, stage 9): only `none` so far.
-        let open: &[Method] = if super::OS == "Windows" { &[Method::None] } else { &[Method::None, Method::Trash, Method::RustupUninstall, Method::Terminate, Method::Worktree] };
+        // Windows opens one method at a time (docs/plan.md, stage 9): `none` and `trash` so far.
+        let open: &[Method] = if super::OS == "Windows" { &[Method::None, Method::Trash] } else { &[Method::None, Method::Trash, Method::RustupUninstall, Method::Terminate, Method::Worktree] };
         for &m in open {
             assert_eq!(can(m), Can::Yes, "{m:?}");
         }
@@ -261,7 +263,7 @@ mod can_tests {
             assert_eq!(can_back(m), Can::No("not_back"), "{m:?}");
         }
         if super::OS == "Windows" {
-            assert!(super::can_change().is_err(), "only `scan` until who works in a folder is read");
+            assert!(super::can_change().is_err(), "only `scan` until the hand checks of 9.2 and 9.3");
         }
         assert!(crate::items::fact_en(&crate::model::Fact::new("not_here", &[])).contains("this system"));
     }
