@@ -45,6 +45,24 @@ jobs:
             target
           key: ${{ matrix.os }}-cargo-${{ hashFiles('Cargo.lock') }}
           restore-keys: ${{ matrix.os }}-cargo-
+      # Shown, to tell what makes "open in it" unknown on a runner: a process of this user,
+      # running, whose working folder or open files can't be read (procfs::open_files).
+      - name: This user's processes that can't be read
+        if: runner.os == 'Linux'
+        run: |
+          me=$(id -u)
+          for d in /proc/[0-9]*; do
+            u=$(awk '/^Uid:/{print $2}' $d/status 2>/dev/null) || continue
+            [ "$u" = "$me" ] || continue
+            st=$(awk '{print $3}' $d/stat 2>/dev/null)
+            case "$st" in Z|X|x|"") continue;; esac
+            cwd=ok; readlink $d/cwd >/dev/null 2>&1 || cwd=unreadable
+            fd=ok; ls $d/fd >/dev/null 2>&1 || fd=unreadable
+            if [ $cwd != ok ] || [ $fd != ok ]; then
+              echo "pid ${d#/proc/} cwd=$cwd fd=$fd state=$st $(grep -E '^(Uid|Gid|CapEff|NoNewPrivs):' $d/status | tr '\t\n' '  ')"
+              echo "  comm=$(cat $d/comm 2>/dev/null) cmdline=$(tr '\0' ' ' < $d/cmdline 2>/dev/null | cut -c1-200) parent=$(awk '{print $4}' $d/stat)"
+            fi
+          done
       # The core, the CLI and the MCP server: the workspace's default members.
       - run: cargo test --no-fail-fast
       # Shown, and not a reason to fail: a newer clippy asks for more than an older one.
