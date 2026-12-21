@@ -274,7 +274,8 @@ fn a_file_open_in_a_resource_keeps_it() {
         m.cfg.check_processes = true;
         let file = fs::File::open(m.home.join(BUILD).join("pkg/index.js")).unwrap();
         // A program working elsewhere, with the file open as its input.
-        let (sleep, args, root): (&str, &[&str], &str) = if cfg!(windows) { ("waitfor", &["/t", "60", "skfixe"], r"C:\") } else { ("sleep", &["60"], "/") };
+        let sig = fixture::signal();
+        let (sleep, args, root): (&str, Vec<&str>, &str) = if cfg!(windows) { ("waitfor", vec!["/t", "60", &sig], r"C:\") } else { ("sleep", vec!["60"], "/") };
         let mut child = Command::new(sleep).args(args).current_dir(root).stdin(file).spawn().unwrap();
         let r = m.scan();
         child.kill().unwrap();
@@ -496,7 +497,7 @@ fn a_process_whose_role_cant_be_told_keeps_the_stop() {
     both(|| {
         let mut m = Machine::empty(here());
         // A `sleep` no holder can name, started with the session.
-        let pid = m.session_running(Machine::two_sleeps());
+        let pid = m.session_running(&Machine::two_sleeps());
         std::thread::sleep(Duration::from_millis(300));
         let s = the_session(&m.scan(), pid);
         assert!(!s.removable, "offered with a process no one can tell: {:?}", s.holdings);

@@ -173,6 +173,13 @@ pub fn date(p: &Path, stamp: Option<&str>) {
     }
 }
 
+/// A name for `waitfor` to wait on, no other's: it refuses one another process waits for,
+/// and tests run side by side.
+pub fn signal() -> String {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    format!("sparekit{}x{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
+
 /// A link at `at` to `to`.
 fn link(to: &Path, at: &Path) {
     #[cfg(unix)]
@@ -442,7 +449,7 @@ impl Machine {
     /// an MCP server of its own, told by name, started under it.
     pub fn session(&mut self) -> i32 {
         let mcp = self.mcp();
-        let script = if cfg!(windows) { format!(r#"start "" /b "{0}" /t 90 skfixa & "{0}" /t 90 skfixb"#, mcp.display()) } else { format!("'{0}' 90 & '{0}' 90; :", mcp.display()) };
+        let script = if cfg!(windows) { format!(r#"start "" /b "{0}" /t 90 {1} & "{0}" /t 90 {2}"#, mcp.display(), signal(), signal()) } else { format!("'{0}' 90 & '{0}' 90; :", mcp.display()) };
         self.session_running(&script)
     }
 
@@ -453,8 +460,8 @@ impl Machine {
     }
 
     /// Two processes no holder can name, as a script for `session_running`.
-    pub fn two_sleeps() -> &'static str {
-        if cfg!(windows) { r#"start "" /b waitfor /t 90 skfixc & waitfor /t 90 skfixd"# } else { "sleep 90 & sleep 90; :" }
+    pub fn two_sleeps() -> String {
+        if cfg!(windows) { format!(r#"start "" /b waitfor /t 90 {} & waitfor /t 90 {}"#, signal(), signal()) } else { "sleep 90 & sleep 90; :".into() }
     }
 
     /// The same session, its process a shell running `script` (`cmd`'s on Windows).
