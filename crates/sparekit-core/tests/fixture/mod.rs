@@ -1,7 +1,11 @@
 //! The made-up machine: something of every kind sparekit finds, kept and offered, laid out as
-//! a Mac lays it out or as Linux does. Everything is in a temp dir that stands for the home
+//! a Mac lays it out, as Linux does or as Windows does. Everything is in a temp dir that stands for the home
 //! folder. The only processes are the ones it starts, under names in that folder, and it ends
 //! them when it is dropped.
+//!
+//! On Windows the Mac layout isn't built (its simulators are a shell script), programs left
+//! behind aren't started (`start` is a shell's), and a program of the machine's own is a
+//! copy of one of Windows's, under its name.
 //!
 //! Tested by: `tests/providers.rs` (`every_kind_has_a_resource_on_the_made_up_machine`,
 //! `the_fixture_answers_what_it_answered`, `the_linux_layout_answers_the_same`).
@@ -11,6 +15,7 @@
 use serde_json::{json, Value};
 use sparekit_core::{scan, Config, Resource, ScanReport};
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -20,6 +25,7 @@ use std::time::{Duration, SystemTime};
 pub enum Layout {
     Mac,
     Linux,
+    Windows,
 }
 
 impl Layout {
@@ -27,12 +33,30 @@ impl Layout {
         match self {
             Layout::Mac => "mac",
             Layout::Linux => "linux",
+            Layout::Windows => "windows",
         }
+    }
+    /// The layouts this system builds: a Mac's simulators are a shell script.
+    pub fn here() -> [Layout; 2] {
+        if cfg!(windows) { [Layout::Linux, Layout::Windows] } else { [Layout::Mac, Layout::Linux] }
+    }
+    /// The layout of the system the tests run on.
+    pub fn this() -> Layout {
+        if cfg!(target_os = "macos") { Layout::Mac } else if cfg!(windows) { Layout::Windows } else { Layout::Linux }
     }
     /// Where each system keeps a thing, under the home folder: the places of `Config::from_env`
     /// for that system. `None`: the system has no such source.
     fn place(self, what: &str) -> Option<&'static str> {
         let mac = self == Layout::Mac;
+        if self == Layout::Windows {
+            return Some(match what {
+                "trash" => "$Recycle.Bin/S-1-5-21-0-0-0-1001",
+                "caches" => "AppData/Local",
+                "android-sdk" => "AppData/Local/Android/Sdk",
+                "claude-app" => "AppData/Roaming/Claude",
+                _ => return None,
+            });
+        }
         Some(match what {
             "trash" => if mac { ".Trash" } else { ".local/share/Trash/files" },
             "caches" => if mac { "Library/Caches" } else { ".cache" },
@@ -57,9 +81,24 @@ pub struct Machine {
     pub layout: Layout,
     /// Processes it started, each with the parts of its command line that name this home.
     pids: Vec<i32>,
+    /// On Windows, the processes it started, held so their numbers aren't another's.
+    #[cfg(windows)]
+    children: Vec<std::process::Child>,
 }
 
 impl Drop for Machine {
+    #[cfg(windows)]
+    fn drop(&mut self) {
+        for c in &mut self.children {
+            if c.try_wait().ok().flatten().is_none() {
+                // With what it started.
+                Command::new("taskkill").args(["/PID", &c.id().to_string(), "/T", "/F"]).output().ok();
+                let _ = c.kill();
+            }
+            let _ = c.wait();
+        }
+    }
+    #[cfg(unix)]
     fn drop(&mut self) {
         for &pid in &self.pids {
             if self.runs(pid) {
@@ -85,7 +124,7 @@ pub fn git(dir: &Path, args: &[&str]) {
         .arg(dir)
         .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"])
         .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
@@ -97,8 +136,49 @@ fn now_ms() -> u64 {
 }
 
 fn iso_now() -> String {
-    let o = Command::new("date").args(["-u", "+%Y-%m-%dT%H:%M:%SZ"]).output().unwrap();
-    String::from_utf8(o.stdout).unwrap().trim().to_string()
+    sparekit_core::util::iso(sparekit_core::util::now_secs())
+}
+
+/// When `p` and everything in it were last used: `stamp` is `touch -t`'s, or None for now.
+/// Links are dated themselves, not what they lead to.
+#[cfg(unix)]
+pub fn date(p: &Path, stamp: Option<&str>) {
+    let mut c = Command::new("find");
+    c.arg(p).args(["-exec", "touch", "-h"]);
+    if let Some(s) = stamp {
+        c.args(["-t", s]);
+    }
+    assert!(c.args(["{}", "+"]).status().unwrap().success());
+}
+
+#[cfg(windows)]
+pub fn date(p: &Path, stamp: Option<&str>) {
+    use std::os::windows::fs::OpenOptionsExt;
+    // Only the stamps used here: 2020 and 2021, at midnight on the first of January.
+    let t = match stamp {
+        None => SystemTime::now(),
+        Some("202001010000") => SystemTime::UNIX_EPOCH + Duration::from_secs(1_577_836_800),
+        Some("202101010000") => SystemTime::UNIX_EPOCH + Duration::from_secs(1_609_459_200),
+        Some(s) => panic!("no date for {s}"),
+    };
+    // FILE_WRITE_ATTRIBUTES; a folder opened as one, a link as itself.
+    let f = fs::OpenOptions::new().access_mode(0x100).custom_flags(0x0200_0000 | 0x0020_0000).open(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    f.set_times(fs::FileTimes::new().set_accessed(t).set_modified(t)).unwrap();
+    drop(f);
+    let m = fs::symlink_metadata(p).unwrap();
+    if m.is_dir() && !m.file_type().is_symlink() {
+        for e in fs::read_dir(p).unwrap() {
+            date(&e.unwrap().path(), stamp);
+        }
+    }
+}
+
+/// A link at `at` to `to`.
+fn link(to: &Path, at: &Path) {
+    #[cfg(unix)]
+    symlink(to, at).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(to, at).unwrap_or_else(|e| panic!("a link needs the right to make one (an administrator, or developer mode): {e}"));
 }
 
 impl Machine {
@@ -106,7 +186,7 @@ impl Machine {
     /// part of the scan turned on.
     pub fn empty(layout: Layout) -> Machine {
         let tmp = tempfile::tempdir().unwrap();
-        let home = fs::canonicalize(tmp.path()).unwrap();
+        let home = sparekit_core::util::canon(tmp.path());
         let at = |what: &str| layout.place(what).map(|p| home.join(p));
         for d in ["Developer", "bin"] {
             fs::create_dir_all(home.join(d)).unwrap();
@@ -140,7 +220,15 @@ impl Machine {
         cfg.agent_temp_dirs = vec![("Claude Code".into(), home.join("tmp/claude"))];
         cfg.claude_sessions_dir = Some(home.join(".claude/sessions"));
         cfg.claude_desktop_dir = at("claude-app");
-        Machine { _tmp: tmp, home, cfg, layout, pids: vec![] }
+        Machine {
+            _tmp: tmp,
+            home,
+            cfg,
+            layout,
+            pids: vec![],
+            #[cfg(windows)]
+            children: vec![],
+        }
     }
 
     /// Everything of the full machine: see `fill`.
@@ -170,14 +258,12 @@ impl Machine {
 
     /// Everything in the home was last used in 2020.
     pub fn age(&self) {
-        let ok = Command::new("find").arg(&self.home).args(["-exec", "touch", "-h", "-t", "202001010000", "{}", "+"]).status().unwrap();
-        assert!(ok.success());
+        date(&self.home, Some("202001010000"));
     }
 
     /// Used now: the folder and everything in it.
     pub fn touch(&self, rel: &str) {
-        let ok = Command::new("find").arg(self.home.join(rel)).args(["-exec", "touch", "-h", "{}", "+"]).status().unwrap();
-        assert!(ok.success());
+        date(&self.home.join(rel), None);
     }
 
     pub fn scan(&self) -> ScanReport {
@@ -220,8 +306,13 @@ impl Machine {
         }
         self.write(".rustup/settings.toml", "default_toolchain = \"stable-x\"\n");
         let calls = self.home.join("rustup-calls");
-        let fake = self.write("bin/rustup", &format!("#!/bin/sh\necho \"$@\" >> '{}'\n", calls.display()));
-        self.cfg.rustup = Some(vec!["/bin/sh".into(), fake.to_string_lossy().into_owned()]);
+        if cfg!(windows) {
+            let fake = self.write("bin/rustup.cmd", &format!("@echo %* >> \"{}\"\r\n", calls.display()));
+            self.cfg.rustup = Some(vec!["cmd".into(), "/c".into(), fake.to_string_lossy().into_owned()]);
+        } else {
+            let fake = self.write("bin/rustup", &format!("#!/bin/sh\necho \"$@\" >> '{}'\n", calls.display()));
+            self.cfg.rustup = Some(vec!["/bin/sh".into(), fake.to_string_lossy().into_owned()]);
+        }
         self.put(".gradle/wrapper/dists/gradle-8.10-bin/h/x", 100);
         for v in ["v16.2.0", "v22.1.0"] {
             self.put(&format!(".nvm/versions/node/{v}/bin/node"), 100);
@@ -231,7 +322,7 @@ impl Machine {
             self.put(&format!(".local/share/claude/versions/{v}"), 100);
         }
         fs::create_dir_all(self.home.join(".local/bin")).unwrap();
-        symlink(self.home.join(".local/share/claude/versions/2.1.9"), self.home.join(".local/bin/claude")).unwrap();
+        link(&self.home.join(".local/share/claude/versions/2.1.9"), &self.home.join(".local/bin/claude"));
         self.put(".pyenv/versions/3.9.0/bin/python", 100);
 
         // Android: an SDK with an NDK, a platform and an image an emulator boots from.
@@ -271,15 +362,14 @@ impl Machine {
         self.touch("Developer/fresh");
         if let Some(x) = self.place("xcode") {
             let newer = self.home.join(format!("{x}/iOS DeviceSupport/iPhone17,1 27.1 (24B5)"));
-            assert!(Command::new("touch").args(["-t", "202101010000"]).arg(newer).status().unwrap().success());
+            date(&newer, Some("202101010000"));
         }
         self.write("Developer/fresh/rust-toolchain.toml", "[toolchain]\nchannel = \"stable\"\n");
 
         // Processes, last: what was aged above stays aged.
         self.session();
-        if cfg!(target_os = "macos") {
-            self.leftovers();
-        }
+        #[cfg(target_os = "macos")]
+        self.leftovers();
         std::thread::sleep(Duration::from_millis(300));
     }
 
@@ -309,12 +399,14 @@ impl Machine {
             ),
         )
         .unwrap();
+        #[cfg(unix)]
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
         self.cfg.simctl = Some(vec![script.to_string_lossy().into_owned()]);
     }
 
     /// Starts `exe args…` through a shell that ends, so its parent is the system's first
     /// process, as a program left behind is. Returns its pid.
+    #[cfg(unix)]
     pub fn start(&mut self, exe: &Path, args: &[&str]) -> i32 {
         let o = Command::new("/bin/sh")
             .args(["-c", "\"$0\" \"$@\" >/dev/null 2>&1 </dev/null & echo $!"])
@@ -327,32 +419,63 @@ impl Machine {
         pid
     }
 
-    /// A program of this machine's own, by name: a link in its `bin` to `to`.
+    /// A program of this machine's own, by name: a link in its `bin` to `to`. On Windows a
+    /// copy, `name.exe`: a process run through a link is named by what the link leads to.
     pub fn program(&self, name: &str, to: &str) -> PathBuf {
-        let p = self.home.join("bin").join(name);
+        let p = self.home.join("bin").join(if cfg!(windows) { format!("{name}.exe") } else { name.to_string() });
         if !p.exists() {
-            symlink(to, &p).unwrap();
+            if cfg!(windows) {
+                fs::copy(to, &p).unwrap();
+            } else {
+                link(Path::new(to), &p);
+            }
         }
         p
+    }
+
+    /// One of Windows's own programs.
+    fn system32(exe: &str) -> String {
+        format!(r"{}\System32\{exe}", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()))
     }
 
     /// A session of the Claude app idle for three days, working in a folder of its own, with
     /// an MCP server of its own, told by name, started under it.
     pub fn session(&mut self) -> i32 {
         let mcp = self.mcp();
-        self.session_running(&format!("'{0}' 90 & '{0}' 90; :", mcp.display()))
+        let script = if cfg!(windows) { format!(r#"start "" /b "{0}" /t 90 skfixa & "{0}" /t 90 skfixb"#, mcp.display()) } else { format!("'{0}' 90 & '{0}' 90; :", mcp.display()) };
+        self.session_running(&script)
     }
 
     /// An MCP server by its name: a `sleep` called `fixture-mcp`, the seconds it runs its
-    /// argument.
+    /// argument. On Windows a copy of `waitfor`, which waits `/t` seconds for a signal.
     pub fn mcp(&self) -> PathBuf {
-        self.program("fixture-mcp", "/bin/sleep")
+        if cfg!(windows) { self.program("fixture-mcp", &Machine::system32("waitfor.exe")) } else { self.program("fixture-mcp", "/bin/sleep") }
     }
 
-    /// The same session, its process a shell running `script`.
+    /// Two processes no holder can name, as a script for `session_running`.
+    pub fn two_sleeps() -> &'static str {
+        if cfg!(windows) { r#"start "" /b waitfor /t 90 skfixc & waitfor /t 90 skfixd"# } else { "sleep 90 & sleep 90; :" }
+    }
+
+    /// The same session, its process a shell running `script` (`cmd`'s on Windows).
     pub fn session_running(&mut self, script: &str) -> i32 {
-        let claude = self.program("claude", "/bin/sh");
-        let pid = self.start(&claude, &["-c", script]);
+        #[cfg(unix)]
+        let pid = {
+            let claude = self.program("claude", "/bin/sh");
+            self.start(&claude, &["-c", script])
+        };
+        #[cfg(windows)]
+        let pid = {
+            use std::os::windows::process::CommandExt;
+            use std::process::Stdio;
+            let claude = self.program("claude", &Machine::system32("cmd.exe"));
+            // No window of its own.
+            let c = Command::new(&claude).raw_arg(format!("/d /s /c \"{script}\"")).creation_flags(0x0800_0000).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+            let pid = c.id() as i32;
+            self.children.push(c);
+            self.pids.push(pid);
+            pid
+        };
         let cwd = self.home.join("Developer/notes");
         fs::create_dir_all(&cwd).unwrap();
         let v = json!({
@@ -369,6 +492,7 @@ impl Machine {
 
     /// Programs left behind once what started them ended: an MCP server, a dev server, an
     /// agent's shell and an emulator.
+    #[cfg(unix)]
     fn leftovers(&mut self) {
         let mcp = self.mcp();
         self.start(&mcp, &["90"]);
@@ -383,6 +507,7 @@ impl Machine {
     }
 
     /// Whether `pid` is still one this machine started: its command line names this home.
+    #[cfg(unix)]
     fn runs(&self, pid: i32) -> bool {
         let o = Command::new("ps").args(["-ww", "-o", "command=", "-p", &pid.to_string()]).output().unwrap();
         String::from_utf8_lossy(&o.stdout).contains(&*self.home.to_string_lossy())
@@ -413,7 +538,8 @@ impl Machine {
     /// computer's whole process table, and their cases are tests of their own.
     pub fn answers(&self, r: &ScanReport) -> Value {
         let home = self.home.to_string_lossy().into_owned();
-        let rel = |s: &str| s.replace(&home, "~");
+        // Whichever system's separator: the answers are the same on every one.
+        let rel = |s: &str| s.replace(&home, "~").replace('\\', "/");
         let mut rows: Vec<Value> = self
             .mine(r)
             .into_iter()

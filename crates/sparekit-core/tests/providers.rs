@@ -8,10 +8,8 @@
 //! `SPAREKIT_WRITE_ANSWERS=1 cargo test -p sparekit-core --test providers`. Their diff is
 //! what the change did.
 //!
-//! Unix only until stage 9.3 opens on Windows: its scenes are built with Unix file
-//! modes, links or `sh`, and remove what no method removes there yet.
-
-#![cfg(unix)]
+//! On Windows the Linux layout answers what `answers-linux.json` says, but for what Windows
+//! doesn't carry out yet, and the Windows layout answers as the Linux one (stage 9.3).
 
 mod fixture;
 
@@ -23,7 +21,7 @@ use std::path::PathBuf;
 
 #[test]
 fn every_provider_runs_on_one_machine_and_every_resource_carries_its_evidence() {
-    let m = Machine::full(if cfg!(target_os = "macos") { Layout::Mac } else { Layout::Linux });
+    let m = Machine::full(Layout::this());
     let base = m.home.clone();
     let r = m.scan();
 
@@ -31,7 +29,7 @@ fn every_provider_runs_on_one_machine_and_every_resource_carries_its_evidence() 
     let kinds: BTreeSet<&str> = every.iter().map(|i| i.kind.as_str()).collect();
     // One of each provider's, at least.
     for k in ["worktree", "worktree-build", "build-dir", "cache", "xcode-derived", "ai-model", "agent-temp", "android-avd", "vm"] {
-        if m.layout == Layout::Linux && MAC_ONLY.contains(&k) {
+        if m.layout != Layout::Mac && MAC_ONLY.contains(&k) {
             continue;
         }
         assert!(kinds.contains(k), "nothing of kind {k}: found {kinds:?}");
@@ -82,12 +80,14 @@ fn every_kind_has_a_resource_on_the_made_up_machine() {
         let m = Machine::full(Layout::Mac);
         assert_eq!(missing(&m, &[]), Vec::<&str>::new(), "kinds with nothing on the Mac layout");
     }
-    let m = Machine::full(Layout::Linux);
     let skip: Vec<&str> = MAC_ONLY.iter().chain(if mac { &[][..] } else { LEFTOVERS }).copied().collect();
-    assert_eq!(missing(&m, &skip), Vec::<&str>::new(), "kinds with nothing on the Linux layout");
-    // A Mac's own sources aren't looked for where the layout has none.
-    let found = kinds_of(&m);
-    assert!(MAC_ONLY.iter().all(|k| !found.contains(*k)), "{found:?}");
+    for layout in [Layout::Linux, Layout::Windows] {
+        let m = Machine::full(layout);
+        assert_eq!(missing(&m, &skip), Vec::<&str>::new(), "kinds with nothing on the {layout:?} layout");
+        // A Mac's own sources aren't looked for where the layout has none.
+        let found = kinds_of(&m);
+        assert!(MAC_ONLY.iter().all(|k| !found.contains(*k)), "{found:?}");
+    }
 }
 
 fn answers_file(layout: Layout) -> PathBuf {
@@ -107,6 +107,20 @@ fn compare(layout: Layout) -> Result<(), String> {
     }
     let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let was: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    // What this system doesn't carry out yet is review (`not_here`), and otherwise answers
+    // the same: offered becomes review, and what was kept for its reasons still is.
+    let now = serde_json::Value::Array(now.as_array().unwrap().iter().map(|r| {
+        let h: Vec<&serde_json::Value> = r["holdings"].as_array().unwrap().iter().filter(|c| *c != "not_here").collect();
+        if h.len() == r["holdings"].as_array().unwrap().len() {
+            return r.clone();
+        }
+        let mut r = r.clone();
+        if h.is_empty() && r["answer"] == "review" {
+            r["answer"] = "candidate".into();
+        }
+        r["holdings"] = h.into_iter().cloned().collect();
+        r
+    }).collect());
     let (was, now) = (lines(&was), lines(&now));
     if was == now {
         return Ok(());
@@ -124,7 +138,8 @@ fn compare(layout: Layout) -> Result<(), String> {
 
 /// Every answer of the made-up machine is the one written in the repo. The Mac layout runs
 /// on macOS: on another system its Xcode and simulators have no meaning. The Linux layout
-/// runs everywhere.
+/// runs everywhere; on Windows, what it doesn't carry out yet is review, and that alone
+/// differs.
 #[test]
 fn the_fixture_answers_what_it_answered() {
     if cfg!(target_os = "macos") {
@@ -146,21 +161,31 @@ fn the_fixture_comparison_fails_when_an_answer_is_changed() {
     assert_ne!(v, now, "an edited answer still compares equal");
 }
 
+/// What a layout answers, by name: without where each thing is, and without what only a
+/// Mac has.
+fn by_name(layout: Layout) -> Vec<serde_json::Value> {
+    let m = Machine::full(layout);
+    let mut rows: Vec<serde_json::Value> = m.answers(&m.scan()).as_array().unwrap().iter().map(|r| {
+        let mut r = r.clone();
+        r.as_object_mut().unwrap().remove("where");
+        r
+    }).collect();
+    rows.retain(|r| !MAC_ONLY.contains(&r["kind"].as_str().unwrap()));
+    rows.sort_by_key(|r| r.to_string());
+    rows
+}
+
 /// The same resource answers the same, whichever system's places it is in.
 #[test]
+#[cfg(unix)] // the Mac layout's simulators are a shell script
 fn the_linux_layout_answers_the_same() {
-    let by_name = |layout: Layout| -> Vec<serde_json::Value> {
-        let m = Machine::full(layout);
-        let mut rows: Vec<serde_json::Value> = m.answers(&m.scan()).as_array().unwrap().iter().map(|r| {
-            let mut r = r.clone();
-            r.as_object_mut().unwrap().remove("where");
-            r
-        }).collect();
-        rows.retain(|r| !MAC_ONLY.contains(&r["kind"].as_str().unwrap()));
-        rows.sort_by_key(|r| r.to_string());
-        rows
-    };
     assert_eq!(by_name(Layout::Mac), by_name(Layout::Linux));
+}
+
+/// Windows's places, the Recycle Bin among them, answer as Linux's, on every system.
+#[test]
+fn the_windows_layout_answers_the_same() {
+    assert_eq!(by_name(Layout::Windows), by_name(Layout::Linux));
 }
 
 /// With one kind turned off, the answers differ only by it: its rows are gone, and what would

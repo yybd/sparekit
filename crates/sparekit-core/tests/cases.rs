@@ -7,16 +7,18 @@
 //! A case whose test can't be written until the stage builds what it needs says so in its
 //! body, and fails.
 //!
-//! Unix only until stage 9.3 (the fifteen cases on the Windows layout) opens on Windows: its scenes are built with Unix file
-//! modes, links or `sh`, and remove what no method removes there yet.
-
-#![cfg(unix)]
+//! On Windows the cases run on the Linux and the Windows layouts (stage 9.3). A case that
+//! needs what Windows doesn't do yet is Unix only, and says which step brings it: stopping
+//! (9.6), removing a worktree (9.5); or it builds its scene with a Unix file mode or `/proc`.
 
 mod fixture;
 
 use fixture::{Layout, Machine};
-use sparekit_core::{remove, restore, stop, stop_approved, Resource, ScanReport};
+#[cfg(unix)]
+use sparekit_core::{stop, stop_approved};
+use sparekit_core::{remove, restore, Resource, ScanReport};
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
@@ -31,10 +33,11 @@ fn here() -> Layout {
     LAYOUT.with(|l| l.get())
 }
 
-/// Runs a case on the macOS layout of the made-up machine, then on the Linux one: the same
-/// cases hold on every system. A case that fails says which layout it failed on.
+/// Runs a case on the macOS layout of the made-up machine, then on the Linux one (on Windows,
+/// the Linux one, then Windows's): the same cases hold on every system. A case that fails
+/// says which layout it failed on.
 fn both(case: impl Fn()) {
-    for l in [Layout::Mac, Layout::Linux] {
+    for l in Layout::here() {
         LAYOUT.with(|x| x.set(l));
         eprintln!("on the {l:?} layout");
         case();
@@ -51,7 +54,7 @@ fn codes(i: &Resource) -> Vec<&str> {
 }
 
 fn old(p: &Path) {
-    assert!(Command::new("find").arg(p).args(["-exec", "touch", "-h", "-t", "202001010000", "{}", "+"]).status().unwrap().success());
+    fixture::date(p, Some("202001010000"));
 }
 
 const BUILD: &str = "Developer/app/node_modules";
@@ -82,6 +85,7 @@ fn a_folder_made_again_at_the_same_path_is_another_resource() {
 /// Case 2: A process under a session replaced by another, with the same number of processes: the
 /// approval named every process the stop ends, so it no longer matches.
 #[test]
+#[cfg(unix)] // Windows stops no process until 9.6
 fn a_replaced_process_needs_a_new_approval() {
     both(|| {
         let mut m = Machine::empty(here());
@@ -103,6 +107,7 @@ fn a_replaced_process_needs_a_new_approval() {
 /// Case 3: Two sessions share one MCP server: stopping one never ends what the other uses, and when
 /// that can't be told, no stop is offered.
 #[test]
+#[cfg(unix)] // its server and client are perl scripts started by a shell; Windows stops no process until 9.6
 fn a_server_two_sessions_share_is_never_ended() {
     both(|| {
         let mut m = Machine::empty(here());
@@ -137,6 +142,7 @@ fn a_server_two_sessions_share_is_never_ended() {
 /// Case 4: A kind turned off, inside a resource of another kind: an action that would remove it is
 /// kept; one that doesn't reach it goes by its other checks.
 #[test]
+#[cfg(unix)] // a worktree is review on Windows until 9.5
 fn a_kind_that_is_off_inside_another_keeps_what_would_remove_it() {
     both(|| {
         let (m, quiet, _) = two_worktrees(&["worktree-build"]);
@@ -188,6 +194,7 @@ fn a_holders_records_that_changed_format_are_unknown_and_the_rest_stays_offered(
 /// twice. What is inside an offered resource goes with it and isn't offered apart, so the two
 /// can't be chosen together.
 #[test]
+#[cfg(unix)] // Windows removes no worktree until 9.5
 fn a_folder_and_one_inside_it_are_counted_once_and_acted_on_once() {
     both(|| {
         let m = Machine::full(here());
@@ -215,6 +222,7 @@ fn a_folder_and_one_inside_it_are_counted_once_and_acted_on_once() {
 /// Case 7: A removal or a stop cut off part way: the log shows what was being done, and `restore`
 /// brings back what can come back.
 #[test]
+#[cfg(unix)] // Windows stops no process until 9.6
 fn a_removal_or_a_stop_cut_off_part_way_leaves_its_first_line() {
     both(|| {
         let mut m = Machine::empty(here());
@@ -232,6 +240,7 @@ fn a_removal_or_a_stop_cut_off_part_way_leaves_its_first_line() {
 
 /// A stop whose first line can't be written isn't made.
 #[test]
+#[cfg(unix)] // Windows stops no process until 9.6
 fn a_stop_cut_off_leaves_its_first_line() {
     both(|| {
         let mut m = Machine::empty(here());
@@ -264,7 +273,9 @@ fn a_file_open_in_a_resource_keeps_it() {
         let mut m = Machine::full(here());
         m.cfg.check_processes = true;
         let file = fs::File::open(m.home.join(BUILD).join("pkg/index.js")).unwrap();
-        let mut child = Command::new("sleep").arg("60").current_dir("/").stdin(file).spawn().unwrap();
+        // A program working elsewhere, with the file open as its input.
+        let (sleep, args, root): (&str, &[&str], &str) = if cfg!(windows) { ("waitfor", &["/t", "60", "skfixe"], r"C:\") } else { ("sleep", &["60"], "/") };
+        let mut child = Command::new(sleep).args(args).current_dir(root).stdin(file).spawn().unwrap();
         let r = m.scan();
         child.kill().unwrap();
         child.wait().unwrap();
@@ -276,6 +287,7 @@ fn a_file_open_in_a_resource_keeps_it() {
 
 /// Case 10: Something needed can't be read on this system: an unknown holding.
 #[test]
+#[cfg(unix)] // a folder no one may read is a Unix mode here
 fn what_cant_be_read_is_an_unknown_holding() {
     both(|| {
         let m = Machine::full(here());
@@ -296,6 +308,7 @@ fn what_cant_be_read_is_an_unknown_holding() {
 /// what it could be using. On Linux the platform reads `/proc`; here a made-up one, with a
 /// process of ours whose open files can't be listed.
 #[test]
+#[cfg(unix)] // a made-up `/proc`, Linux's
 fn a_process_whose_open_files_cant_be_read_holds_what_it_could_use() {
     both(|| {
         let tmp = tempfile::tempdir().unwrap();
@@ -316,6 +329,7 @@ fn a_process_whose_open_files_cant_be_read_holds_what_it_could_use() {
 
 /// Case 12: A worktree holds a build folder of a kind that is off: the worktree is kept, and says why.
 #[test]
+#[cfg(unix)] // a worktree is review on Windows until 9.5
 fn a_worktree_holding_a_build_folder_of_a_kind_that_is_off_is_kept_and_says_why() {
     both(|| {
         let (m, quiet, _) = two_worktrees(&[]);
@@ -335,6 +349,7 @@ fn wt(r: &ScanReport, p: &Path) -> Resource {
 
 /// A worktree with nothing of the kind that is off is judged as when every kind is on.
 #[test]
+#[cfg(unix)] // a worktree is review on Windows until 9.5
 fn an_unrelated_worktree_is_judged_as_before() {
     both(|| {
         let (m, _, plain) = two_worktrees(&[]);
@@ -440,7 +455,7 @@ fn a_kind_with_no_source_here_is_not_shown() {
         let m = Machine::full(here());
         let none = m.cfg.no_source();
         let r = m.scan();
-        if here() == Layout::Linux {
+        if here() != Layout::Mac {
             for k in ["xcode-derived", "xcode-device-support", "xcode-archive", "ios-backup", "sim-device", "sim-runtime", "proc-simulator"] {
                 assert!(none.contains(&k), "{k} has a source on Linux: {none:?}");
             }
@@ -481,7 +496,7 @@ fn a_process_whose_role_cant_be_told_keeps_the_stop() {
     both(|| {
         let mut m = Machine::empty(here());
         // A `sleep` no holder can name, started with the session.
-        let pid = m.session_running("sleep 90 & sleep 90; :");
+        let pid = m.session_running(Machine::two_sleeps());
         std::thread::sleep(Duration::from_millis(300));
         let s = the_session(&m.scan(), pid);
         assert!(!s.removable, "offered with a process no one can tell: {:?}", s.holdings);
@@ -507,7 +522,7 @@ fn restore_refuses_a_taken_path() {
 /// somewhere else, so whether a session uses a folder wasn't looked at.
 #[test]
 fn claude_records_not_found_while_it_runs_are_unread() {
-    let mut m = Machine::full(Layout::Mac);
+    let mut m = Machine::full(Layout::this());
     m.session();
     fs::remove_dir_all(m.home.join(".claude/sessions")).unwrap();
     let r = m.scan();
